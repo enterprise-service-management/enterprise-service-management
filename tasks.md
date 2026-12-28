@@ -4,7 +4,9 @@ Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/
 
 ## Review
 
-- [ ] Review the changes made unattended on 2026-12-28 (`4ed6e75..v0.1.0`); only tests and two manual runs checked them.
+- [x] Reviewed the unattended changes from 2026-12-28 (`4ed6e75..v0.1.0`). Fixed unchanged case updates,
+  drafts and filters across navigation, and precision of paused SLA deadlines. This was a code review with
+  automated tests. The independent sign-on review remains open.
 - [ ] Independent security review, above all of sign-on.
 
 ## Held-back updates

@@ -10,6 +10,8 @@ Case updates that change nothing return 422 and leave the first response and tar
 
 Navigating to another case clears drafts. The case list restores filters with browser history. Tested with stand-ins in Chromium only.
 
+SLA deadlines keep partial minutes and long waits, including after a priority change. Previous waits still have only whole-minute precision. No production upgrade was tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

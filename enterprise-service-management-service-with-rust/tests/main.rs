@@ -457,21 +457,21 @@ async fn a_waiting_case_stops_its_clock() {
         0
     );
 
-    // As if the wait had begun three hours ago.
-    sqlx::query("UPDATE cases SET waiting_since = now() - interval '3 hours'")
+    // Simulate a wait with a partial minute.
+    sqlx::query("UPDATE cases SET waiting_since = now() - interval '3 hours 27 seconds'")
         .execute(&w.database.pool)
         .await
         .unwrap();
     let resumed = change(json!({"status": "in_progress"})).await;
-    let moved = resolve_due(&resumed).duration_since(before).as_mins();
-    assert!((180..=181).contains(&moved), "{moved}");
+    let moved = resolve_due(&resumed).duration_since(before).as_secs();
+    assert!(moved >= 10_827);
+    assert!((moved - resumed["paused_seconds"].as_i64().unwrap()).abs() <= 1);
     assert_eq!(resumed["waiting_since"], Value::Null);
 
     // New targets keep the time already allowed for.
     assert!(change(json!({"priority": "urgent"})).await["resolve_due"].is_null());
     let again = change(json!({"priority": "normal"})).await;
-    let apart = resolve_due(&again).duration_since(before).as_mins();
-    assert!((179..=181).contains(&apart), "{apart}");
+    assert_eq!(resolve_due(&again), resolve_due(&resumed));
 
     // One change cannot finish a case and re-target it.
     let response = w

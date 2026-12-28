@@ -185,6 +185,13 @@ async fn set_targets(tx: &mut db::Tx, case: uuid::Uuid, from: Timestamp) -> Resu
     let mut targets = [None, None];
     if let Some(p) = policy {
         let calendar: Option<Calendar> = serde_json::from_value(p["calendar"].clone())?;
+        let waits: Vec<sqlx::types::Json<(Timestamp, Timestamp)>> = sqlx::query_scalar(
+            "SELECT jsonb_build_array(waited_since, at) FROM case_events \
+             WHERE case_id = $1 AND waited_since IS NOT NULL ORDER BY id",
+        )
+        .bind(case)
+        .fetch_all(&mut **tx)
+        .await?;
         for (slot, key) in targets
             .iter_mut()
             .zip(["response_minutes", "resolve_minutes"])
@@ -193,8 +200,19 @@ async fn set_targets(tx: &mut db::Tx, case: uuid::Uuid, from: Timestamp) -> Resu
                 .as_u64()
                 .and_then(|m| u32::try_from(m).ok())
                 .unwrap_or(0);
-            let minutes = minutes.saturating_add(paused).min(sla::MAX_MINUTES);
-            let due = sla::due(from, minutes, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+            let mut due =
+                sla::due(from, minutes, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+            // The old schema stored only an aggregate in working minutes.
+            let mut credit = paused;
+            while credit > 0 {
+                let step = credit.min(sla::MAX_MINUTES);
+                due = sla::due(due, step, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+                credit -= step;
+            }
+            for &sqlx::types::Json((since, until)) in &waits {
+                due = sla::postpone(due, since, until, calendar.as_ref())
+                    .map_err(|e| Error::string(&e))?;
+            }
             *slot = Some(due.to_string());
         }
     }
@@ -209,7 +227,8 @@ async fn set_targets(tx: &mut db::Tx, case: uuid::Uuid, from: Timestamp) -> Resu
 }
 
 async fn event(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &str) -> Result<()> {
-    sqlx::query("INSERT INTO case_events (case_id, status, actor, at) VALUES ($1, $2, $3, clock_timestamp())")
+    sqlx::query("INSERT INTO case_events (case_id, status, actor, at, waited_since) \
+        SELECT id, $2, $3, CASE WHEN waiting_since IS NULL THEN clock_timestamp() ELSE now() END, waiting_since FROM cases WHERE id = $1")
         .bind(case)
         .bind(status.as_str())
         .bind(actor)
@@ -228,6 +247,8 @@ async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &s
     .bind(status.as_str())
     .execute(&mut **tx)
     .await?;
+    // Record the interval before clearing waiting_since.
+    event(tx, case, status, actor).await?;
     if status == Status::Waiting {
         sqlx::query(
             "UPDATE cases SET waiting_since = coalesce(waiting_since, now()) WHERE id = $1",
@@ -238,7 +259,6 @@ async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &s
     } else {
         resume(tx, case).await?;
     }
-    event(tx, case, status, actor).await?;
     jobs::publish(
         tx,
         "case.status_changed",
@@ -266,26 +286,25 @@ async fn resume(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     let calendar: Option<Calendar> = serde_json::from_value(waiting["calendar"].clone())?;
     let since: Timestamp = serde_json::from_value(waiting["since"].clone())?;
     let now: Timestamp = serde_json::from_value(waiting["now"].clone())?;
-    let minutes = sla::elapsed(since, now, calendar.as_ref()).map_err(|e| Error::string(&e))?;
     let mut moved = [None, None];
     for (slot, key) in moved.iter_mut().zip(["response", "resolve"]) {
         let due: Option<Timestamp> = serde_json::from_value(waiting[key].clone())?;
         if let Some(due) = due {
-            let due = sla::due(due, minutes, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+            let due =
+                sla::postpone(due, since, now, calendar.as_ref()).map_err(|e| Error::string(&e))?;
             *slot = Some(due.to_string());
         }
     }
     let [response, resolve] = moved;
     sqlx::query(
         "UPDATE cases SET response_due = coalesce($2::timestamptz, response_due), \
-           resolve_due = coalesce($3::timestamptz, resolve_due), paused_minutes = paused_minutes + $4, \
+           resolve_due = coalesce($3::timestamptz, resolve_due), \
            paused_seconds = paused_seconds + extract(epoch FROM now() - waiting_since)::bigint, \
            waiting_since = NULL WHERE id = $1",
     )
     .bind(case)
     .bind(response)
     .bind(resolve)
-    .bind(i32::try_from(minutes).unwrap_or(i32::MAX))
     .execute(&mut **tx)
     .await?;
     Ok(())

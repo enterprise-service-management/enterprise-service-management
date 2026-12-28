@@ -35,14 +35,47 @@ pub fn due(
     if minutes > MAX_MINUTES {
         return Err("target is too long".into());
     }
-    let mut left = SignedDuration::from_mins(i64::from(minutes));
+    add_work(
+        from,
+        SignedDuration::from_mins(i64::from(minutes)),
+        calendar,
+    )
+}
+
+/// Move an outstanding deadline by the exact working time spent waiting.
+/// The policy limit applies to the target alone.
+///
+/// # Errors
+///
+/// For invalid working hours, time zone or dates outside the supported range.
+pub fn postpone(
+    deadline: Timestamp,
+    since: Timestamp,
+    until: Timestamp,
+    calendar: Option<&Calendar>,
+) -> Result<Timestamp, String> {
+    if deadline <= since || until <= since {
+        return Ok(deadline);
+    }
+    let delay = working_time(since, until, calendar)?;
+    if delay.is_zero() {
+        return Ok(deadline);
+    }
+    add_work(deadline, delay, calendar)
+}
+
+fn add_work(
+    from: Timestamp,
+    mut left: SignedDuration,
+    calendar: Option<&Calendar>,
+) -> Result<Timestamp, String> {
     let Some(cal) = calendar else {
         return from.checked_add(left).map_err(|e| e.to_string());
     };
     let zone = zone_of(cal)?;
     let mut date = from.to_zoned_datetime(zone.clone()).date();
-    // Bounded: the longest target in the shortest working day is far below this.
-    for _ in 0..800_000 {
+    // Each iteration advances a day, up to the last representable date.
+    loop {
         if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
             let (start, close) = hours(date, cal, &zone)?;
             let open = start.max(from);
@@ -56,7 +89,6 @@ pub fn due(
         }
         date = date.checked_add(1.day()).map_err(|e| e.to_string())?;
     }
-    Err("target does not fit the calendar".into())
 }
 
 /// The whole minutes of working time between `from` and `to`, at most [`MAX_MINUTES`]. With no
@@ -66,19 +98,27 @@ pub fn due(
 ///
 /// For an unknown zone, hours that are not a working day, or a date out of range.
 pub fn elapsed(from: Timestamp, to: Timestamp, calendar: Option<&Calendar>) -> Result<u32, String> {
-    let whole = |d: SignedDuration| {
-        u32::try_from(d.as_mins().max(0))
-            .unwrap_or(MAX_MINUTES)
-            .min(MAX_MINUTES)
-    };
+    let duration = working_time(from, to, calendar)?;
+    Ok(u32::try_from(duration.as_mins())
+        .unwrap_or(MAX_MINUTES)
+        .min(MAX_MINUTES))
+}
+
+fn working_time(
+    from: Timestamp,
+    to: Timestamp,
+    calendar: Option<&Calendar>,
+) -> Result<SignedDuration, String> {
+    if to <= from {
+        return Ok(SignedDuration::ZERO);
+    }
     let Some(cal) = calendar else {
-        return Ok(whole(to.duration_since(from)));
+        return Ok(to.duration_since(from));
     };
     let zone = zone_of(cal)?;
     let mut date = from.to_zoned_datetime(zone.clone()).date();
     let mut total = SignedDuration::ZERO;
-    // Bounded as in `due`: stops at `to`, or once the answer would be the maximum.
-    while whole(total) < MAX_MINUTES {
+    loop {
         let (open, close) = hours(date, cal, &zone)?;
         if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
             let worked = close.min(to).duration_since(open.max(from));
@@ -91,7 +131,7 @@ pub fn elapsed(from: Timestamp, to: Timestamp, calendar: Option<&Calendar>) -> R
         }
         date = date.checked_add(1.day()).map_err(|e| e.to_string())?;
     }
-    Ok(whole(total))
+    Ok(total)
 }
 
 /// The calendar's zone, once its hours are known to be a working day.
@@ -200,6 +240,22 @@ mod tests {
         assert_eq!(
             elapsed(from, t("2099-01-01T00:00:00Z"), Some(&london())).unwrap(),
             MAX_MINUTES
+        );
+    }
+
+    #[test]
+    fn waits_keep_fractional_minutes_and_do_not_revive_expired_targets() {
+        let start = t("2027-01-08T16:59:40.5Z");
+        let end = t("2027-01-11T09:00:10Z");
+        let target = t("2027-01-08T17:00:00Z");
+        assert_eq!(
+            postpone(target, start, end, Some(&london())).unwrap(),
+            t("2027-01-11T09:00:29.5Z")
+        );
+        assert_eq!(postpone(start, start, end, None).unwrap(), start);
+        assert_eq!(
+            postpone(target, start, t("2029-01-08T16:59:40.5Z"), None).unwrap(),
+            t("2029-01-08T17:00:00Z")
         );
     }
 
