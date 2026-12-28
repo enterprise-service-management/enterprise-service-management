@@ -17,6 +17,9 @@ Delivery state is in [§14](14-implementation-status.md).
   ends the case.
 - **6.6 SLAs.** Per department and priority, in clock time or a working calendar (IANA zone, Monday to Friday).
   A warning at a set share of the time and a breach at the deadline are each recorded once, audited and published.
+  While a case is waiting nothing runs out; when it resumes, targets that were still ahead move on by the working time
+  waited, and that time counts neither as gone nor as part of the target. Task due times do not pause, and the
+  resolution times in analytics include waiting.
 - **6.7 Records and assets.** Cases link as relates_to, caused_by, duplicate_of, resolved_by; a link shows both case numbers to those who may see
   both cases. Assets attach to cases by tag. An administrator registers each with a tag (unique in the
   tenant), name, kind and optional owner; editing and retiring assets are not built. A link, or an asset attached to a case,

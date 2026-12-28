@@ -1,6 +1,10 @@
 //! Response and resolution targets over a business calendar (spec §6.6).
 
-use jiff::{SignedDuration, Timestamp, ToSpan, civil::Weekday, tz::TimeZone};
+use jiff::{
+    SignedDuration, Timestamp, ToSpan,
+    civil::{Date, Weekday},
+    tz::TimeZone,
+};
 use serde::{Deserialize, Serialize};
 
 /// Working hours, Monday to Friday, in one time zone. Public holidays are not modelled.
@@ -35,25 +39,13 @@ pub fn due(
     let Some(cal) = calendar else {
         return from.checked_add(left).map_err(|e| e.to_string());
     };
-    if !(0..24).contains(&cal.start_hour)
-        || !(1..24).contains(&cal.end_hour)
-        || cal.start_hour >= cal.end_hour
-    {
-        return Err("working hours must start before they end, within one day".into());
-    }
-    let zone = TimeZone::get(&cal.time_zone).map_err(|e| e.to_string())?;
+    let zone = zone_of(cal)?;
     let mut date = from.to_zoned(zone.clone()).date();
     // Bounded: the longest target in the shortest working day is far below this.
     for _ in 0..800_000 {
         if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
-            let at = |hour: i8| {
-                date.at(hour, 0, 0, 0)
-                    .to_zoned(zone.clone())
-                    .map(|z| z.timestamp())
-                    .map_err(|e| e.to_string())
-            };
-            let open = at(cal.start_hour)?.max(from);
-            let close = at(cal.end_hour)?;
+            let (start, close) = hours(date, cal, &zone)?;
+            let open = start.max(from);
             if open < close {
                 let available = close.duration_since(open);
                 if left <= available {
@@ -65,6 +57,63 @@ pub fn due(
         date = date.checked_add(1.day()).map_err(|e| e.to_string())?;
     }
     Err("target does not fit the calendar".into())
+}
+
+/// The whole minutes of working time between `from` and `to`, at most [`MAX_MINUTES`]. With no
+/// calendar, clock time.
+///
+/// # Errors
+///
+/// For an unknown zone, hours that are not a working day, or a date out of range.
+pub fn elapsed(from: Timestamp, to: Timestamp, calendar: Option<&Calendar>) -> Result<u32, String> {
+    let whole = |d: SignedDuration| {
+        u32::try_from(d.as_mins().max(0))
+            .unwrap_or(MAX_MINUTES)
+            .min(MAX_MINUTES)
+    };
+    let Some(cal) = calendar else {
+        return Ok(whole(to.duration_since(from)));
+    };
+    let zone = zone_of(cal)?;
+    let mut date = from.to_zoned(zone.clone()).date();
+    let mut total = SignedDuration::ZERO;
+    // Bounded as in `due`: stops at `to`, or once the answer would be the maximum.
+    while whole(total) < MAX_MINUTES {
+        let (open, close) = hours(date, cal, &zone)?;
+        if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
+            let worked = close.min(to).duration_since(open.max(from));
+            if worked.is_positive() {
+                total += worked;
+            }
+        }
+        if close >= to {
+            break;
+        }
+        date = date.checked_add(1.day()).map_err(|e| e.to_string())?;
+    }
+    Ok(whole(total))
+}
+
+/// The calendar's zone, once its hours are known to be a working day.
+fn zone_of(cal: &Calendar) -> Result<TimeZone, String> {
+    if !(0..24).contains(&cal.start_hour)
+        || !(1..24).contains(&cal.end_hour)
+        || cal.start_hour >= cal.end_hour
+    {
+        return Err("working hours must start before they end, within one day".into());
+    }
+    TimeZone::get(&cal.time_zone).map_err(|e| e.to_string())
+}
+
+/// When work starts and stops on `date`.
+fn hours(date: Date, cal: &Calendar, zone: &TimeZone) -> Result<(Timestamp, Timestamp), String> {
+    let at = |hour: i8| {
+        date.at(hour, 0, 0, 0)
+            .to_zoned(zone.clone())
+            .map(|z| z.timestamp())
+            .map_err(|e| e.to_string())
+    };
+    Ok((at(cal.start_hour)?, at(cal.end_hour)?))
 }
 
 /// How a running target stands.
@@ -136,6 +185,22 @@ mod tests {
         c = london();
         c.time_zone = "Mars/Olympus".into();
         assert!(due(t("2027-01-09T00:00:00Z"), 1, Some(&c)).is_err());
+    }
+
+    #[test]
+    fn counts_only_working_time() {
+        // Friday 16:00 to Monday 10:00 is two working hours, the inverse of `due`.
+        let (from, to) = (t("2027-01-08T16:00:00Z"), t("2027-01-11T10:00:00Z"));
+        assert_eq!(elapsed(from, to, Some(&london())).unwrap(), 120);
+        assert_eq!(elapsed(to, from, Some(&london())).unwrap(), 0);
+        // A weekend alone is nothing; with no calendar it is all counted.
+        let (sat, sun) = (t("2027-01-09T09:00:00Z"), t("2027-01-10T09:00:00Z"));
+        assert_eq!(elapsed(sat, sun, Some(&london())).unwrap(), 0);
+        assert_eq!(elapsed(sat, sun, None).unwrap(), 1440);
+        assert_eq!(
+            elapsed(from, t("2099-01-01T00:00:00Z"), Some(&london())).unwrap(),
+            MAX_MINUTES
+        );
     }
 
     #[test]

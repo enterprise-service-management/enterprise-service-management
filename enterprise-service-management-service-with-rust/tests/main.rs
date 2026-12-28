@@ -368,6 +368,74 @@ async fn an_asset_tag_is_registered_once() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_waiting_case_stops_its_clock() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let asker = w.who("bo", "acme", &[]);
+    let agent = w.who("hana", "acme", &["dept=hr"]);
+    let made = w
+        .ok(
+            &asker,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": "Al"}}),
+        )
+        .await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let change = async |body: Value| {
+        let response = w
+            .server
+            .patch(&case)
+            .add_header("authorization", agent.clone())
+            .json(&body)
+            .await;
+        assert_eq!(response.status_code().as_u16(), 200, "{body}");
+        w.get(&agent, &case).await.1
+    };
+    let resolve_due = |seen: &Value| {
+        seen["resolve_due"]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+    };
+    let before = resolve_due(&change(json!({"status": "waiting"})).await);
+
+    // Nothing runs out while it waits, however long.
+    let later = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30);
+    assert_eq!(
+        jobs::escalate(&w.database.pool, "acme", later)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // As if the wait had begun three hours ago.
+    sqlx::query("UPDATE cases SET waiting_since = now() - interval '3 hours'")
+        .execute(&w.database.pool)
+        .await
+        .unwrap();
+    let resumed = change(json!({"status": "in_progress"})).await;
+    let moved = resolve_due(&resumed).duration_since(before).as_mins();
+    assert!((180..=181).contains(&moved), "{moved}");
+    assert_eq!(resumed["waiting_since"], Value::Null);
+
+    // New targets keep the time already allowed for.
+    let again = change(json!({"priority": "normal"})).await;
+    let apart = resolve_due(&again).duration_since(before).as_mins();
+    assert!((179..=181).contains(&apart), "{apart}");
+
+    // A wait is not time gone: two hours in hand is not yet a warning.
+    assert_eq!(
+        jobs::escalate(&w.database.pool, "acme", jiff::Timestamp::now())
+            .await
+            .unwrap(),
+        0
+    );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn an_approval_can_be_refused_but_never_by_the_requester() {
     let w = world().await;
     w.set_up("acme").await;

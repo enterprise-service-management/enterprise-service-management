@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axa::{Result, webhooks::Signer};
 use enterprise_service_management_domain::sla::{Standing, standing};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -66,7 +66,7 @@ pub async fn escalate(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usi
         &mut tx,
         "SELECT to_jsonb(c) || jsonb_build_object('warn_percent', coalesce(p.warn_percent, 80)) FROM cases c \
          LEFT JOIN sla_policies p ON p.department_id = c.department_id AND p.priority = c.priority \
-         WHERE c.status IN ('new', 'in_progress', 'waiting') AND (c.response_due IS NOT NULL OR c.resolve_due IS NOT NULL)",
+         WHERE c.status IN ('new', 'in_progress') AND (c.response_due IS NOT NULL OR c.resolve_due IS NOT NULL)",
         &[],
     )
     .await?;
@@ -88,7 +88,10 @@ pub async fn escalate(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usi
             if met.is_some() {
                 continue;
             }
-            let level = match standing(created, due, now, warn) {
+            // Time spent waiting counts neither as gone nor as part of the target.
+            let paused = SignedDuration::from_secs(case["paused_seconds"].as_i64().unwrap_or(0));
+            let from = created.checked_add(paused).unwrap_or(created);
+            let level = match standing(from, due, now, warn) {
                 Standing::Within => continue,
                 Standing::Warning => "warning",
                 Standing::Breached => "breach",

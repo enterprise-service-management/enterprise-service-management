@@ -140,6 +140,13 @@
     <dd>{dateTime(found.resolve_due)}</dd>{/if}
 </dl>
 
+{#if found.status === "waiting" && found.resolve_due}
+  <p>
+    The clock stops while the case waits. The times above move on when work
+    resumes.
+  </p>
+{/if}
+
 {#if found.description}
   <h2>Details</h2>
   <pre>{found.description}</pre>
