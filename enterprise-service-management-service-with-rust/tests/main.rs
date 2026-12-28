@@ -1208,3 +1208,138 @@ async fn inbox_follows_current_roles_and_keeps_personal_receipts() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn named_approval_uses_current_direct_cover_only() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("admin", "acme", &["access=admin"]);
+    let agent = |name| w.who(name, "acme", &["dept=hr"]);
+    let lead = agent("lead");
+    let deputy = agent("deputy");
+    let requester = agent("requester");
+    let other = agent("other");
+    let outside = w.who("deputy", "acme", &["dept=it"]);
+    let separate = w.who("lead", "another", &["dept=hr"]);
+    w.ok(&admin, "/api/workflows", json!({"key":"onboard","name":"Named approval","steps":[
+        {"key":"approve","title":"Approve","department":"hr","kind":"approval","approver":"lead"}
+    ]})).await;
+    let request = json!({"catalogue_key":"new-starter","form":{"name":"Starter"}});
+    let made = w.ok(&requester, "/api/requests", request.clone()).await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let task = format!("{case}/tasks/approve");
+    let decision = json!({"decision":"approve","note":"private decision"});
+    let covers = "/api/approval-cover";
+    let active =
+        |name: &str| json!({"department":"hr","deputy":name,"ends_at":"2099-02-01T00:00:00Z"});
+    let save = async |who: &str, body: Value| {
+        answer(
+            &w.server
+                .put(covers)
+                .add_header("authorization", who)
+                .json(&body)
+                .await,
+        )
+    };
+    let revoke = async |who: &str, saved: &Value| {
+        let path = format!("{covers}/{}/revoke", saved["id"].as_str().unwrap());
+        w.server
+            .post(&path)
+            .add_header("authorization", who)
+            .await
+            .status_code()
+            .as_u16()
+    };
+    let sees_notice = async |who: &str| {
+        w.get(who, "/api/notifications")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["kind"] == "approval.ready")
+    };
+    assert_eq!(w.get(&lead, &case).await.1["tasks"][0]["can_decide"], true);
+    assert_eq!(
+        w.get(&deputy, &case).await.1["tasks"][0]["can_decide"],
+        false
+    );
+    assert_eq!(w.get(&deputy, "/api/tasks").await.1, json!([]));
+    assert!(sees_notice(&lead).await);
+    assert!(!sees_notice(&deputy).await);
+    assert_eq!(save(&outside, active("other")).await.0, 403);
+    for invalid in [
+        active("lead"),
+        active(" "),
+        json!({"department":"hr","deputy":"deputy","ends_at":"2000-01-01T00:00:00Z"}),
+        json!({"department":"hr","deputy":"deputy","starts_at":"2099-03-01T00:00:00Z","ends_at":"2099-02-01T00:00:00Z"}),
+    ] {
+        assert_eq!(save(&lead, invalid).await.0, 422);
+    }
+    let mut future = active("deputy");
+    future["starts_at"] = json!("2099-01-01T00:00:00+02:00");
+    let (status, first) = save(&lead, future).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(w.get(&lead, covers).await.1[0]["id"], first["id"]);
+    assert_eq!(w.post(&deputy, &task, decision.clone()).await.0, 403);
+    let (_, current) = save(&lead, active("deputy")).await;
+    assert_eq!(revoke(&lead, &first).await, 404);
+    for who in [&deputy, &separate] {
+        assert_eq!(w.get(who, covers).await.1, json!([]));
+        assert_eq!(revoke(who, &current).await, 404);
+    }
+    assert_eq!(w.get(&outside, &case).await.0, 404);
+    assert_eq!(w.post(&outside, &task, decision.clone()).await.0, 404);
+    assert_eq!(w.get(&deputy, "/api/tasks").await.1[0]["approver"], "lead");
+    assert!(sees_notice(&deputy).await);
+    assert_eq!(
+        w.get(&deputy, &case).await.1["tasks"][0]["can_decide"],
+        true
+    );
+    assert_eq!(revoke(&lead, &current).await, 200);
+    assert!(!sees_notice(&deputy).await);
+    assert_eq!(w.post(&deputy, &task, decision.clone()).await.0, 403);
+
+    assert_eq!(save(&lead, active("requester")).await.0, 200);
+    assert!(!sees_notice(&requester).await);
+    assert_eq!(w.post(&requester, &task, decision.clone()).await.0, 403);
+    assert_eq!(save(&lead, active("deputy")).await.0, 200);
+    // Move the period into the past without sleeping.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE approval_cover SET starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour'")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(w.get(&lead, covers).await.1, json!([]));
+    assert_eq!(w.post(&deputy, &task, decision.clone()).await.0, 403);
+
+    assert_eq!(save(&lead, active("deputy")).await.0, 200);
+    assert_eq!(save(&deputy, active("other")).await.0, 200);
+    assert_eq!(w.post(&other, &task, decision.clone()).await.0, 403);
+    w.ok(&deputy, &task, decision).await;
+    let detail = w.get(&lead, &case).await.1;
+    assert_eq!(detail["status"], "resolved");
+    assert_eq!(detail["tasks"][0]["completed_by"], "deputy");
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"] == "approval.decided"
+                && r["actor"] == "deputy"
+                && r["detail"]["on_behalf_of"] == "lead")
+    );
+    assert!(!log.to_string().contains("private decision"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    let second = w.ok(&requester, "/api/requests", request).await;
+    w.ok(
+        &lead,
+        &format!(
+            "/api/cases/{}/tasks/approve",
+            second["id"].as_str().unwrap()
+        ),
+        json!({"decision":"reject"}),
+    )
+    .await;
+    w.database.close().await;
+}

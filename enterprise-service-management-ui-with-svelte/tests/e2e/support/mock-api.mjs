@@ -90,7 +90,7 @@ const full = {
   catalogue_name: "Laptop",
   created_at: "2027-01-04T09:00:00Z",
   form_data: { drives: false },
-  tasks: [task],
+  tasks: [{ ...task, approver: "lead", can_decide: true }],
   links: [
     {
       from_case: id,
@@ -195,7 +195,7 @@ const gets = {
   "/api/assets": [{ id: "as1", tag: "LT-1", name: "Laptop 1", kind: "laptop" }],
   [`/api/cases/${id}`]: full,
   [`/api/cases/${restricted}`]: tasksOnly,
-  "/api/tasks": [{ ...task, case_number: 1 }],
+  "/api/tasks": [{ ...task, case_number: 1, approver: "lead" }],
   "/api/knowledge": [
     {
       id: "a1",
@@ -235,6 +235,7 @@ const gets = {
 };
 
 let seen = [];
+const covers = new Map();
 const readBy = new Set();
 
 http
@@ -258,6 +259,22 @@ http
       const body = text ? JSON.parse(text) : null;
       if (req.method !== "GET")
         seen.push({ method: req.method, path: url.pathname, body });
+      if (url.pathname === "/api/approval-cover") {
+        if (req.method === "GET") return send(200, covers.get(me.sub) ?? []);
+        if (req.method === "PUT") {
+          covers.set(me.sub, [
+            { id: "c1", starts_at: new Date().toISOString(), ...body },
+          ]);
+          return send(200, { id: "c1" });
+        }
+      }
+      if (
+        url.pathname === "/api/approval-cover/c1/revoke" &&
+        req.method === "POST"
+      ) {
+        covers.delete(me.sub);
+        return send(200, {});
+      }
       if (url.pathname === "/api/me")
         return send(200, {
           ...me,

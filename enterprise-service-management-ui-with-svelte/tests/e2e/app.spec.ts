@@ -162,6 +162,9 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
   await expect(
     page.getByRole("button", { name: "Approve: Approve laptop" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Named approver is lead. You can decide on their behalf."),
+  ).toBeVisible();
   await expect(page.getByText("(internal note)")).toBeVisible();
   await page.getByLabel("Note for Approve laptop").fill("Private draft");
   await page.getByRole("link", { name: "Case 2" }).click();
@@ -375,6 +378,30 @@ test("tasks, knowledge and assets offer only pages with results", async ({
   }
 });
 
+test("agents can arrange, replace and revoke cover from tasks", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/tasks");
+  await expect(page.getByText(/on behalf of lead/)).toBeVisible();
+  await page.getByRole("link", { name: "Manage approval cover" }).click();
+  await page.getByLabel("Deputy's subject id").fill("sam");
+  await page.getByLabel("Start (leave blank for now)").fill("2098-12-01T09:00");
+  await page.getByLabel("End", { exact: true }).fill("2098-12-12T17:00");
+  await page.getByRole("button", { name: "Save cover" }).click();
+  await expect(
+    page.getByText(
+      "sam covers it from 1 Dec 2098, 09:00 until 12 Dec 2098, 17:00.",
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Deputy's subject id").fill("lee");
+  await page.getByLabel("End", { exact: true }).fill("2098-12-14T17:00");
+  await page.getByRole("button", { name: "Replace cover" }).click();
+  await expect(page.getByText("lee covers it from")).toBeVisible();
+  await page.getByRole("button", { name: "Revoke cover for it" }).click();
+  await expect(page.getByText("You have no cover arranged.")).toBeVisible();
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,
@@ -382,6 +409,7 @@ test("the workflow builder publishes steps with dependencies", async ({
   await signIn(page);
   await page.goto("/admin/workflows");
   await page.getByRole("button", { name: "Edit Onboarding" }).click();
+  await page.getByLabel("Approver id (optional)").fill("lead");
   await page.getByRole("button", { name: "Add step" }).click();
   const step = page.getByRole("group", { name: "Step 2" });
   await step.getByLabel("Step key").fill("b");
@@ -394,9 +422,10 @@ test("the workflow builder publishes steps with dependencies", async ({
     path: string;
     body: { steps: unknown[] };
   }[];
-  expect(
-    seen.filter((s) => s.path === "/api/workflows").at(-1)?.body.steps[1],
-  ).toMatchObject({ key: "b", depends_on: ["a"] });
+  const steps = seen.filter((s) => s.path === "/api/workflows").at(-1)
+    ?.body.steps;
+  expect(steps?.[0]).toMatchObject({ approver: "lead" });
+  expect(steps?.[1]).toMatchObject({ key: "b", depends_on: ["a"] });
 });
 
 test("navigation is a top bar behind a leftmost hamburger", async ({
@@ -466,6 +495,7 @@ const pages = [
   `/cases/${CASE}`,
   `/cases/${RESTRICTED}`,
   "/tasks",
+  "/tasks/cover",
   "/notifications",
   "/knowledge",
   "/insight",

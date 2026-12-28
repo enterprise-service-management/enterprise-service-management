@@ -26,6 +26,9 @@ Requesters and agents have an in-app inbox and personal unread counts. Case upda
 assignments, ready tasks and SLA alerts link back to cases. No push or automatic email delivery, historical
 backfill or load testing.
 
+Workflow authors can name an approver. Agents can schedule, replace and revoke cover in their
+departments. No substitute chains or directory lookup. Browser tests use a stand-in service.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

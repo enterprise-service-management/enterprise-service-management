@@ -28,7 +28,13 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.4 Workflows.** Publishing makes a new immutable version; open cases keep the tasks they started with. A workflow
   has at most 100 steps and no cycles.
 - **6.5 Approvals.** An approval is decided by an agent of the step's department who is not the requester. Rejection
-  ends the case.
+  ends the case. An approval step may name one approver by subject id. Only that agent and their
+  current deputy may decide it, both subject to the department and requester checks above. Unnamed
+  steps remain open to the whole department except the requester. The named approver is fixed at
+  request time. Each agent can arrange one period of cover per department they work in, effective
+  from the start inclusive until the end exclusive. Replacement and revocation take effect immediately.
+  Cover includes outstanding approvals and cannot be passed on. It grants no extra case visibility.
+  The audit records the person who acted and, for a deputy, the named approver.
 - **6.6 SLAs.** Per department and priority, in clock time or a working calendar (IANA zone, Monday to Friday).
   Administrators can exclude public holidays by listing local dates in each calendar. They apply to deadlines
   and to the calculation of working time waited. There is no automatic holiday feed.
@@ -58,7 +64,8 @@ Delivery state is in [§14](14-implementation-status.md).
   department see case creation, status and priority changes and other people's public comments, including
   email replies. Internal notes generate nothing. A new assignee is notified only if in the owning department.
   The owning department sees SLA warnings and breaches. Ready work and approvals go to the step's department,
-  excluding the requester for approvals. Membership is checked at read time. Administration alone grants
+  excluding the requester for approvals. Named approvals go only to the approver and their current
+  deputy. Membership and cover are checked at read time. Administration alone grants
   no notifications. A person qualifying twice sees one entry.
   Entries show a timestamp, event and case number linked to the usual case view. No subject, comment,
   task title or form data appears. Marking an entry read affects only the caller and is idempotent.

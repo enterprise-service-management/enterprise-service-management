@@ -25,7 +25,10 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, PATCH /api/cases/{id} | §7.2 |
 | POST /api/cases/{id}/comments, /links, /assets | §7.2 |
 | POST /api/cases/{id}/tasks/{key} | the task's department |
-| GET /api/tasks | ready tasks of the caller's departments |
+| GET /api/tasks | ready tasks of the caller's departments, named approvals limited to eligible decision makers |
+| GET /api/approval-cover | caller's current and future arrangements |
+| PUT /api/approval-cover | set or replace own cover in one department |
+| POST /api/approval-cover/{id}/revoke | revoke own cover, 404 for unknown, replaced or another agent's id |
 | GET, POST /api/knowledge | any; department staff or admin |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |
@@ -37,6 +40,16 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature |
 | /scim/v2/Users, /scim/v2/Users/{id} | admin |
+
+### Approval cover
+
+Workflow steps of kind `approval` accept an optional `approver`. Case tasks include `approver` and
+`can_decide` (eligibility for a ready approval, rechecked at decision time). Write access is still required.
+To arrange cover send `department` (key), `deputy`, optional `starts_at` (defaults to now) and
+`ends_at` (after the start and in the future). Use RFC 3339 timestamps with offsets. The response
+includes a new `id`. Approver and deputy are nonblank subject ids of up to 200 characters without
+surrounding whitespace. The deputy must differ from the caller. There is no directory lookup.
+Membership is checked against the acting agent's claims.
 
 ### Notifications
 

@@ -8,7 +8,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | AI-powered self-service and deflection | Partly: lexical suggestions and a Slack slash command. No language model, no agentic actions, no Microsoft Teams |
 | Omnichannel case management | Partly: portal, Slack suggestions, and gateway email intake with MIME parsing, threads and agent replies. No direct SMTP or attachment handling. In-app notifications. No live chat, telephony or push alerts |
 | Intelligent document processing | Partly: patterns over pasted text. No OCR, no file upload, no learning |
-| Low-code workflow builder | Built for steps, approvals, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
+| Low-code workflow builder | Built for steps, named approvals with absence cover, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
 | Cross-departmental orchestration | Built |
 | Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. Holiday dates set manually. In-app alerts for agents. No holiday feeds |
 | Pre-built enterprise integrations | Not built: signed webhooks and the API only. No SAP, ServiceNow, CRM or HCM connector |

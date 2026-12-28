@@ -31,6 +31,9 @@ pub struct Step {
     /// Work or approval.
     #[serde(default)]
     pub kind: StepKind,
+    /// Optional subject id for an individual approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approver: Option<String>,
     /// Steps that must finish first.
     #[serde(default)]
     pub depends_on: Vec<String>,
@@ -75,6 +78,15 @@ impl StepState {
 /// The largest workflow accepted.
 pub const MAX_STEPS: usize = 100;
 
+/// A subject id used for a named approval or its deputy.
+#[must_use]
+pub fn valid_subject(id: &str) -> bool {
+    !id.is_empty()
+        && id.trim() == id
+        && id.chars().count() <= 200
+        && !id.chars().any(char::is_control)
+}
+
 /// Every problem with a definition: none means it can be published.
 #[must_use]
 pub fn check(steps: &[Step]) -> Vec<String> {
@@ -90,6 +102,14 @@ pub fn check(steps: &[Step]) -> Vec<String> {
     for step in steps {
         if step.key.trim().is_empty() || step.title.trim().is_empty() {
             problems.push(format!("step '{}' needs a key and a title", step.key));
+        }
+        if let Some(id) = &step.approver
+            && (step.kind != StepKind::Approval || !valid_subject(id))
+        {
+            problems.push(format!(
+                "step '{}' needs an approval and a valid approver id",
+                step.key
+            ));
         }
         if !keys.insert(step.key.as_str()) {
             problems.push(format!("duplicate step '{}'", step.key));
@@ -176,6 +196,18 @@ mod tests {
             {"key":"induct","title":"Induction","department":"hr","depends_on":["account","car"]},
         ]))
         .unwrap()
+    }
+
+    #[test]
+    fn only_approvals_can_name_a_valid_subject() {
+        let mut steps = onboarding();
+        steps[0].approver = Some("lead".into());
+        assert!(check(&steps).is_empty());
+        steps[1].approver = Some("lead".into());
+        assert_eq!(check(&steps).len(), 1);
+        for id in ["", " lead", "lead ", "a\nb", &"x".repeat(201)] {
+            assert!(!valid_subject(id));
+        }
     }
 
     #[test]

@@ -224,6 +224,11 @@
       {#if task.paused}Deadline paused.{:else if task.due_at}Due {dateTime(
           task.due_at,
         )}.{/if}
+      {#if task.approver}
+        Named approver is {task.approver}.
+        {#if task.can_decide && task.approver !== me?.sub}You can decide on
+          their behalf.{/if}
+      {/if}
       {#if task.completed_by}Completed by {task.completed_by}.{/if}
     </p>
     {#if task.note}<pre>{task.note}</pre>{/if}

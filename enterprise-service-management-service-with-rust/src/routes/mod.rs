@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 mod admin;
 mod cases;
 mod channels;
+mod cover;
 mod email;
 mod insight;
 mod knowledge;
@@ -36,6 +37,7 @@ pub fn all() -> Vec<Routes> {
     vec![
         admin::routes(),
         cases::routes(),
+        cover::routes(),
         notifications::routes(),
         knowledge::routes(),
         insight::routes(),

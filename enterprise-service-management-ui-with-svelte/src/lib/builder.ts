@@ -24,6 +24,7 @@ export interface StepDraft {
   title: string;
   department: string;
   kind: "work" | "approval";
+  approver: string;
   depends_on: string[];
   when: ConditionDraft[];
   due_hours: string;
@@ -70,6 +71,7 @@ export const emptyStep = (): StepDraft => ({
   title: "",
   department: "",
   kind: "work",
+  approver: "",
   depends_on: [],
   when: [],
   due_hours: "",
@@ -145,6 +147,9 @@ export function workflowBody(key: string, name: string, drafts: StepDraft[]) {
       title: s.title.trim(),
       department: s.department,
       kind: s.kind,
+      ...(s.kind === "approval" && s.approver.trim()
+        ? { approver: s.approver.trim() }
+        : {}),
       // A step removed or renamed since it was ticked is dropped.
       depends_on: s.depends_on.filter((d) => keys.has(d) && d !== s.key.trim()),
       when: conditions(s.when),
@@ -162,6 +167,7 @@ export const stepDraft = (s: Step): StepDraft => ({
   title: s.title,
   department: s.department,
   kind: s.kind ?? "work",
+  approver: s.approver ?? "",
   depends_on: [...(s.depends_on ?? [])],
   when: (s.when ?? []).map(conditionDraft),
   due_hours:

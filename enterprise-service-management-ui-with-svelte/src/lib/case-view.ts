@@ -46,8 +46,9 @@ export function taskDecisions(
   if (task.state !== "ready" || !me.departments.includes(task.department))
     return [];
   if (task.kind === "work") return ["done"];
-  // No one approves their own request.
-  return requester === me.sub ? [] : ["approve", "reject"];
+  if (requester === me.sub || task.can_decide === false) return [];
+  if (task.approver && !task.can_decide) return [];
+  return ["approve", "reject"];
 }
 
 /** A finished case keeps its priority, so the targets it was measured against stand. */

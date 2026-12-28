@@ -75,6 +75,7 @@ export interface Step {
   title: string;
   department: string;
   kind: "work" | "approval";
+  approver?: string | null;
   depends_on: string[];
   when: Condition[];
   due_hours: number | null;
@@ -118,7 +119,17 @@ export interface CaseHeading {
   subject: string;
 }
 
+export interface ApprovalCover {
+  id: string;
+  department: string;
+  deputy: string;
+  starts_at: string;
+  ends_at: string;
+}
+
 export interface Task {
+  approver?: string | null;
+  can_decide?: boolean;
   case_id: string;
   case_number?: number;
   key: string;

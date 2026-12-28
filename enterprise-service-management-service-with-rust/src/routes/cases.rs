@@ -139,8 +139,8 @@ pub(super) async fn create(
                 .transpose()
                 .map_err(Error::wrap)?;
             sqlx::query(
-                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz)",
+                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at, approver) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11)",
             )
             .bind(case)
             .bind(i32::try_from(position).unwrap_or(i32::MAX))
@@ -152,6 +152,7 @@ pub(super) async fn create(
             .bind(sqlx::types::Json(&step.depends_on))
             .bind(step.due_hours.and_then(|h| i32::try_from(h).ok()))
             .bind(due_at)
+            .bind(&step.approver)
             .execute(&mut **tx)
             .await?;
         }
@@ -480,10 +481,12 @@ async fn show(
     let mut tasks = db::rows(
         &mut tx,
         "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, \
+           'can_decide', t.kind = 'approval' AND t.state = 'ready' AND c.requester <> $2 \
+             AND $3::jsonb ? d.key AND approval_allowed(t.department_id, t.approver, $2), \
            'paused', t.state = 'ready' AND (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
          WHERE t.case_id = $1::uuid ORDER BY t.position",
-        &[&text],
+        &[&text, &caller.sub, &caller.departments_json()],
     )
     .await?;
     let restricted = found["restricted"] == true;
@@ -886,11 +889,14 @@ async fn my_tasks(
         "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number, \
            'paused', (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
-         WHERE t.state = 'ready' AND $1::jsonb ? d.key ORDER BY t.due_at NULLS LAST, c.number, t.position, t.id LIMIT $2 OFFSET $3",
+         WHERE t.state = 'ready' AND $1::jsonb ? d.key \
+           AND (t.approver IS NULL OR (c.requester <> $4 AND approval_allowed(t.department_id, t.approver, $4))) \
+         ORDER BY t.due_at NULLS LAST, c.number, t.position, t.id LIMIT $2 OFFSET $3",
     )
     .bind(caller.departments_json())
     .bind(limit)
     .bind(offset)
+    .bind(&caller.sub)
     .fetch_all(&mut *tx)
     .await?;
     format::json(rows)
@@ -963,9 +969,9 @@ async fn complete(
     if found["status"] == "waiting" {
         resume_tasks(&mut tx, case, Some(&key)).await?;
     }
-    sqlx::query(
+    let changed = sqlx::query(
         "UPDATE tasks SET state = $3, completed_at = now(), completed_by = $4, note = nullif($5, '') \
-         WHERE case_id = $1 AND key = $2",
+         WHERE case_id = $1 AND key = $2 AND approval_allowed(department_id, approver, $4)",
     )
     .bind(case)
     .bind(&key)
@@ -974,13 +980,22 @@ async fn complete(
     .bind(&done.note)
     .execute(&mut *tx)
     .await?;
+    if changed.rows_affected() == 0 {
+        return forbidden("only the named approver or their current deputy can decide");
+    }
     let action = if approval {
         "approval.decided"
     } else {
         "task.completed"
     };
     let detail = json!({"case_id": case, "task": key, "state": state.as_str()});
-    audit::record(&mut tx, &caller.sub, action, &text, detail.clone()).await?;
+    let mut record = detail.clone();
+    if let Some(approver) = task["approver"].as_str()
+        && approver != caller.sub
+    {
+        record["on_behalf_of"] = approver.into();
+    }
+    audit::record(&mut tx, &caller.sub, action, &text, record).await?;
     jobs::publish(&mut tx, action, &detail).await?;
     responded(&mut tx, case).await?;
 

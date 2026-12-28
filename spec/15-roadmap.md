@@ -17,7 +17,7 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | View-only referral to another department | osTicket | Partly: task-only view |
 | "Why can this person see this?" inspector | Request Tracker | Planned |
 | Starter, mover and leaver packs with access removal | FreeITSM | Planned |
-| Delegation and substitute chains | Zammad | Planned |
+| Delegation and substitute chains | Zammad | Direct approval cover built. No chains |
 | Triggers, schedules and agent macros | Zammad | Planned |
 | Collision warnings, merge and split | FreeScout, osTicket | Planned |
 | Contract, licence and right-to-work expiry register | GLPI, iTop | Planned |

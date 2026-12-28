@@ -104,6 +104,16 @@
             <option value="approval">Approval</option>
           </select>
         </label>
+        {#if step.kind === "approval"}
+          <label class="field">
+            Approver id (optional)
+            <input
+              maxlength="200"
+              bind:value={step.approver}
+              placeholder="Any eligible agent"
+            />
+          </label>
+        {/if}
         <label class="field">
           Due hours after ready
           <input

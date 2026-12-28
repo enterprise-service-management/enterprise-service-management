@@ -7,6 +7,7 @@
 </script>
 
 <h1>Tasks</h1>
+<p><a href="/tasks/cover">Manage approval cover</a></p>
 {#if data.tasks.rows.length === 0}
   <p>No tasks are ready for your departments.</p>
 {:else}
@@ -26,7 +27,14 @@
           <tr>
             <th scope="row">{task.title}</th>
             <td><a href="/cases/{task.case_id}">Case {task.case_number}</a></td>
-            <td>{words(task.kind)}</td>
+            <td>
+              {words(task.kind)}
+              {#if task.approver}
+                {task.approver === data.me?.sub
+                  ? "assigned to you"
+                  : `on behalf of ${task.approver}`}
+              {/if}
+            </td>
             <td>{task.department}</td>
             <td>{task.paused ? "Paused" : dateTime(task.due_at)}</td>
           </tr>

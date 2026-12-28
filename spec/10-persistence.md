@@ -2,6 +2,9 @@
 
 PostgreSQL 19; migrations in the service's `migrations/`, run by sqlx. Never edit a released one.
 
+Tasks snapshot the optional approver. The tenant-secured `approval_cover` table has one row per
+department and delegator. Expiry is evaluated at statement time, without a scheduled job.
+
 PostgreSQL triggers record one notification in the same transaction as the audited event. A receipt in
 `notification_reads` records one person's acknowledgement. Both tables have forced tenant row security.
 The inbox uses current department membership, including when counting unread entries.

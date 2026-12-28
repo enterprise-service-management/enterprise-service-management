@@ -56,6 +56,18 @@ describe("case actions", () => {
   it("offers nothing on a tasks-only answer", () => {
     expect(canComment(found({}), me)).toBe(false);
   });
+  it("requires current permission for a named approval, even with a hidden requester", () => {
+    const approval = task({ approver: "lead" });
+    expect(taskDecisions(approval, undefined, me)).toEqual([]);
+    approval.can_decide = true;
+    expect(taskDecisions(approval, undefined, me)).toEqual([
+      "approve",
+      "reject",
+    ]);
+    expect(taskDecisions(approval, me.sub, me)).toEqual([]);
+    approval.can_decide = false;
+    expect(taskDecisions(approval, undefined, me)).toEqual([]);
+  });
   it("offers decisions to the task's department, never on one's own request", () => {
     expect(taskDecisions(task({}), "bob", me)).toEqual(["approve", "reject"]);
     expect(taskDecisions(task({}), "ann", me)).toEqual([]);

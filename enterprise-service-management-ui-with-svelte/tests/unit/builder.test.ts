@@ -8,6 +8,7 @@ import {
   emptyStep,
   itemBody,
   policyBody,
+  stepDraft,
   workflowBody,
 } from "../../src/lib/builder";
 
@@ -39,6 +40,7 @@ describe("editors", () => {
         title: "A",
         department: "hr",
         kind: "approval",
+        approver: " lead ",
       },
       {
         ...emptyStep(),
@@ -50,6 +52,12 @@ describe("editors", () => {
       },
     ]);
     expect(body.key).toBe("on");
+    const draft = stepDraft(body.steps[0]!);
+    expect(draft.approver).toBe("lead");
+    draft.kind = "work";
+    expect(
+      workflowBody("on", "Onboarding", [draft]).steps[0],
+    ).not.toHaveProperty("approver");
     expect(body.steps[0]?.due_hours).toBeNull();
     expect(body.steps[1]).toMatchObject({
       depends_on: ["a"],
