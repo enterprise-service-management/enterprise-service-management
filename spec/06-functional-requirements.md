@@ -9,6 +9,8 @@ Delivery state is in [§14](14-implementation-status.md).
   it helped. The question text is not stored.
 - **6.3 Case management.** Portal, email (a machine peer posts parsed mail) and Slack slash command intake. Routing
   rules choose queue and priority; the first match wins. Lists are ordered by priority, then resolution target.
+  The list is read in pages of up to 200 (`limit`, `offset`); a case that changes priority between two pages may be
+  seen twice or missed.
   The owning department sets the assignee (a user id) and priority. A new priority sets new targets, counted from when
   the case was raised; a finished case keeps its priority. A change that asks for nothing is refused.
 - **6.4 Workflows.** Publishing makes a new immutable version; open cases keep the tasks they started with. A workflow

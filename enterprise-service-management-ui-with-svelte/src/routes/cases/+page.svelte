@@ -1,11 +1,11 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { SvelteURLSearchParams } from "svelte/reactivity";
   import type {
     DataGridColumn,
     DataGridCellContext,
   } from "@lilydesignsystem/svelte-data-grid";
   import DataTable from "#lib/components/DataTable.svelte";
+  import { listQuery } from "#lib/case-view.js";
   import { dateTime, words } from "#lib/format.js";
   import type { PageData } from "./$types";
 
@@ -20,11 +20,8 @@
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
-    const query = new SvelteURLSearchParams();
-    if (status) query.set("status", status);
-    if (queue.trim()) query.set("queue", queue.trim());
-    if (mine) query.set("mine", "true");
-    void goto(`/cases${query.size ? `?${query}` : ""}`, {
+    // New filters start again at the first page.
+    void goto(`/cases${listQuery({ status, queue: queue.trim(), mine }, 1)}`, {
       invalidateAll: true,
     });
   }
@@ -77,6 +74,14 @@
   rowId={(r) => String(r.id)}
   emptyText="No cases match."
 />
-{#if data.cases.length >= 200}<p>
-    Only the first 200 cases are shown. Narrow the filters to see others.
-  </p>{/if}
+{#if data.page > 1 || data.more}
+  <nav aria-label="Pages of cases" class="row">
+    {#if data.page > 1}
+      <a href="/cases{listQuery(data.filter, data.page - 1)}">Previous page</a>
+    {/if}
+    <span>Page {data.page}</span>
+    {#if data.more}
+      <a href="/cases{listQuery(data.filter, data.page + 1)}">Next page</a>
+    {/if}
+  </nav>
+{/if}

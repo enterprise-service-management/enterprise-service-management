@@ -15,7 +15,7 @@ to count as the first response). Administrators register assets on a new screen;
 was a server error), and so is a duplicate department key.
 Administrators see inactive catalogue items and can reactivate them.
 Administrators add and remove webhooks on a new screen; removal is a new API call.
-SLA targets pause while a case is waiting.
+SLA targets pause while a case is waiting. The case list is read in pages.
 
 Not done or not verified: see [spec §14](spec/14-implementation-status.md). No load, failover or restore testing; no
 real Slack, Entra ID or mail gateway; no independent security review.

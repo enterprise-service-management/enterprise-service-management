@@ -3,6 +3,9 @@ import {
   assignmentChange,
   canReprioritise,
   linkView,
+  listPath,
+  listQuery,
+  pageNumber,
   canComment,
   statusChoices,
   taskDecisions,
@@ -108,5 +111,26 @@ describe("links", () => {
       label: "Case 1",
       after: "is a duplicate of this case",
     });
+  });
+});
+
+describe("pages of cases", () => {
+  const filter = { status: "new", queue: "", mine: true };
+
+  it("keeps the filters in the address and asks for one row more", () => {
+    expect(listQuery(filter, 1)).toBe("?status=new&mine=true");
+    expect(listQuery(filter, 3)).toBe("?status=new&mine=true&page=3");
+    expect(listPath(filter, 3)).toBe(
+      "/cases?status=new&mine=true&limit=51&offset=100",
+    );
+    expect(listPath({ status: "", queue: "", mine: false }, 1)).toBe(
+      "/cases?limit=51",
+    );
+  });
+
+  it("treats a nonsense page number as the first", () => {
+    for (const bad of [null, "", "0", "-2", "1.5", "x", "1e99"])
+      expect(pageNumber(bad)).toBe(1);
+    expect(pageNumber("4")).toBe(4);
   });
 });

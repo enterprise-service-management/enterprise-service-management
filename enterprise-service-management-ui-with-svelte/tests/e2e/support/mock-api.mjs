@@ -268,6 +268,18 @@ http
             ...catalogue,
             { ...catalogue[0], key: "old", name: "Old item", active: false },
           ]);
+        // A queue long enough for two pages.
+        if (url.searchParams.get("queue") === "busy") {
+          const all = Array.from({ length: 60 }, (_, i) => ({
+            ...gets["/api/cases"][0],
+            id: `busy-${i + 1}`,
+            number: i + 1,
+            subject: `Busy case ${i + 1}`,
+          }));
+          const from = Number(url.searchParams.get("offset") ?? 0);
+          const limit = Number(url.searchParams.get("limit") ?? 200);
+          return send(200, all.slice(from, from + limit));
+        }
         return url.pathname in gets
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });

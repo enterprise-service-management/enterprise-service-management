@@ -368,6 +368,9 @@ struct Filter {
     queue: Option<String>,
     #[serde(default)]
     mine: bool,
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
 }
 
 /// Headings only, most urgent first. A restricted case seen only through a task shows its catalogue
@@ -377,6 +380,10 @@ async fn list(
     caller: Caller,
     Query(filter): Query<Filter>,
 ) -> Result<Response> {
+    let limit = filter.limit.unwrap_or(200);
+    if !(1..=200).contains(&limit) {
+        return invalid("limit is from 1 to 200");
+    }
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
@@ -389,7 +396,7 @@ async fn list(
            AND ($4::text IS NULL OR c.status = $4) AND ($5::text IS NULL OR c.queue = $5) \
            AND (NOT $6 OR c.requester = $1) \
          ORDER BY array_position(ARRAY['urgent','high','normal','low'], c.priority), c.resolve_due NULLS LAST, c.number \
-         LIMIT 200",
+         LIMIT $7 OFFSET $8",
     )
     .bind(&caller.sub)
     .bind(caller.departments_json())
@@ -397,6 +404,8 @@ async fn list(
     .bind(filter.status)
     .bind(filter.queue)
     .bind(filter.mine)
+    .bind(i64::from(limit))
+    .bind(i64::from(filter.offset))
     .fetch_all(&mut *tx)
     .await?;
     format::json(rows)

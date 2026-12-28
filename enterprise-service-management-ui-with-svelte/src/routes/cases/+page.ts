@@ -1,6 +1,7 @@
 import type { PageLoad } from "./$types";
 import { read } from "#lib/api/load.js";
 import type { CaseHeading } from "#lib/api/types.js";
+import { listPath, pageNumber, PAGE_SIZE } from "#lib/case-view.js";
 
 export const load: PageLoad = async ({ fetch, url }) => {
   const filter = {
@@ -8,16 +9,13 @@ export const load: PageLoad = async ({ fetch, url }) => {
     queue: url.searchParams.get("queue") ?? "",
     mine: url.searchParams.get("mine") === "true",
   };
-  const query = new URLSearchParams();
-  if (filter.status) query.set("status", filter.status);
-  if (filter.queue) query.set("queue", filter.queue);
-  if (filter.mine) query.set("mine", "true");
+  const page = pageNumber(url.searchParams.get("page"));
+  const rows = await read<CaseHeading[]>(fetch, listPath(filter, page));
   return {
     title: "Cases",
     filter,
-    cases: await read<CaseHeading[]>(
-      fetch,
-      `/cases${query.size ? `?${query}` : ""}`,
-    ),
+    page,
+    more: rows.length > PAGE_SIZE,
+    cases: rows.slice(0, PAGE_SIZE),
   };
 };

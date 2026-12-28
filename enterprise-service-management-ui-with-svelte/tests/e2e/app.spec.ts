@@ -275,6 +275,22 @@ test("an administrator adds and removes a webhook", async ({
   );
 });
 
+test("the case list is read a page at a time", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/cases?queue=busy");
+  const pages = page.getByRole("navigation", { name: "Pages of cases" });
+  await expect(page.getByRole("link", { name: "Busy case 50" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Busy case 51" })).toHaveCount(0);
+  await pages.getByRole("link", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/queue=busy&page=2$/);
+  await expect(page.getByRole("link", { name: "Busy case 60" })).toBeVisible();
+  await expect(pages.getByRole("link", { name: "Next page" })).toHaveCount(0);
+  await pages.getByRole("link", { name: "Previous page" }).click();
+  await expect(
+    page.getByRole("link", { name: "Busy case 1", exact: true }),
+  ).toBeVisible();
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,

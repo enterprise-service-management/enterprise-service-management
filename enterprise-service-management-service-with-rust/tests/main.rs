@@ -368,6 +368,41 @@ async fn an_asset_tag_is_registered_once() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_case_list_is_read_in_pages() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let asker = w.who("bo", "acme", &[]);
+    for name in ["Al", "Bea", "Cy"] {
+        w.ok(
+            &asker,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": name}}),
+        )
+        .await;
+    }
+    let numbers = async |query: &str| {
+        let (status, listed) = w.get(&asker, &format!("/api/cases{query}")).await;
+        assert_eq!(status, 200, "{listed}");
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["number"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let all = numbers("").await;
+    assert_eq!(all.len(), 3);
+    assert_eq!(numbers("?limit=2").await, all[..2]);
+    assert_eq!(numbers("?limit=2&offset=2").await, all[2..]);
+    assert!(numbers("?offset=3").await.is_empty());
+    for query in ["?limit=0", "?limit=201"] {
+        assert_eq!(w.get(&asker, &format!("/api/cases{query}")).await.0, 422);
+    }
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn a_waiting_case_stops_its_clock() {
     let w = world().await;
     w.set_up("acme").await;

@@ -81,3 +81,34 @@ export function linkView(link: CaseDetail["links"][number], id: string) {
     after: forward ? "" : `${RELATIONS[link.relation]} this case`,
   };
 }
+
+export const PAGE_SIZE = 50;
+
+export interface CaseFilter {
+  status: string;
+  queue: string;
+  mine: boolean;
+}
+
+/** The query of one page of the list, as shown in the address bar. */
+export function listQuery(filter: CaseFilter, page: number): string {
+  const query = new URLSearchParams();
+  if (filter.status) query.set("status", filter.status);
+  if (filter.queue) query.set("queue", filter.queue);
+  if (filter.mine) query.set("mine", "true");
+  if (page > 1) query.set("page", String(page));
+  return query.size ? `?${query}` : "";
+}
+
+/** The service request for that page: one row more than shown, to know whether another follows. */
+export function listPath(filter: CaseFilter, page: number): string {
+  const query = new URLSearchParams(listQuery(filter, 1));
+  query.set("limit", String(PAGE_SIZE + 1));
+  if (page > 1) query.set("offset", String((page - 1) * PAGE_SIZE));
+  return `/cases?${query}`;
+}
+
+export function pageNumber(value: string | null): number {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page >= 1 && page <= 100_000 ? page : 1;
+}
