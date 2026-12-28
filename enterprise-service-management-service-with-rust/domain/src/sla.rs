@@ -40,7 +40,7 @@ pub fn due(
         return from.checked_add(left).map_err(|e| e.to_string());
     };
     let zone = zone_of(cal)?;
-    let mut date = from.to_zoned(zone.clone()).date();
+    let mut date = from.to_zoned_datetime(zone.clone()).date();
     // Bounded: the longest target in the shortest working day is far below this.
     for _ in 0..800_000 {
         if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
@@ -75,7 +75,7 @@ pub fn elapsed(from: Timestamp, to: Timestamp, calendar: Option<&Calendar>) -> R
         return Ok(whole(to.duration_since(from)));
     };
     let zone = zone_of(cal)?;
-    let mut date = from.to_zoned(zone.clone()).date();
+    let mut date = from.to_zoned_datetime(zone.clone()).date();
     let mut total = SignedDuration::ZERO;
     // Bounded as in `due`: stops at `to`, or once the answer would be the maximum.
     while whole(total) < MAX_MINUTES {
@@ -109,7 +109,7 @@ fn zone_of(cal: &Calendar) -> Result<TimeZone, String> {
 fn hours(date: Date, cal: &Calendar, zone: &TimeZone) -> Result<(Timestamp, Timestamp), String> {
     let at = |hour: i8| {
         date.at(hour, 0, 0, 0)
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .map(|z| z.timestamp())
             .map_err(|e| e.to_string())
     };

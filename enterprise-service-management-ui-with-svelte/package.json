@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.10.1",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": "=26"
   },
@@ -22,8 +22,8 @@
   "dependencies": {
     "@lilydesignsystem/svelte-data-grid": "0.12.2",
     "@lilydesignsystem/svelte-headless": "0.24.0",
-    "@lilydesignsystem/svelte-text-size-picker": "0.4.1",
-    "@lilydesignsystem/svelte-theme-picker": "0.6.1",
+    "@lilydesignsystem/svelte-text-size-picker": "0.5.0",
+    "@lilydesignsystem/svelte-theme-picker": "0.7.0",
     "@lilydesignsystem/themes": "0.16.0"
   },
   "devDependencies": {

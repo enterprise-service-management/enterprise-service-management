@@ -568,7 +568,7 @@ Gc/gtIhTyl+CZJRNvIA6LLb3PfKHFbXDtr3foVOqWsbuncgcMXm+/vd7
         let hs = jsonwebtoken::encode(
             &Header::new(Algorithm::HS256),
             &good(),
-            &EncodingKey::from_secret(b"YnweCyoAPOzoiF8ZlG2YSc-2LgnAphnP4LSIU8pfgmQ"),
+            &EncodingKey::from_secret(b"YnweCyoAPOzoiF8ZlG2YSc-2LgnAphnP4LSIU8pfgmQ").unwrap(),
         )
         .unwrap();
         assert!(v.verify(&hs).await.unwrap_err().contains("not accepted"));
