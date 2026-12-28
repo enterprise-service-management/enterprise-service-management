@@ -1,0 +1,34 @@
+# Tasks
+
+Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/13-tasks.md).
+
+## Review
+
+- [ ] Review the changes made unattended on 2026-12-28 (`4ed6e75..v0.1.0`); only tests and two manual runs checked them.
+- [ ] Independent security review, above all of sign-on.
+
+## Held-back updates
+
+- [ ] `axa` 0.32 and `axa-test` 0.23: inside the release cooldown on 2026-12-28; they need `rust-version` 1.99.
+- [ ] Rust 1.101: no `rust:1.101.0-trixie` image yet.
+- [ ] TypeScript 7: `typescript-eslint` does not support it.
+- [ ] `axum-test` 22: only a release candidate.
+
+## Repository
+
+- [ ] Turn on Dependabot alerts on GitHub (they are disabled).
+- [ ] No container images, documentation site, Homebrew or winget packages are published.
+
+## Not verified
+
+- [ ] Sign-on with Microsoft Entra ID, and the SSO link federated by the authentication service.
+- [ ] Token refresh and signing-key rotation against a real provider.
+- [ ] Browsers other than Chromium, and narrow screens.
+- [ ] Load, failover and restore.
+
+## Small gaps
+
+- [ ] Links and attached assets cannot be removed; assets and webhooks cannot be edited.
+- [ ] The audit log, knowledge, assets and tasks lists are capped, not paged.
+- [ ] Task due times do not pause while a case waits.
+- [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md).
