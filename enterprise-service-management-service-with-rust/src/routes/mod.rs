@@ -10,6 +10,24 @@ mod insight;
 mod knowledge;
 mod scim;
 
+/// Offset within the rows visible to the caller. Preserve each route's original page size.
+#[derive(serde::Deserialize)]
+struct Page {
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
+}
+
+impl Page {
+    fn bounds(&self, maximum: u32) -> axa::Result<(i64, i64)> {
+        let limit = self.limit.unwrap_or(maximum);
+        if !(1..=maximum).contains(&limit) {
+            return invalid(format!("limit is from 1 to {maximum}"));
+        }
+        Ok((i64::from(limit), i64::from(self.offset)))
+    }
+}
+
 /// Every route group.
 #[must_use]
 pub fn all() -> Vec<Routes> {

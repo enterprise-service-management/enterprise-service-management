@@ -1,6 +1,7 @@
 // Who is offered what on a case. The service decides; this only avoids
 // offering what it would refuse.
 
+import { PAGE_SIZE } from "./paging.js";
 import type {
   CaseDetail,
   Me,
@@ -82,8 +83,6 @@ export function linkView(link: CaseDetail["links"][number], id: string) {
   };
 }
 
-export const PAGE_SIZE = 50;
-
 export interface CaseFilter {
   status: string;
   queue: string;
@@ -106,9 +105,4 @@ export function listPath(filter: CaseFilter, page: number): string {
   query.set("limit", String(PAGE_SIZE + 1));
   if (page > 1) query.set("offset", String((page - 1) * PAGE_SIZE));
   return `/cases?${query}`;
-}
-
-export function pageNumber(value: string | null): number {
-  const page = Number(value);
-  return Number.isSafeInteger(page) && page >= 1 && page <= 100_000 ? page : 1;
 }

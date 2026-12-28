@@ -5,11 +5,11 @@ import {
   linkView,
   listPath,
   listQuery,
-  pageNumber,
   canComment,
   statusChoices,
   taskDecisions,
 } from "../../src/lib/case-view";
+import { pageNumber } from "../../src/lib/paging";
 import type { CaseDetail, Me, Task } from "../../src/lib/api/types";
 
 const me: Me = { sub: "ann", tenant: "t", departments: ["hr"], admin: false };

@@ -399,10 +399,11 @@ async fn list(
     caller: Caller,
     Query(filter): Query<Filter>,
 ) -> Result<Response> {
-    let limit = filter.limit.unwrap_or(200);
-    if !(1..=200).contains(&limit) {
-        return invalid("limit is from 1 to 200");
+    let (limit, offset) = super::Page {
+        limit: filter.limit,
+        offset: filter.offset,
     }
+    .bounds(200)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
@@ -423,8 +424,8 @@ async fn list(
     .bind(filter.status)
     .bind(filter.queue)
     .bind(filter.mine)
-    .bind(i64::from(limit))
-    .bind(i64::from(filter.offset))
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&mut *tx)
     .await?;
     format::json(rows)
@@ -786,15 +787,22 @@ async fn attach_asset(
 }
 
 /// Ready tasks of the caller's departments.
-async fn my_tasks(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+async fn my_tasks(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(page): Query<super::Page>,
+) -> Result<Response> {
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let rows = db::rows(
-        &mut tx,
+    let (limit, offset) = page.bounds(200)?;
+    let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
-         WHERE t.state = 'ready' AND $1::jsonb ? d.key ORDER BY t.due_at NULLS LAST, c.number LIMIT 200",
-        &[&caller.departments_json()],
+         WHERE t.state = 'ready' AND $1::jsonb ? d.key ORDER BY t.due_at NULLS LAST, c.number, t.position, t.id LIMIT $2 OFFSET $3",
     )
+    .bind(caller.departments_json())
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *tx)
     .await?;
     format::json(rows)
 }

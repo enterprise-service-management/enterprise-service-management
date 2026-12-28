@@ -331,16 +331,24 @@ async fn put_policy(
 }
 
 /// Assets are visible to department staff and administrators.
-async fn assets(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+async fn assets(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(page): Query<super::Page>,
+) -> Result<Response> {
     if caller.departments.is_empty() && !caller.admin {
         return crate::auth::forbidden("staff only");
     }
-    list(
-        &ctx,
-        &caller,
-        "SELECT to_jsonb(a) - 'tenant' FROM assets a ORDER BY tag LIMIT 500",
+    let (limit, offset) = page.bounds(500)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) - 'tenant' FROM assets a ORDER BY tag LIMIT $1 OFFSET $2",
     )
-    .await
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
 }
 
 #[derive(Deserialize)]

@@ -299,6 +299,45 @@ test("the case list is read a page at a time", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("tasks, knowledge and assets offer only pages with results", async ({
+  page,
+}) => {
+  await signIn(page);
+  for (const [route, resource] of [
+    ["tasks", "tasks"],
+    ["knowledge", "knowledge"],
+    ["admin/assets", "assets"],
+  ] as const) {
+    await page.route(`**/api/proxy/api/${resource}?*`, async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const from = Number(query.get("offset"));
+      const rows = Array.from({ length: 51 }, (_, i) => ({
+        id: String(i),
+        case_id: String(i),
+        key: "work",
+        kind: "work",
+        department: "it",
+        tag: String(i),
+        title: `Record ${i + 1}`,
+        name: `Record ${i + 1}`,
+        body: "Article",
+      }));
+      await route.fulfill({
+        json: rows.slice(from, from + Number(query.get("limit"))),
+      });
+    });
+    await page.goto(`/${route}`);
+    await expect(page.getByText("Record 50")).toBeVisible();
+    await expect(page.getByText("Record 51")).toHaveCount(0);
+    const next = page.getByRole("link", { name: "Next page" });
+    await next.click();
+    await expect(page.getByText("Record 51")).toBeVisible();
+    await expect(next).toHaveCount(0);
+    await page.getByRole("link", { name: "Previous page" }).click();
+    await expect(page.getByText("Record 50")).toBeVisible();
+  }
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,

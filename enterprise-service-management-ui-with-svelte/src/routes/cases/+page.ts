@@ -1,7 +1,8 @@
 import type { PageLoad } from "./$types";
 import { read } from "#lib/api/load.js";
 import type { CaseHeading } from "#lib/api/types.js";
-import { listPath, pageNumber, PAGE_SIZE } from "#lib/case-view.js";
+import { listPath } from "#lib/case-view.js";
+import { pageNumber, PAGE_SIZE } from "#lib/paging.js";
 
 export const load: PageLoad = async ({ fetch, url }) => {
   const filter = {

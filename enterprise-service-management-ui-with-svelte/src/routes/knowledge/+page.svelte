@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pages from "#lib/components/Pages.svelte";
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
@@ -39,7 +40,7 @@
 </script>
 
 <h1>Knowledge</h1>
-{#each data.articles as article (article.id)}
+{#each data.articles.rows as article (article.id)}
   <details class="card">
     <summary>{article.title} ({nameOf(article.department_id)})</summary>
     <pre>{article.body}</pre>
@@ -47,6 +48,12 @@
 {:else}
   <p>No articles yet.</p>
 {/each}
+<Pages
+  name="articles"
+  path="/knowledge"
+  page={data.articles.page}
+  more={data.articles.more}
+/>
 
 {#if writable.length > 0}
   <h2>Add an article</h2>

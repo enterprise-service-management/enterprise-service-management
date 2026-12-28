@@ -403,6 +403,58 @@ async fn the_case_list_is_read_in_pages() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn paging_counts_only_visible_rows_and_has_stable_ties() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("admin", "acme", &["access=admin", "dept=hr"]);
+    for name in ["B", "A", "C"] {
+        w.ok(
+            &admin,
+            "/api/requests",
+            json!({"catalogue_key":"new-starter","form":{"name":name}}),
+        )
+        .await;
+        w.ok(
+            &admin,
+            "/api/assets",
+            json!({"tag":name,"name":name,"kind":"laptop"}),
+        )
+        .await;
+        w.ok(
+            &admin,
+            "/api/knowledge",
+            json!({"title":"Shared title","body":name,"department":"hr"}),
+        )
+        .await;
+    }
+    for (path, max) in [("tasks", 200), ("knowledge", 500), ("assets", 500)] {
+        let list = async |query: &str| w.get(&admin, &format!("/api/{path}{query}")).await;
+        let (_, rows) = list("").await;
+        let all = rows.as_array().unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(list("?limit=2").await.1, json!(all[..2]));
+        assert_eq!(list("?limit=2&offset=2").await.1, json!(all[2..]));
+        assert_eq!(list("?offset=3").await.1, json!([]));
+        assert_eq!(list("?limit=0").await.0, 422);
+        assert_eq!(list(&format!("?limit={}", max + 1)).await.0, 422);
+    }
+    let it = w.who("tech", "acme", &["dept=it"]);
+    assert_eq!(w.get(&it, "/api/tasks?limit=1").await.1, json!([]));
+    assert_eq!(
+        w.get(&admin, "/api/assets?offset=1&limit=1").await.1[0]["tag"],
+        "B"
+    );
+    let log = w.get(&admin, "/api/audit").await.1;
+    let after = log[1]["seq"].as_i64().unwrap();
+    assert_eq!(
+        w.get(&admin, &format!("/api/audit?after={after}")).await.1,
+        json!(log.as_array().unwrap()[2..])
+    );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn a_waiting_case_stops_its_clock() {
     let w = world().await;
     w.set_up("acme").await;

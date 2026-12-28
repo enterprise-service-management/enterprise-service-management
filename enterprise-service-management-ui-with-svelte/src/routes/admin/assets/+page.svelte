@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pages from "#lib/components/Pages.svelte";
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
@@ -52,7 +53,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each data.assets as asset (asset.id)}
+      {#each data.assets.rows as asset (asset.id)}
         <tr>
           <th scope="row">{asset.tag}</th><td>{asset.name}</td><td>
             {asset.kind}
@@ -64,6 +65,12 @@
     </tbody>
   </table>
 </div>
+<Pages
+  name="assets"
+  path="/admin/assets"
+  page={data.assets.page}
+  more={data.assets.more}
+/>
 
 <h2>Add an asset</h2>
 <ErrorNotice message={problem} />

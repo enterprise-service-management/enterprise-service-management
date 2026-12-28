@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Pages from "#lib/components/Pages.svelte";
   import { dateTime, words } from "#lib/format.js";
   import type { PageData } from "./$types";
 
@@ -6,7 +7,7 @@
 </script>
 
 <h1>Tasks</h1>
-{#if data.tasks.length === 0}
+{#if data.tasks.rows.length === 0}
   <p>No tasks are ready for your departments.</p>
 {:else}
   <div class="table-scroll">
@@ -21,7 +22,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each data.tasks as task (`${task.case_id}/${task.key}`)}
+        {#each data.tasks.rows as task (`${task.case_id}/${task.key}`)}
           <tr>
             <th scope="row">{task.title}</th>
             <td><a href="/cases/{task.case_id}">Case {task.case_number}</a></td>
@@ -34,3 +35,9 @@
     </table>
   </div>
 {/if}
+<Pages
+  name="tasks"
+  path="/tasks"
+  page={data.tasks.page}
+  more={data.tasks.more}
+/>

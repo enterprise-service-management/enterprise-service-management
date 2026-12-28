@@ -20,9 +20,21 @@ pub(super) fn routes() -> Routes {
         .add("/assist/{id}/feedback", post(feedback))
 }
 
-async fn articles(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+async fn articles(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(page): Query<super::Page>,
+) -> Result<Response> {
+    let (limit, offset) = page.bounds(500)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    format::json(db::rows(&mut tx, "SELECT to_jsonb(a) - 'tenant' FROM knowledge_articles a WHERE published ORDER BY title LIMIT 500", &[]).await?)
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(a) - 'tenant' FROM knowledge_articles a WHERE published ORDER BY title, id LIMIT $1 OFFSET $2",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
 }
 
 #[derive(Deserialize)]

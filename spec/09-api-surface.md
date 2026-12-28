@@ -2,6 +2,10 @@
 
 JSON over HTTP; errors are RFC 9457 problems. `/_health/live`, `/_health/ready` and `/_health/startup` are open.
 
+Cases and ready tasks take `limit` (1–200, default 200) and `offset` (default 0). Assets and published
+articles use the same parameters with a default and maximum of 500. Offsets count only visible rows.
+For the audit log, pass the last sequence number as `after` for up to 200 further entries.
+
 | Method and path | Who |
 | --- | --- |
 | GET /api/me | any |
