@@ -276,6 +276,27 @@ async fn onboarding_crosses_departments_and_stays_private() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_department_key_is_used_once_and_never_overwritten() {
+    let w = world().await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let dept = |key: &str, name: &str| json!({"key": key, "name": name, "restricted": false});
+    w.ok(&admin, "/api/departments", dept(" hr ", "People"))
+        .await;
+    assert_eq!(
+        w.post(&admin, "/api/departments", dept("hr", "Other"))
+            .await
+            .0,
+        422
+    );
+    let (_, listed) = w.get(&admin, "/api/departments").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["key"], "hr");
+    assert_eq!(listed[0]["name"], "People");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn an_asset_tag_is_registered_once() {
     let w = world().await;
     w.set_up("acme").await;

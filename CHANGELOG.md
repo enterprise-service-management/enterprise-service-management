@@ -12,7 +12,7 @@ Connect; the service accepts the authentication service's tokens and a provider'
 The case page sets the assignee and priority, links cases and attaches assets by tag (links now show case numbers;
 neither links nor assets can be removed). A finished case keeps its priority, and an empty change is refused (it used
 to count as the first response). Administrators register assets on a new screen; a duplicate tag is now refused (it
-was a server error).
+was a server error), and so is a duplicate department key.
 
 Not done or not verified: see [spec §14](spec/14-implementation-status.md). No load, failover or restore testing; no
 real Slack, Entra ID or mail gateway; no independent security review.

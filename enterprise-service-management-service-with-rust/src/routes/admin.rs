@@ -62,7 +62,8 @@ async fn add_department(
     Json(new): Json<NewDepartment>,
 ) -> Result<Response> {
     caller.require_admin()?;
-    if new.key.trim().is_empty() || new.name.trim().is_empty() {
+    let (key, name) = (new.key.trim(), new.name.trim());
+    if key.is_empty() || name.is_empty() {
         return invalid("key and name are required");
     }
     // The first department creates the tenant.
@@ -71,20 +72,24 @@ async fn add_department(
         .execute(&ctx.db)
         .await?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO departments (key, name, restricted) VALUES ($1, $2, $3) RETURNING id",
+    let id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "INSERT INTO departments (key, name, restricted) VALUES ($1, $2, $3) \
+         ON CONFLICT (tenant, key) DO NOTHING RETURNING id",
     )
-    .bind(&new.key)
-    .bind(&new.name)
+    .bind(key)
+    .bind(name)
     .bind(new.restricted)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(id) = id else {
+        return invalid(format!("there is already a department '{key}'"));
+    };
     audit::record(
         &mut tx,
         &caller.sub,
         "department.created",
         &id.to_string(),
-        json!({"key": new.key, "restricted": new.restricted}),
+        json!({"key": key, "restricted": new.restricted}),
     )
     .await?;
     tx.commit().await?;
