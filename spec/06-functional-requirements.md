@@ -21,6 +21,8 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.5 Approvals.** An approval is decided by an agent of the step's department who is not the requester. Rejection
   ends the case.
 - **6.6 SLAs.** Per department and priority, in clock time or a working calendar (IANA zone, Monday to Friday).
+  Administrators can exclude public holidays by listing local dates in each calendar. They apply to deadlines
+  and to the calculation of working time waited. There is no automatic holiday feed.
   A warning at a set share of the time and a breach at the deadline are each recorded once, audited and published.
   While a case is waiting nothing runs out; when it resumes, targets that were still ahead move on by the working time
   waited, including fractions of a minute. The limit on policy minutes does not cap a wait. A new priority

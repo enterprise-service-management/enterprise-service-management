@@ -100,12 +100,14 @@ describe("editors", () => {
       resolve_minutes: 240,
       warn_percent: 75,
       working_hours: false,
+      holidays: "2027-05-03, 2027-01-01\n2027-05-03",
       time_zone: "Europe/London",
       start_hour: 9,
       end_hour: 17,
     };
     expect(policyBody(draft).calendar).toBeNull();
     expect(policyBody({ ...draft, working_hours: true }).calendar).toEqual({
+      holidays: ["2027-01-01", "2027-05-03"],
       time_zone: "Europe/London",
       start_hour: 9,
       end_hour: 17,

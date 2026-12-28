@@ -10,7 +10,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | Intelligent document processing | Partly: patterns over pasted text. No OCR, no file upload, no learning |
 | Low-code workflow builder | Built for steps, approvals, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
 | Cross-departmental orchestration | Built |
-| Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. No notifications or holidays |
+| Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. Holiday dates set manually. No notifications or holiday feeds |
 | Pre-built enterprise integrations | Not built: signed webhooks and the API only. No SAP, ServiceNow, CRM or HCM connector |
 | SSO, provisioning, RBAC | Partly: magic-link and OpenID Connect sign-on, token attributes and SCIM users. No SAML; no SCIM groups; direct OIDC sessions are held in one UI process |
 | Audit trails and compliance | Built, within §12's limits |

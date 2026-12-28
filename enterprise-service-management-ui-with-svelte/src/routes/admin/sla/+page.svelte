@@ -15,6 +15,7 @@
     resolve_minutes: 480,
     warn_percent: 80,
     working_hours: false,
+    holidays: "",
     time_zone: "Europe/London",
     start_hour: 9,
     end_hour: 17,
@@ -69,6 +70,9 @@
             {p.calendar
               ? `${p.calendar.start_hour}:00 to ${p.calendar.end_hour}:00, Monday to Friday, ${p.calendar.time_zone}`
               : "All hours"}
+            {#if p.calendar?.holidays?.length}
+              <p>Excluding {p.calendar.holidays.join(", ")}</p>
+            {/if}
           </td>
         </tr>
       {:else}
@@ -152,6 +156,11 @@
         />
       </label>
     </div>
+    <label class="field">
+      Public holidays (optional, one YYYY-MM-DD date per line)
+      <textarea rows="4" bind:value={policy.holidays}></textarea>
+    </label>
+    <p>Saving replaces all holiday dates for this department and priority.</p>
   {/if}
   <div><button type="submit" class="button primary">Save policy</button></div>
 </form>

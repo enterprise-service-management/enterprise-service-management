@@ -16,6 +16,8 @@ Added paging to knowledge, assets and ready tasks. The audit log keeps its seque
 
 Waiting pauses outstanding task deadlines, including steps released during the wait. No task deadline notifications or real-time updates.
 
+SLA working calendars accept public holidays as local dates. No automatic holiday imports or testing with a live calendar service.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

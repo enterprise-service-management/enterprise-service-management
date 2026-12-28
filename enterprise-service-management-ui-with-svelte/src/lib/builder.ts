@@ -211,6 +211,7 @@ export interface PolicyDraft {
   resolve_minutes: number | null;
   warn_percent: number | null;
   working_hours: boolean;
+  holidays: string;
   time_zone: string;
   start_hour: number | null;
   end_hour: number | null;
@@ -220,6 +221,9 @@ export function policyBody(d: PolicyDraft) {
   const calendar: Calendar | null = d.working_hours
     ? {
         time_zone: d.time_zone.trim(),
+        holidays: [
+          ...new Set(d.holidays.split(/[\s,]+/).filter(Boolean)),
+        ].sort(),
         start_hour: d.start_hour ?? 0,
         end_hour: d.end_hour ?? 0,
       }

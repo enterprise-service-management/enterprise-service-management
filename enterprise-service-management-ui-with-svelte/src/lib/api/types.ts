@@ -77,6 +77,7 @@ export interface Workflow {
 }
 
 export interface Calendar {
+  holidays?: string[];
   time_zone: string;
   start_hour: number;
   end_hour: number;

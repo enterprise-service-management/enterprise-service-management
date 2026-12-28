@@ -17,7 +17,7 @@
 | `/admin` | Departments: list and add |
 | `/admin/workflows` | Step editor: key, title, department, work or approval, depends-on, conditions, due hours; publishes a new version |
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated |
-| `/admin/sla` | List and set policies, with optional working hours |
+| `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
 | `/admin/assets` | List and register assets (ordered by tag) |
 | `/admin/webhooks` | List, add (secret shown once) and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |

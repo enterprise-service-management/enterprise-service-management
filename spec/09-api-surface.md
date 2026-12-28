@@ -6,6 +6,9 @@ Cases and ready tasks take `limit` (1–200, default 200) and `offset` (default 
 articles use the same parameters with a default and maximum of 500. Offsets count only visible rows.
 For the audit log, pass the last sequence number as `after` for up to 200 further entries.
 
+A working SLA calendar can include `holidays`, an array of local dates in YYYY-MM-DD format. Missing
+or empty means no exclusions. Saving a policy replaces its calendar.
+
 | Method and path | Who |
 | --- | --- |
 | GET /api/me | any |

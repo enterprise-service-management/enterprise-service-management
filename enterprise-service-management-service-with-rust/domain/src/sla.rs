@@ -1,5 +1,7 @@
 //! Response and resolution targets over a business calendar (spec §6.6).
 
+use std::collections::BTreeSet;
+
 use jiff::{
     SignedDuration, Timestamp, ToSpan,
     civil::{Date, Weekday},
@@ -7,7 +9,7 @@ use jiff::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Working hours, Monday to Friday, in one time zone. Public holidays are not modelled.
+/// Working hours, Monday to Friday, in one time zone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Calendar {
@@ -17,6 +19,16 @@ pub struct Calendar {
     pub start_hour: i8,
     /// Hour work stops, 1 to 23, after `start_hour`.
     pub end_hour: i8,
+    /// Local dates excluded from working hours.
+    #[serde(default)]
+    pub holidays: BTreeSet<Date>,
+}
+
+impl Calendar {
+    fn works_on(&self, date: Date) -> bool {
+        !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday)
+            && !self.holidays.contains(&date)
+    }
 }
 
 /// The longest target accepted: a year of minutes.
@@ -76,7 +88,7 @@ fn add_work(
     let mut date = from.to_zoned_datetime(zone.clone()).date();
     // Each iteration advances a day, up to the last representable date.
     loop {
-        if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
+        if cal.works_on(date) {
             let (start, close) = hours(date, cal, &zone)?;
             let open = start.max(from);
             if open < close {
@@ -120,7 +132,7 @@ fn working_time(
     let mut total = SignedDuration::ZERO;
     loop {
         let (open, close) = hours(date, cal, &zone)?;
-        if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
+        if cal.works_on(date) {
             let worked = close.min(to).duration_since(open.max(from));
             if worked.is_positive() {
                 total += worked;
@@ -196,6 +208,7 @@ mod tests {
             time_zone: "Europe/London".into(),
             start_hour: 9,
             end_hour: 17,
+            holidays: BTreeSet::new(),
         }
     }
 
@@ -204,6 +217,28 @@ mod tests {
         // Friday 16:00 GMT plus two working hours is Monday 10:00.
         let got = due(t("2027-01-08T16:00:00Z"), 120, Some(&london())).unwrap();
         assert_eq!(got, t("2027-01-11T10:00:00Z"));
+    }
+
+    #[test]
+    fn holidays_use_local_dates_for_deadlines_and_waits() {
+        let mut cal = london();
+        cal.time_zone = "Pacific/Auckland".into();
+        cal.holidays.insert("2027-01-11".parse().unwrap());
+        let from = t("2027-01-08T03:00:00Z"); // Friday 16:00 NZDT
+        let by = t("2027-01-11T21:00:00Z"); // Tuesday 10:00 NZDT
+        assert_eq!(due(from, 120, Some(&cal)).unwrap(), by);
+        assert_eq!(elapsed(from, by, Some(&cal)).unwrap(), 120);
+        let mut value = serde_json::to_value(&cal).unwrap();
+        assert_eq!(value["holidays"][0], "2027-01-11");
+        value["holidays"][0] = "2027-02-30".into();
+        assert!(serde_json::from_value::<Calendar>(value.clone()).is_err());
+        value.as_object_mut().unwrap().remove("holidays");
+        assert!(
+            serde_json::from_value::<Calendar>(value)
+                .unwrap()
+                .holidays
+                .is_empty()
+        );
     }
 
     #[test]
