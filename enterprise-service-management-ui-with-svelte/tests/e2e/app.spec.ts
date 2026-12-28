@@ -1,0 +1,221 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const API = `http://localhost:${Number(process.env.PW_PORT ?? 4193) + 1}`;
+const CASE = "11111111-1111-1111-1111-111111111111";
+const RESTRICTED = "22222222-2222-2222-2222-222222222222";
+
+/** Fails the test on any Content Security Policy violation. */
+let violations: string[] = [];
+test.beforeEach(({ page }) => {
+  violations = [];
+  page.on("console", (m) => {
+    if (m.text().includes("Content Security Policy")) violations.push(m.text());
+  });
+});
+test.afterEach(() => expect(violations).toEqual([]));
+
+async function signIn(page: Page, token = "admin-token") {
+  await page.goto("/signin");
+  await page.getByLabel("Access token").fill(token);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Service portal" }),
+  ).toBeVisible();
+}
+
+test("sign-in: a bad token is refused; a good one is kept from scripts; sign out clears it", async ({
+  page,
+}) => {
+  await page.goto("/cases");
+  await expect(page).toHaveURL(/\/signin$/);
+  await page.getByLabel("Access token").fill("wrong");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("not accepted");
+
+  await signIn(page);
+  const [cookie] = await page.context().cookies();
+  expect(cookie).toMatchObject({
+    name: "esm_session",
+    httpOnly: true,
+    sameSite: "Lax",
+  });
+  expect(await page.evaluate(() => document.cookie)).not.toContain(
+    "admin-token",
+  );
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/signin$/);
+  expect(await page.context().cookies()).toEqual([]);
+});
+
+test("the proxy refuses cross-site writes and paths outside the API", async ({
+  page,
+}) => {
+  await signIn(page);
+  const cross = await page.request.post("/api/proxy/api/assist", {
+    headers: { origin: "https://evil.example" },
+    data: { message: "x" },
+  });
+  expect(cross.status()).toBe(403);
+  for (const path of ["scim/v2/Users", "api/channels/email"]) {
+    expect((await page.request.get(`/api/proxy/${path}`)).status()).toBe(404);
+  }
+});
+
+test("the assistant suggests and takes feedback", async ({ page }) => {
+  await signIn(page);
+  await page.getByLabel("What do you need help with?").fill("password");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Yes, it helped" }).click();
+  await expect(page.getByText("Thank you for the feedback.")).toBeVisible();
+});
+
+test("a request form hides fields, does not send them, and shows 422 problems", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "New starter" }).click();
+  const reg = page.getByLabel("Vehicle registration");
+  await expect(reg).toHaveCount(0);
+  await page.getByLabel("Will they drive to work?").check();
+  await reg.fill("AB12 CDE");
+  await page.getByLabel("Will they drive to work?").uncheck();
+  await page.getByRole("button", { name: "Submit request" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Start date (required): is required".replace(" (required)", ""),
+  );
+  await page.getByLabel("Start date").fill("2027-02-01");
+  await page.getByRole("button", { name: "Submit request" }).click();
+  await expect(page).toHaveURL(new RegExp(`/cases/${CASE}$`));
+  const seen = (await (await request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: { form: unknown };
+  }[];
+  expect(
+    seen.filter((s) => s.path === "/api/requests").at(-1)?.body.form,
+  ).toEqual({ drives: false, start: "2027-02-01" });
+});
+
+test("a case offers its actions; a tasks-only restricted case does not", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await expect(
+    page.getByRole("button", { name: "Approve: Approve laptop" }),
+  ).toBeVisible();
+  await expect(page.getByText("(internal note)")).toBeVisible();
+  await page.goto(`/cases/${RESTRICTED}`);
+  await expect(page.getByText("This is a restricted case.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Mark done: Set up account" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Comments" })).toHaveCount(0);
+});
+
+test("the workflow builder publishes steps with dependencies", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/workflows");
+  await page.getByRole("button", { name: "Edit Onboarding" }).click();
+  await page.getByRole("button", { name: "Add step" }).click();
+  const step = page.getByRole("group", { name: "Step 2" });
+  await step.getByLabel("Step key").fill("b");
+  await step.getByLabel("Title").fill("Account");
+  await step.getByLabel("Department").selectOption("it");
+  await step.getByRole("checkbox", { name: "Approve" }).check();
+  await page.getByRole("button", { name: "Publish workflow" }).click();
+  await expect(page.getByText("Published on version 2.")).toBeVisible();
+  const seen = (await (await request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: { steps: unknown[] };
+  }[];
+  expect(
+    seen.filter((s) => s.path === "/api/workflows").at(-1)?.body.steps[1],
+  ).toMatchObject({ key: "b", depends_on: ["a"] });
+});
+
+test("navigation is a top bar behind a leftmost hamburger", async ({
+  page,
+}) => {
+  await signIn(page, "staff-token");
+  const menu = page.getByRole("button", { name: "Menu" });
+  expect((await menu.boundingBox())!.x).toBeLessThan(40);
+  await menu.click();
+  await expect(page.getByRole("link", { name: "Cases" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Administration" })).toHaveCount(
+    0,
+  );
+});
+
+test("cases, audit and documents show the service's answers, under a theme", async ({
+  page,
+}) => {
+  await signIn(page);
+  await expect(
+    page.locator('link[href*="/assets/themes/"]').first(),
+  ).toBeAttached();
+  await page.goto("/cases");
+  await expect(page.getByRole("link", { name: "Laptop please" })).toBeVisible();
+  await page.goto("/audit");
+  await expect(
+    page.getByRole("cell", { name: "department.created" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Verify the chain" }).click();
+  await expect(
+    page.getByText("The chain is intact: 1 entries checked."),
+  ).toBeVisible();
+  await page.goto("/documents");
+  await page.getByLabel("Document text").fill("Invoice No: INV-1");
+  await page.getByRole("button", { name: "Extract fields" }).click();
+  await expect(
+    page.getByRole("cell", { name: "INV-1", exact: true }),
+  ).toBeVisible();
+});
+
+const pages = [
+  "/",
+  "/request/starter",
+  "/cases",
+  `/cases/${CASE}`,
+  `/cases/${RESTRICTED}`,
+  "/tasks",
+  "/knowledge",
+  "/insight",
+  "/documents",
+  "/admin",
+  "/admin/workflows",
+  "/admin/catalogue",
+  "/admin/sla",
+  "/audit",
+];
+for (const scheme of ["light", "dark"] as const) {
+  test(`axe finds nothing on any page (${scheme})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/signin");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const audit = async (path: string) => {
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(
+        results.violations.map(
+          (v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`,
+        ),
+      ).toEqual([]);
+    };
+    await audit("/signin");
+    await signIn(page);
+    for (const path of pages) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await audit(path);
+    }
+  });
+}

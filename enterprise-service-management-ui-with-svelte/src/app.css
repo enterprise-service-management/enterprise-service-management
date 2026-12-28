@@ -1,0 +1,199 @@
+/* Design tokens mapped onto the Lily theme tokens, with fallbacks for first paint. */
+:root {
+  --esm-bg: var(--color-base-100, #ffffff);
+  --esm-surface: var(--color-base-200, #f8fafc);
+  --esm-border: var(--color-base-300, #d1d5db);
+  --esm-fg: var(--color-base-content, #111827);
+  --esm-primary: color-mix(
+    in oklch,
+    var(--color-primary, #1d4ed8) 80%,
+    var(--color-neutral, #111827)
+  );
+  --esm-primary-fg: var(--color-primary-content, #ffffff);
+  --esm-link: color-mix(
+    in oklch,
+    var(--color-primary, #1d4ed8) 70%,
+    var(--color-base-content, #111827)
+  );
+  --esm-danger: color-mix(
+    in oklch,
+    var(--color-error, #b91c1c) 55%,
+    var(--color-base-content, #111827)
+  );
+  --esm-radius: var(--radius-field, 6px);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  color: var(--esm-fg);
+  background: var(--esm-bg);
+}
+:root[data-text-size="smallest"] {
+  font-size: 75%;
+}
+:root[data-text-size="smaller"] {
+  font-size: 87.5%;
+}
+:root[data-text-size="small"] {
+  font-size: 93.75%;
+}
+:root[data-text-size="large"] {
+  font-size: 112.5%;
+}
+:root[data-text-size="larger"] {
+  font-size: 125%;
+}
+:root[data-text-size="largest"] {
+  font-size: 150%;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--esm-fg);
+  background: var(--esm-bg);
+}
+.app-root {
+  display: contents;
+}
+a {
+  color: var(--esm-link);
+}
+h1,
+h2,
+h3 {
+  margin-block: 0.75rem 0.5rem;
+}
+summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+td > a {
+  display: inline-block;
+  min-height: 24px;
+}
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+input,
+select,
+textarea {
+  padding: 0.4rem 0.6rem;
+  min-height: 2.25rem;
+  color: var(--esm-fg);
+  background: var(--esm-bg);
+  border: 1px solid color-mix(in oklch, var(--esm-fg) 55%, var(--esm-bg));
+  border-radius: var(--esm-radius);
+  max-width: 100%;
+}
+textarea {
+  width: 100%;
+}
+input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  vertical-align: middle;
+}
+button.button {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.875rem;
+  color: var(--esm-fg);
+  background: var(--esm-surface);
+  border: 1px solid color-mix(in oklch, var(--esm-fg) 55%, var(--esm-bg));
+  border-radius: var(--esm-radius);
+  cursor: pointer;
+}
+button.button.primary {
+  color: var(--esm-primary-fg);
+  background: var(--esm-primary);
+  border-color: var(--esm-primary);
+}
+button.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 48rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.field-error {
+  color: var(--esm-danger);
+  font-weight: 600;
+  margin: 0;
+}
+.card {
+  padding: 0.75rem 1rem;
+  margin-block: 0.75rem;
+  border: 1px solid var(--esm-border);
+  border-radius: var(--esm-radius);
+}
+fieldset {
+  border: 1px solid var(--esm-border);
+  border-radius: var(--esm-radius);
+  margin-inline: 0;
+  min-width: 0;
+}
+legend {
+  font-weight: 600;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  text-align: start;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--esm-border);
+  vertical-align: top;
+}
+caption {
+  text-align: start;
+  font-weight: 600;
+  padding-block: 0.25rem;
+}
+.table-scroll,
+.data-grid-scroll {
+  overflow-x: auto;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.data-grid-sort-button {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 24px;
+}
+.data-grid-sort-button:focus-visible {
+  outline: 2px solid currentColor;
+}
+th[aria-sort="ascending"] .data-grid-sort-button::after {
+  content: " \25B2";
+}
+th[aria-sort="descending"] .data-grid-sort-button::after {
+  content: " \25BC";
+}

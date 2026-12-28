@@ -1,0 +1,21 @@
+[package]
+name = "enterprise-service-management-domain"
+description = "Pure rules for enterprise service management: forms, routing, workflows, SLA calendars, extraction, deflection, audit chain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jiff = { version = "0.2", features = ["serde"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Flags `assert!(x.is_empty())` and suggests a form that reads worse.
+assert_is_empty = "allow"

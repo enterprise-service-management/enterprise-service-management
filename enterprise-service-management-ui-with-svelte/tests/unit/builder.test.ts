@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import {
+  condition,
+  conditionDraft,
+  emptyField,
+  emptyItem,
+  emptyRule,
+  emptyStep,
+  itemBody,
+  policyBody,
+  workflowBody,
+} from "../../src/lib/builder";
+
+describe("editors", () => {
+  it("types condition values", () => {
+    expect(
+      condition({ field: "n", op: "gt", type: "text", value: "5" }).value,
+    ).toBe(5);
+    expect(
+      condition({ field: "b", op: "eq", type: "boolean", value: "false" })
+        .value,
+    ).toBe(false);
+    expect(
+      condition({ field: "t", op: "eq", type: "text", value: "5" }).value,
+    ).toBe("5");
+    expect(conditionDraft({ field: "b", op: "eq", value: true })).toEqual({
+      field: "b",
+      op: "eq",
+      type: "boolean",
+      value: "true",
+    });
+  });
+
+  it("builds a workflow, dropping dependencies on missing steps", () => {
+    const body = workflowBody(" on ", "Onboarding", [
+      {
+        ...emptyStep(),
+        key: "a",
+        title: "A",
+        department: "hr",
+        kind: "approval",
+      },
+      {
+        ...emptyStep(),
+        key: "b",
+        title: "B",
+        department: "it",
+        depends_on: ["a", "gone", "b"],
+        due_hours: "8",
+      },
+    ]);
+    expect(body.key).toBe("on");
+    expect(body.steps[0]?.due_hours).toBeNull();
+    expect(body.steps[1]).toMatchObject({
+      depends_on: ["a"],
+      due_hours: 8,
+      when: [],
+    });
+  });
+
+  it("builds a catalogue item with only the service's members", () => {
+    const body = itemBody({
+      ...emptyItem(),
+      key: "laptop",
+      name: "Laptop",
+      department: "it",
+      form: [
+        {
+          ...emptyField(),
+          key: "os",
+          label: "OS",
+          kind: "select",
+          options: "mac\n\n linux ",
+        },
+      ],
+      routing: [emptyRule()],
+    });
+    expect(body.form[0]?.options).toEqual(["mac", "linux"]);
+    expect(body.routing).toEqual([{ when: [], queue: null, priority: null }]);
+    expect(body.workflow_key).toBeNull();
+    expect(Object.keys(body).sort()).toEqual([
+      "active",
+      "department",
+      "description",
+      "form",
+      "key",
+      "kind",
+      "name",
+      "priority",
+      "routing",
+      "workflow_key",
+    ]);
+  });
+
+  it("leaves the calendar null unless working hours are chosen", () => {
+    const draft = {
+      department: "it",
+      priority: "high" as const,
+      response_minutes: 30,
+      resolve_minutes: 240,
+      warn_percent: 75,
+      working_hours: false,
+      time_zone: "Europe/London",
+      start_hour: 9,
+      end_hour: 17,
+    };
+    expect(policyBody(draft).calendar).toBeNull();
+    expect(policyBody({ ...draft, working_hours: true }).calendar).toEqual({
+      time_zone: "Europe/London",
+      start_hour: 9,
+      end_hour: 17,
+    });
+  });
+});

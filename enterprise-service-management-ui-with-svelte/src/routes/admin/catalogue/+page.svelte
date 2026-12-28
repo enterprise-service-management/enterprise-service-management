@@ -1,0 +1,204 @@
+<script lang="ts">
+  import { invalidateAll } from "$app/navigation";
+  import { api, messageOf } from "#lib/api/client.js";
+  import type { CatalogueItem } from "#lib/api/types.js";
+  import { emptyField, emptyItem, emptyRule, itemBody } from "#lib/builder.js";
+  import { itemDraft } from "#lib/builder-item.js";
+  import ConditionsEditor from "#lib/components/ConditionsEditor.svelte";
+  import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import { words } from "#lib/format.js";
+  import type { PageData } from "./$types";
+
+  let { data }: { data: PageData } = $props();
+
+  let item = $state(emptyItem());
+  let problem = $state<string | null>(null);
+  let saved = $state("");
+
+  const fieldKeys = $derived(item.form.map((f) => f.key).filter(Boolean));
+  const workflows = $derived([...new Set(data.workflows.map((w) => w.key))]);
+  const priorities = ["low", "normal", "high", "urgent"];
+
+  function edit(existing: CatalogueItem) {
+    item = itemDraft(existing);
+    saved = "";
+    problem = null;
+  }
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    problem = null;
+    saved = "";
+    try {
+      const body = itemBody($state.snapshot(item));
+      await api("/catalogue", { method: "POST", body });
+      saved = `Saved ${body.name}.`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    }
+  }
+</script>
+
+<h1>Catalogue items</h1>
+<ul>
+  {#each data.items as existing (existing.key)}
+    <li>
+      {existing.name} ({existing.department_name})
+      <button type="button" class="button" onclick={() => edit(existing)}>
+        Edit {existing.name}
+      </button>
+    </li>
+  {:else}
+    <li>No active items.</li>
+  {/each}
+</ul>
+<button type="button" class="button" onclick={() => (item = emptyItem())}>
+  Start a new item
+</button>
+
+<h2>Item</h2>
+<p>
+  Saving with an existing key replaces that item. An item saved as inactive
+  leaves this list: the service lists only active items.
+</p>
+<ErrorNotice message={problem} />
+<p role="status">{saved}</p>
+<form onsubmit={save}>
+  <div class="row">
+    <label class="field">
+      Item key <input required bind:value={item.key} />
+    </label>
+    <label class="field">
+      Item name <input required bind:value={item.name} />
+    </label>
+    <label class="field">
+      Department
+      <select required bind:value={item.department}>
+        <option value="">Choose one</option>
+        {#each data.departments as d (d.key)}<option value={d.key}>
+            {d.name}
+          </option>{/each}
+      </select>
+    </label>
+    <label class="field">Kind <input bind:value={item.kind} /></label>
+    <label class="field">
+      Workflow
+      <select bind:value={item.workflow_key}>
+        <option value="">None</option>
+        {#each workflows as key (key)}<option value={key}>{key}</option>{/each}
+      </select>
+    </label>
+    <label class="field">
+      Priority
+      <select bind:value={item.priority}>
+        {#each priorities as p (p)}<option value={p}>{words(p)}</option>{/each}
+      </select>
+    </label>
+  </div>
+  <label class="field">
+    Description <textarea rows="2" bind:value={item.description}></textarea>
+  </label>
+  <label><input type="checkbox" bind:checked={item.active} /> Active</label>
+
+  <h3>Request form</h3>
+  {#each item.form as field, i (i)}
+    <fieldset class="card">
+      <legend>Field {i + 1}</legend>
+      <div class="row">
+        <label class="field">
+          Field key <input required bind:value={field.key} />
+        </label>
+        <label class="field">
+          Label <input required bind:value={field.label} />
+        </label>
+        <label class="field">
+          Field type
+          <select bind:value={field.kind}>
+            <option value="text">One line of text</option>
+            <option value="textarea">Several lines of text</option>
+            <option value="number">Number</option>
+            <option value="date">Date</option>
+            <option value="boolean">Yes or no</option>
+            <option value="select">Choice from a list</option>
+            <option value="email">Email address</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" bind:checked={field.required} /> Required
+        </label>
+      </div>
+      {#if field.kind === "select"}
+        <label class="field">
+          Choices, one per line <textarea
+            rows="3"
+            required
+            bind:value={field.options}></textarea>
+        </label>
+      {/if}
+      <ConditionsEditor
+        bind:conditions={field.when}
+        legend="Ask only when"
+        {fieldKeys}
+        id="field-{i}"
+      />
+      <button
+        type="button"
+        class="button"
+        onclick={() => item.form.splice(i, 1)}
+      >
+        Remove field {i + 1}
+      </button>
+    </fieldset>
+  {/each}
+  <button
+    type="button"
+    class="button"
+    onclick={() => item.form.push(emptyField())}
+  >
+    Add field
+  </button>
+
+  <h3>Routing rules</h3>
+  <p>The first rule whose conditions all hold wins.</p>
+  {#each item.routing as rule, i (i)}
+    <fieldset class="card">
+      <legend>Rule {i + 1}</legend>
+      <ConditionsEditor
+        bind:conditions={rule.when}
+        legend="When"
+        {fieldKeys}
+        id="rule-{i}"
+      />
+      <div class="row">
+        <label class="field">Queue <input bind:value={rule.queue} /></label>
+        <label class="field">
+          Set priority
+          <select bind:value={rule.priority}>
+            <option value="">Leave as it is</option>
+            {#each priorities as p (p)}<option value={p}>
+                {words(p)}
+              </option>{/each}
+          </select>
+        </label>
+        <button
+          type="button"
+          class="button"
+          onclick={() => item.routing.splice(i, 1)}
+        >
+          Remove rule {i + 1}
+        </button>
+      </div>
+    </fieldset>
+  {/each}
+  <div class="row">
+    <button
+      type="button"
+      class="button"
+      onclick={() => item.routing.push(emptyRule())}
+    >
+      Add routing rule
+    </button>
+    <button type="submit" class="button primary">Save item</button>
+  </div>
+</form>

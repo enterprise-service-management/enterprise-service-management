@@ -1,0 +1,51 @@
+[workspace]
+# The service, and the pure domain rules (`domain/`, which may not depend on the service, axum, axa or sqlx).
+members = ["domain"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
+license = "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0"
+repository = "https://github.com/enterprise-service-management/enterprise-service-management"
+
+[package]
+name = "enterprise-service-management"
+description = "Enterprise service management: service catalogue, cases, workflow orchestration, SLAs, knowledge, audit and analytics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+enterprise-service-management-domain = { path = "domain" }
+axa = { version = "0.29.0", features = ["postgres-sqlx", "paseto", "webhooks", "http-client"] }
+authentication-verifier = { version = "0.10.0", features = ["paseto", "fetch"] }
+axum = "0.8"
+jiff = { version = "0.2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+sha2 = "0.11"
+hmac = "0.13"
+base64 = "0.23"
+getrandom = "0.3"
+sqlx = { version = "0.9", default-features = false, features = ["derive", "json", "migrate", "macros", "postgres", "runtime-tokio", "uuid"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+axa-test = { version = "0.20", features = ["paseto", "postgres-sqlx"] }
+axum-test = "21"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Flags `assert!(x.is_empty())` and suggests a form that reads worse.
+assert_is_empty = "allow"
+
+[profile.release]
+overflow-checks = true

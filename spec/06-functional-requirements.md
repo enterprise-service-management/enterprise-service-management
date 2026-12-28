@@ -1,0 +1,27 @@
+## 6. Functional requirements
+
+Delivery state is in [§14](14-implementation-status.md).
+
+- **6.1 Catalogue.** One list of active items across departments; forms validated by the server, all problems at once.
+  An administrator creates and replaces items.
+- **6.2 Self-service.** A plain-language question returns matching articles and catalogue items. The asker says whether
+  it helped. The question text is not stored.
+- **6.3 Case management.** Portal, email (a machine peer posts parsed mail) and Slack slash command intake. Routing
+  rules choose queue and priority; the first match wins. Lists are ordered by priority, then resolution target.
+- **6.4 Workflows.** Publishing makes a new immutable version; open cases keep the tasks they started with. A workflow
+  has at most 100 steps and no cycles.
+- **6.5 Approvals.** An approval is decided by an agent of the step's department who is not the requester. Rejection
+  ends the case.
+- **6.6 SLAs.** Per department and priority, in clock time or a working calendar (IANA zone, Monday to Friday).
+  A warning at a set share of the time and a breach at the deadline are each recorded once, audited and published.
+- **6.7 Records and assets.** Cases link as relates_to, caused_by, duplicate_of, resolved_by. Assets attach to cases.
+- **6.8 Integrations.** Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
+  ids only. SCIM 2.0 user provisioning.
+- **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
+  line. Nothing is stored.
+- **6.10 Audit.** Every change, and each read of a restricted case by anyone but its requester, appends to a per-tenant
+  hash chain that can be verified.
+- **6.11 Access.** See §7.2.
+- **6.12 Knowledge.** A department's staff write its articles; everyone in the tenant may read them.
+- **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time; assistant
+  outcomes; a directly-follows map of status changes ordered by median wait.

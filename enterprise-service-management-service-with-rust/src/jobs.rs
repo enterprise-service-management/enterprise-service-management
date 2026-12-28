@@ -1,0 +1,174 @@
+//! Background work: SLA escalation and webhook delivery. Safe to run on every replica (spec §8.3).
+
+use std::time::Duration;
+
+use axa::{Result, webhooks::Signer};
+use enterprise_service_management_domain::sla::{Standing, standing};
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use crate::{audit, db};
+
+const EVERY: Duration = Duration::from_secs(30);
+
+/// Runs the jobs for every tenant until aborted.
+#[must_use]
+pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(EVERY);
+        loop {
+            tick.tick().await;
+            let tenants: Vec<String> = match sqlx::query_scalar("SELECT id FROM tenants")
+                .fetch_all(&pool)
+                .await
+            {
+                Ok(t) => t,
+                Err(error) => {
+                    tracing::warn!(%error, "jobs: cannot list tenants");
+                    continue;
+                }
+            };
+            for tenant in tenants {
+                if let Err(error) = escalate(&pool, &tenant, Timestamp::now()).await {
+                    tracing::warn!(%tenant, %error, "sla sweep failed");
+                }
+                if let Err(error) = deliver(&pool, &tenant, production).await {
+                    tracing::warn!(%tenant, %error, "webhook delivery failed");
+                }
+            }
+        }
+    })
+}
+
+/// Queues an event for every webhook subscribed to `kind`. The payload carries ids, never content.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn publish(tx: &mut db::Tx, kind: &str, payload: &Value) -> Result<()> {
+    sqlx::query("INSERT INTO outbox (webhook_id, kind, payload) SELECT id, $1, $2 FROM webhooks WHERE events ? $1")
+        .bind(kind)
+        .bind(payload)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Records each warning or breach once. Gives how many were new.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn escalate(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usize> {
+    let mut tx = db::begin(pool, tenant).await?;
+    let cases: Vec<Value> = db::rows(
+        &mut tx,
+        "SELECT to_jsonb(c) || jsonb_build_object('warn_percent', coalesce(p.warn_percent, 80)) FROM cases c \
+         LEFT JOIN sla_policies p ON p.department_id = c.department_id AND p.priority = c.priority \
+         WHERE c.status IN ('new', 'in_progress', 'waiting') AND (c.response_due IS NOT NULL OR c.resolve_due IS NOT NULL)",
+        &[],
+    )
+    .await?;
+    let mut new = 0;
+    for case in cases {
+        let at = |key: &str| case[key].as_str().and_then(|s| s.parse::<Timestamp>().ok());
+        let (Some(id), Some(created)) = (case["id"].as_str(), at("created_at")) else {
+            continue;
+        };
+        let warn = case["warn_percent"]
+            .as_u64()
+            .and_then(|w| u8::try_from(w).ok())
+            .unwrap_or(80);
+        for (target, due, met) in [
+            ("response", at("response_due"), at("first_response_at")),
+            ("resolve", at("resolve_due"), at("resolved_at")),
+        ] {
+            let Some(due) = due else { continue };
+            if met.is_some() {
+                continue;
+            }
+            let level = match standing(created, due, now, warn) {
+                Standing::Within => continue,
+                Standing::Warning => "warning",
+                Standing::Breached => "breach",
+            };
+            let inserted = sqlx::query(
+                "INSERT INTO escalations (case_id, target, level) VALUES ($1::uuid, $2, $3) ON CONFLICT DO NOTHING",
+            )
+            .bind(id)
+            .bind(target)
+            .bind(level)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if inserted == 1 {
+                new += 1;
+                let detail = json!({"case_id": id, "target": target, "level": level});
+                audit::record(&mut tx, "system", "sla.escalated", id, detail.clone()).await?;
+                publish(&mut tx, "sla.escalated", &detail).await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(new)
+}
+
+/// Delivers due events, signed to the Standard Webhooks scheme. A claimed event is not offered again
+/// until its back-off passes, so replicas do not send it twice at once; delivery is at least once.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()> {
+    let mut tx = db::begin(pool, tenant).await?;
+    let due: Vec<Value> = db::rows(
+        &mut tx,
+        "WITH claimed AS (UPDATE outbox SET attempts = attempts + 1, \
+           next_attempt_at = now() + make_interval(mins => least(attempts + 1, 60)) \
+         WHERE id IN (SELECT id FROM outbox WHERE delivered_at IS NULL AND attempts < 10 AND next_attempt_at <= now() \
+                      ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *) \
+         SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'payload', c.payload, 'url', w.url, 'secret', w.secret) \
+         FROM claimed c JOIN webhooks w ON w.id = c.webhook_id",
+        &[],
+    )
+    .await?;
+    tx.commit().await?;
+    // Refuses private, loopback and metadata addresses (server-side request forgery).
+    let client = axa::http_client::Client::builder()
+        .https_only(production)
+        .max_redirects(0)
+        .build()
+        .map_err(axa::Error::wrap)?;
+    for event in due {
+        let text = |k: &str| event[k].as_str().unwrap_or_default().to_string();
+        let id = text("id");
+        let body = json!({"type": text("kind"), "data": event["payload"]}).to_string();
+        let sent = async {
+            let signer = Signer::new(text("secret").parse()?);
+            let headers = signer.headers_now(&id, body.as_bytes())?;
+            let response = client
+                .post(&text("url"))?
+                .headers(headers)
+                .header("content-type", "application/json")
+                .body(body.clone())
+                .send()
+                .await?;
+            response.error_for_status()?;
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+        }
+        .await;
+        match sent {
+            Ok(()) => {
+                let mut tx = db::begin(pool, tenant).await?;
+                sqlx::query("UPDATE outbox SET delivered_at = now() WHERE id = $1::uuid")
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            }
+            Err(error) => tracing::warn!(event = %id, %error, "webhook not delivered"),
+        }
+    }
+    Ok(())
+}

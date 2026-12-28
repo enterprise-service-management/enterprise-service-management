@@ -1,0 +1,269 @@
+// A stand-in for the Rust service: fixed answers, and a record of what arrived.
+import http from "node:http";
+
+const port = Number(process.env.MOCK_PORT ?? 4194);
+const id = "11111111-1111-1111-1111-111111111111";
+const restricted = "22222222-2222-2222-2222-222222222222";
+const users = {
+  "admin-token": {
+    sub: "ada",
+    tenant: "acme",
+    departments: ["it"],
+    admin: true,
+  },
+  "staff-token": {
+    sub: "sam",
+    tenant: "acme",
+    departments: ["it"],
+    admin: false,
+  },
+};
+const departments = [
+  { id: "d1", key: "it", name: "Information technology", restricted: false },
+  { id: "d2", key: "hr", name: "Human resources", restricted: true },
+];
+const catalogue = [
+  {
+    key: "starter",
+    name: "New starter",
+    department: "hr",
+    department_name: "Human resources",
+    description: "Onboard a colleague.",
+    kind: "request",
+    priority: "normal",
+    active: true,
+    workflow_key: null,
+    routing: [],
+    form: [
+      {
+        key: "drives",
+        label: "Will they drive to work?",
+        kind: "boolean",
+        required: false,
+        options: [],
+        when: [],
+      },
+      {
+        key: "reg",
+        label: "Vehicle registration",
+        kind: "text",
+        required: true,
+        options: [],
+        when: [{ field: "drives", op: "eq", value: true }],
+      },
+      {
+        key: "start",
+        label: "Start date",
+        kind: "date",
+        required: true,
+        options: [],
+        when: [],
+      },
+    ],
+  },
+];
+const task = {
+  case_id: id,
+  key: "approve",
+  title: "Approve laptop",
+  department: "it",
+  kind: "approval",
+  state: "ready",
+  due_at: "2027-01-05T09:00:00Z",
+  completed_by: null,
+  note: null,
+};
+const full = {
+  id,
+  number: 1,
+  status: "new",
+  priority: "normal",
+  department: "it",
+  restricted: false,
+  subject: "Laptop please",
+  description: "For a starter.",
+  requester: "bob",
+  queue: "it",
+  channel: "portal",
+  catalogue_name: "Laptop",
+  created_at: "2027-01-04T09:00:00Z",
+  form_data: { drives: false },
+  tasks: [task],
+  links: [],
+  assets: [],
+  can_work: true,
+  comments: [
+    {
+      id: "c1",
+      author: "sam",
+      body: "Looking now.",
+      internal: true,
+      created_at: "2027-01-04T10:00:00Z",
+    },
+  ],
+};
+const tasksOnly = {
+  id: restricted,
+  number: 2,
+  status: "in_progress",
+  priority: "high",
+  department: "hr",
+  restricted: true,
+  subject: "New starter",
+  tasks: [
+    { ...task, case_id: restricted, kind: "work", title: "Set up account" },
+  ],
+  comments: [],
+  links: [],
+  assets: [],
+  can_work: false,
+};
+const gets = {
+  "/api/departments": departments,
+  "/api/catalogue": catalogue,
+  "/api/workflows": [
+    {
+      key: "on",
+      name: "Onboarding",
+      version: 1,
+      steps: [
+        {
+          key: "a",
+          title: "Approve",
+          department: "it",
+          kind: "approval",
+          depends_on: [],
+          when: [],
+          due_hours: 8,
+        },
+      ],
+    },
+  ],
+  "/api/sla-policies": [
+    {
+      department: "it",
+      priority: "normal",
+      response_minutes: 60,
+      resolve_minutes: 480,
+      warn_percent: 80,
+      calendar: null,
+    },
+  ],
+  "/api/cases": [
+    {
+      id,
+      number: 1,
+      kind: "request",
+      status: "new",
+      priority: "normal",
+      queue: "it",
+      department: "it",
+      assignee: null,
+      created_at: "2027-01-04T09:00:00Z",
+      response_due: null,
+      resolve_due: null,
+      subject: "Laptop please",
+    },
+  ],
+  [`/api/cases/${id}`]: full,
+  [`/api/cases/${restricted}`]: tasksOnly,
+  "/api/tasks": [{ ...task, case_number: 1 }],
+  "/api/knowledge": [
+    {
+      id: "a1",
+      title: "Reset your password",
+      body: "Use the portal.",
+      department_id: "d1",
+    },
+  ],
+  "/api/analytics/summary": {
+    departments: [
+      {
+        department: "it",
+        total: 3,
+        open: 1,
+        breached: 0,
+        with_targets: 3,
+        median_resolve_seconds: 3600,
+        p90_resolve_seconds: 90000,
+      },
+    ],
+    assistant: { asked: 2, helped: 1, not_helped: 1 },
+  },
+  "/api/analytics/process": [
+    { from: "new", to: "in_progress", count: 2, median_seconds: 600 },
+  ],
+  "/api/audit": [
+    {
+      seq: 1,
+      at_micros: 1798000000000000,
+      actor: "ada",
+      action: "department.created",
+      subject: "d1",
+      detail: { key: "it" },
+    },
+  ],
+  "/api/audit/verify": { intact: true, entries: 1 },
+};
+
+let seen = [];
+
+http
+  .createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const url = new URL(req.url, "http://mock");
+      const send = (status, value) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      if (url.pathname === "/__health") return send(200, {});
+      if (url.pathname === "/__seen") return send(200, seen);
+      const token = (req.headers.authorization ?? "").replace("Bearer ", "");
+      const me = users[token];
+      if (!me) return send(401, { status: 401, detail: "bad token" });
+      const text = Buffer.concat(chunks).toString();
+      const body = text ? JSON.parse(text) : null;
+      if (req.method !== "GET")
+        seen.push({ method: req.method, path: url.pathname, body });
+      if (url.pathname === "/api/me") return send(200, me);
+      if (req.method === "GET") {
+        return url.pathname in gets
+          ? send(200, gets[url.pathname])
+          : send(404, { detail: "not found" });
+      }
+      if (url.pathname === "/api/requests") {
+        return body.form.start
+          ? send(200, { id, number: 1 })
+          : send(422, {
+              status: 422,
+              detail: "start: is required",
+              code: "invalid",
+            });
+      }
+      if (url.pathname === "/api/assist") {
+        return send(200, {
+          id: "q1",
+          articles: [
+            {
+              id: "a1",
+              title: "Reset your password",
+              body: "Use the portal.",
+              score: 0.9,
+            },
+          ],
+          catalogue: [],
+        });
+      }
+      if (url.pathname === "/api/workflows")
+        return send(200, { key: body.key, version: 2 });
+      if (url.pathname === "/api/documents/extract") {
+        return send(200, {
+          fields: [{ field: "invoice_number", value: "INV-1", line: 1 }],
+        });
+      }
+      return send(200, {});
+    });
+  })
+  .listen(port);

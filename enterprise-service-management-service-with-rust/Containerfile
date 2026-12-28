@@ -1,0 +1,14 @@
+# Build context: the repository root.
+FROM docker.io/library/rust:1.100.1-trixie AS builder
+WORKDIR /app
+COPY enterprise-service-management-service-with-rust/ ./
+RUN cargo build --release --locked --bin enterprise-service-management
+
+FROM docker.io/library/debian:trixie-slim
+COPY --from=builder /app/target/release/enterprise-service-management /usr/local/bin/
+USER 1000:1000
+EXPOSE 1241
+ENV APP_ENV=production
+HEALTHCHECK CMD ["enterprise-service-management", "health"]
+ENTRYPOINT ["enterprise-service-management"]
+CMD ["start"]

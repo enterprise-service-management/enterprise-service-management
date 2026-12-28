@@ -1,0 +1,79 @@
+//! Rule-based field extraction from the plain text of invoices and HR forms (spec §6.9).
+//!
+//! This is pattern matching, not machine learning, and it does no OCR. Every value carries the line it
+//! came from, so a person can check it before anything uses it.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::Serialize;
+
+/// One value found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Found {
+    /// Which field.
+    pub field: &'static str,
+    /// The text of the value.
+    pub value: String,
+    /// The line it was found on, counting from one.
+    pub line: usize,
+}
+
+static PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+    [
+        ("invoice_number", r"(?i)\binvoice\s*(?:number|no\.?|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9/-]*)"),
+        ("purchase_order", r"(?i)\b(?:purchase order|PO)\s*(?:number|no\.?|#)?\s*:\s*([A-Z0-9][A-Z0-9/-]*)"),
+        ("invoice_date", r"(?i)\b(?:invoice )?date\s*:\s*(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})"),
+        ("total", r"(?i)^\s*(?:grand )?total(?: due| amount)?\s*:?\s*((?:GBP|EUR|USD|£|€|\$)?\s*[0-9][0-9,]*\.\d{2})"),
+        ("tax", r"(?i)\bVAT(?: \(\d+%\))?\s*:\s*((?:GBP|EUR|USD|£|€|\$)?\s*[0-9][0-9,]*\.\d{2})"),
+        ("employee_name", r"(?i)\b(?:employee|starter) name\s*:\s*(.+?)\s*$"),
+        ("start_date", r"(?i)\bstart date\s*:\s*(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})"),
+        ("email", r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})"),
+    ]
+    .into_iter()
+    .filter_map(|(name, pattern)| Regex::new(pattern).ok().map(|r| (name, r)))
+    .collect()
+});
+
+/// The longest text read.
+pub const MAX_TEXT: usize = 100_000;
+
+/// The first value of each field in `text`.
+#[must_use]
+pub fn extract(text: &str) -> Vec<Found> {
+    PATTERNS
+        .iter()
+        .filter_map(|(field, pattern)| {
+            text.lines().enumerate().find_map(|(i, line)| {
+                let value = pattern.captures(line)?.get(1)?.as_str().trim().to_string();
+                Some(Found {
+                    field,
+                    value,
+                    line: i + 1,
+                })
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_invoice_and_not_the_subtotal() {
+        let text = "ACME Ltd\nInvoice No: INV-0042\nDate: 2027-01-05\nSubtotal: £100.00\nVAT (20%): £20.00\nTotal due: £120.00\n";
+        let got = extract(text);
+        let value = |f: &str| got.iter().find(|x| x.field == f).map(|x| x.value.as_str());
+        assert_eq!(value("invoice_number"), Some("INV-0042"));
+        assert_eq!(value("total"), Some("£120.00"));
+        assert_eq!(value("tax"), Some("£20.00"));
+        assert_eq!(value("invoice_date"), Some("2027-01-05"));
+        assert_eq!(value("employee_name"), None);
+    }
+
+    #[test]
+    fn every_pattern_compiles() {
+        assert_eq!(PATTERNS.len(), 8);
+    }
+}

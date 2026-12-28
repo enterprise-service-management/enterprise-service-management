@@ -1,0 +1,7 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  # Every Lily package: the owner approved the exception on 2026-12-18 (Lily is the owner's own design system).
+  - '@lilydesignsystem/*'
+  - '@sveltejs/kit@3.0.0'
+  - '@sveltejs/adapter-node@6.0.0'

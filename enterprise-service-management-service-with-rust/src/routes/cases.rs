@@ -1,0 +1,820 @@
+//! Requests, cases, tasks and approvals (spec §6.3 to §6.6).
+
+use std::collections::BTreeMap;
+
+use axa::prelude::*;
+use enterprise_service_management_domain::{
+    case::{Priority, Status},
+    form::{self, Field},
+    rules::{self, RoutingRule},
+    sla::{self, Calendar},
+    workflow::{self, Step, StepState},
+};
+use jiff::Timestamp;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::{id as parse_id, invalid};
+use crate::{
+    audit,
+    auth::{Caller, forbidden},
+    db, jobs,
+};
+
+pub(super) fn routes() -> Routes {
+    Routes::new()
+        .prefix("/api")
+        .add("/requests", post(submit))
+        .add("/cases", get(list))
+        .add("/cases/{id}", get(show).patch(change))
+        .add("/cases/{id}/comments", post(comment))
+        .add("/cases/{id}/links", post(link))
+        .add("/cases/{id}/assets", post(attach_asset))
+        .add("/cases/{id}/tasks/{key}", post(complete))
+        .add("/tasks", get(my_tasks))
+}
+
+/// What a request is made of, whichever channel it arrives by.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Request {
+    pub catalogue_key: String,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub form: Map<String, Value>,
+}
+
+/// Creates a case, its tasks, targets and audit entry. Gives the id and number.
+///
+/// The form is checked for every channel except `email`, which has only free text.
+#[allow(clippy::too_many_lines)] // One transaction, read top to bottom.
+pub(super) async fn create(
+    tx: &mut db::Tx,
+    requester: &str,
+    actor: &str,
+    channel: &'static str,
+    request: Request,
+) -> Result<(uuid::Uuid, i64)> {
+    let item: Option<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(c) || jsonb_build_object('department_key', d.key) FROM catalogue_items c \
+         JOIN departments d ON d.id = c.department_id WHERE c.key = $1 AND c.active",
+    )
+    .bind(&request.catalogue_key)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(item) = item else {
+        return invalid(format!("no catalogue item '{}'", request.catalogue_key));
+    };
+    let fields: Vec<Field> = serde_json::from_value(item["form"].clone())?;
+    if channel != "email" {
+        let problems = form::validate(&fields, &request.form);
+        if !problems.is_empty() {
+            return invalid(
+                problems
+                    .iter()
+                    .map(|(k, p)| format!("{k}: {p}"))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            );
+        }
+    }
+    let routing: Vec<RoutingRule> = serde_json::from_value(item["routing"].clone())?;
+    let text = |k: &str| item[k].as_str().unwrap_or_default().to_string();
+    let base: Priority = serde_json::from_value(item["priority"].clone())?;
+    let (queue, priority) = rules::route(&routing, &request.form, &text("department_key"), base);
+    let subject = match request.subject.trim() {
+        "" => text("name"),
+        s => s.chars().take(200).collect(),
+    };
+
+    let number: i64 = sqlx::query_scalar(
+        "UPDATE tenants SET next_case_number = next_case_number + 1 WHERE id = current_setting('esm.tenant') \
+         RETURNING next_case_number - 1",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let now = Timestamp::now();
+    let case: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO cases (number, catalogue_item_id, department_id, kind, subject, description, form_data, requester, \
+           queue, priority, status, channel, created_at) \
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'new', $11, $12::timestamptz) RETURNING id",
+    )
+    .bind(number)
+    .bind(text("id"))
+    .bind(text("department_id"))
+    .bind(text("kind"))
+    .bind(&subject)
+    .bind(&request.description)
+    .bind(Value::Object(request.form.clone()))
+    .bind(requester)
+    .bind(&queue)
+    .bind(priority.as_str())
+    .bind(channel)
+    .bind(now.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
+    set_targets(tx, case, now).await?;
+    event(tx, case, Status::New, actor).await?;
+
+    if let Some(key) = item["workflow_key"].as_str() {
+        let steps: sqlx::types::Json<Vec<Step>> = sqlx::query_scalar(
+            "SELECT steps FROM workflows WHERE key = $1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(key)
+        .fetch_one(&mut **tx)
+        .await?;
+        let states = workflow::start(&steps, &request.form);
+        for (position, (step, state)) in steps.iter().zip(states).enumerate() {
+            let department = super::admin::department_id(tx, &step.department).await?;
+            let due_at = step
+                .due_hours
+                .filter(|_| state == StepState::Ready)
+                .map(|h| {
+                    now.checked_add(jiff::SignedDuration::from_hours(i64::from(h)))
+                        .map(|t| t.to_string())
+                })
+                .transpose()
+                .map_err(Error::wrap)?;
+            sqlx::query(
+                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz)",
+            )
+            .bind(case)
+            .bind(i32::try_from(position).unwrap_or(i32::MAX))
+            .bind(&step.key)
+            .bind(&step.title)
+            .bind(department)
+            .bind(if step.kind == workflow::StepKind::Approval { "approval" } else { "work" })
+            .bind(state.as_str())
+            .bind(sqlx::types::Json(&step.depends_on))
+            .bind(step.due_hours.and_then(|h| i32::try_from(h).ok()))
+            .bind(due_at)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    let detail = json!({"number": number, "catalogue": request.catalogue_key, "channel": channel});
+    audit::record(tx, actor, "case.created", &case.to_string(), detail).await?;
+    jobs::publish(
+        tx,
+        "case.created",
+        &json!({"case_id": case, "number": number}),
+    )
+    .await?;
+    Ok((case, number))
+}
+
+/// Sets the response and resolution targets from the policy for the case's department and priority,
+/// counted from `from`. No policy, no target.
+async fn set_targets(tx: &mut db::Tx, case: uuid::Uuid, from: Timestamp) -> Result<()> {
+    let policy: Option<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(p) FROM sla_policies p JOIN cases c ON c.department_id = p.department_id \
+         AND c.priority = p.priority WHERE c.id = $1",
+    )
+    .bind(case)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let mut targets = [None, None];
+    if let Some(p) = policy {
+        let calendar: Option<Calendar> = serde_json::from_value(p["calendar"].clone())?;
+        for (slot, key) in targets
+            .iter_mut()
+            .zip(["response_minutes", "resolve_minutes"])
+        {
+            let minutes = p[key]
+                .as_u64()
+                .and_then(|m| u32::try_from(m).ok())
+                .unwrap_or(0);
+            let due = sla::due(from, minutes, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+            *slot = Some(due.to_string());
+        }
+    }
+    let [response, resolve] = targets;
+    sqlx::query("UPDATE cases SET response_due = $2::timestamptz, resolve_due = $3::timestamptz WHERE id = $1")
+        .bind(case)
+        .bind(response)
+        .bind(resolve)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn event(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &str) -> Result<()> {
+    sqlx::query("INSERT INTO case_events (case_id, status, actor, at) VALUES ($1, $2, $3, clock_timestamp())")
+        .bind(case)
+        .bind(status.as_str())
+        .bind(actor)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE cases SET status = $2, resolved_at = CASE \
+           WHEN $2 IN ('resolved', 'rejected', 'cancelled') THEN now() WHEN $2 = 'closed' THEN resolved_at ELSE NULL END \
+         WHERE id = $1",
+    )
+    .bind(case)
+    .bind(status.as_str())
+    .execute(&mut **tx)
+    .await?;
+    event(tx, case, status, actor).await?;
+    jobs::publish(
+        tx,
+        "case.status_changed",
+        &json!({"case_id": case, "status": status.as_str()}),
+    )
+    .await
+}
+
+/// What a caller may see of a case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// Everything; the caller raised it.
+    Requester,
+    /// Everything, and may work it.
+    Agent,
+    /// Everything, read only: an administrator, and the department is not restricted.
+    Observer,
+    /// The heading and the caller's department's tasks only.
+    Tasks,
+}
+
+/// The case and the caller's access, or `404`: an unseen case does not exist. `lock` holds the row.
+async fn load(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    case: uuid::Uuid,
+    lock: bool,
+) -> Result<(Value, Access)> {
+    if lock {
+        sqlx::query("SELECT 1 FROM cases WHERE id = $1 FOR UPDATE")
+            .bind(case)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let found: Option<Value> = sqlx::query_scalar(
+        "SELECT (to_jsonb(c) - 'tenant') || jsonb_build_object('department', d.key, 'restricted', d.restricted, \
+           'catalogue_name', i.name, 'task_departments', coalesce((SELECT jsonb_agg(DISTINCT td.key) FROM tasks t \
+           JOIN departments td ON td.id = t.department_id WHERE t.case_id = c.id), '[]')) \
+         FROM cases c JOIN departments d ON d.id = c.department_id JOIN catalogue_items i ON i.id = c.catalogue_item_id \
+         WHERE c.id = $1",
+    )
+    .bind(case)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(found) = found else {
+        return Err(Error::NotFound);
+    };
+    let access = if found["department"]
+        .as_str()
+        .is_some_and(|d| caller.works_in(d))
+    {
+        Access::Agent
+    } else if found["requester"].as_str() == Some(&caller.sub) {
+        Access::Requester
+    } else if caller.admin && found["restricted"] == false {
+        Access::Observer
+    } else if found["task_departments"].as_array().is_some_and(|a| {
+        a.iter()
+            .filter_map(Value::as_str)
+            .any(|d| caller.works_in(d))
+    }) {
+        Access::Tasks
+    } else {
+        return Err(Error::NotFound);
+    };
+    Ok((found, access))
+}
+
+async fn submit(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(request): Json<Request>,
+) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (case, number) = create(&mut tx, &caller.sub, &caller.sub, "portal", request).await?;
+    tx.commit().await?;
+    format::json(json!({"id": case, "number": number}))
+}
+
+#[derive(Deserialize)]
+struct Filter {
+    status: Option<String>,
+    queue: Option<String>,
+    #[serde(default)]
+    mine: bool,
+}
+
+/// Headings only, most urgent first. A restricted case seen only through a task shows its catalogue
+/// name in place of its subject.
+async fn list(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(filter): Query<Filter>,
+) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
+           'priority', c.priority, 'queue', c.queue, 'department', d.key, 'assignee', c.assignee, \
+           'created_at', c.created_at, 'response_due', c.response_due, 'resolve_due', c.resolve_due, \
+           'subject', CASE WHEN d.restricted AND c.requester <> $1 AND NOT $2::jsonb ? d.key THEN i.name ELSE c.subject END) \
+         FROM cases c JOIN departments d ON d.id = c.department_id JOIN catalogue_items i ON i.id = c.catalogue_item_id \
+         WHERE (c.requester = $1 OR $2::jsonb ? d.key OR ($3 AND NOT d.restricted) OR EXISTS (SELECT 1 FROM tasks t \
+             JOIN departments td ON td.id = t.department_id WHERE t.case_id = c.id AND $2::jsonb ? td.key)) \
+           AND ($4::text IS NULL OR c.status = $4) AND ($5::text IS NULL OR c.queue = $5) \
+           AND (NOT $6 OR c.requester = $1) \
+         ORDER BY array_position(ARRAY['urgent','high','normal','low'], c.priority), c.resolve_due NULLS LAST, c.number \
+         LIMIT 200",
+    )
+    .bind(&caller.sub)
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(filter.status)
+    .bind(filter.queue)
+    .bind(filter.mine)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
+}
+
+async fn show(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (mut found, access) = load(&mut tx, &caller, case, false).await?;
+    let text = case.to_string();
+    let mut tasks = db::rows(
+        &mut tx,
+        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key) FROM tasks t \
+         JOIN departments d ON d.id = t.department_id WHERE t.case_id = $1::uuid ORDER BY t.position",
+        &[&text],
+    )
+    .await?;
+    let restricted = found["restricted"] == true;
+    if access == Access::Tasks && restricted {
+        tasks.retain(|t| t["department"].as_str().is_some_and(|d| caller.works_in(d)));
+        found = json!({"id": found["id"], "number": found["number"], "status": found["status"],
+                "priority": found["priority"], "department": found["department"], "restricted": true,
+                "subject": found["catalogue_name"]});
+    }
+    let hidden = access == Access::Tasks && restricted;
+    let mut comments = Vec::new();
+    let mut links = Vec::new();
+    let mut assets = Vec::new();
+    if !hidden {
+        comments = db::rows(&mut tx, "SELECT to_jsonb(c) - 'tenant' FROM comments c WHERE case_id = $1::uuid ORDER BY created_at", &[&text]).await?;
+        if access == Access::Requester {
+            comments.retain(|c| c["internal"] == false);
+        }
+        links = db::rows(&mut tx, "SELECT to_jsonb(l) - 'tenant' FROM case_links l WHERE from_case = $1::uuid OR to_case = $1::uuid", &[&text]).await?;
+        // A link to a case the caller may not see would say that it exists.
+        let mut visible = Vec::with_capacity(links.len());
+        for link in links {
+            let other = ["from_case", "to_case"]
+                .iter()
+                .filter_map(|k| link[*k].as_str())
+                .find(|id| *id != text);
+            let Some(other) = other else { continue };
+            if load(&mut tx, &caller, parse_id(other)?, false)
+                .await
+                .is_ok()
+            {
+                visible.push(link);
+            }
+        }
+        links = visible;
+        assets = db::rows(&mut tx, "SELECT to_jsonb(a) - 'tenant' FROM assets a JOIN case_assets ca ON ca.asset_id = a.id WHERE ca.case_id = $1::uuid ORDER BY a.tag", &[&text]).await?;
+    }
+    // Data access to a restricted case is itself recorded (spec §12).
+    if restricted && access != Access::Requester {
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.read",
+            &text,
+            json!({"tasks_only": hidden}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    found["tasks"] = tasks.into();
+    found["comments"] = comments.into();
+    found["links"] = links.into();
+    found["assets"] = assets.into();
+    found["can_work"] = (access == Access::Agent).into();
+    format::json(found)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    status: Option<Status>,
+    assignee: Option<String>,
+    priority: Option<Priority>,
+}
+
+async fn change(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(change): Json<Change>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, true).await?;
+    let current: Status = serde_json::from_value(found["status"].clone())?;
+    let agent = access == Access::Agent;
+    if !agent {
+        // A requester may withdraw, reopen or close their own case, and nothing else.
+        let own = access == Access::Requester
+            && change.assignee.is_none()
+            && change.priority.is_none()
+            && matches!(
+                (change.status, current),
+                (Some(Status::Cancelled), _)
+                    | (Some(Status::InProgress | Status::Closed), Status::Resolved)
+            );
+        if !own {
+            return forbidden("only the owning department may change this case");
+        }
+    }
+    if let Some(next) = change.status.filter(|s| *s != current) {
+        if !current.may_become(next) {
+            return invalid(format!(
+                "a {} case cannot become {}",
+                current.as_str(),
+                next.as_str()
+            ));
+        }
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tasks WHERE case_id = $1 AND state IN ('pending', 'ready')",
+        )
+        .bind(case)
+        .fetch_one(&mut *tx)
+        .await?;
+        if next == Status::Resolved && open > 0 {
+            return invalid("the case has open tasks");
+        }
+        if next == Status::Cancelled {
+            sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
+                .bind(case)
+                .execute(&mut *tx)
+                .await?;
+        }
+        set_status(&mut tx, case, next, &caller.sub).await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.status_changed",
+            &case.to_string(),
+            json!({"from": current.as_str(), "to": next.as_str()}),
+        )
+        .await?;
+    }
+    if let Some(assignee) = &change.assignee {
+        sqlx::query("UPDATE cases SET assignee = nullif($2, '') WHERE id = $1")
+            .bind(case)
+            .bind(assignee)
+            .execute(&mut *tx)
+            .await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.assigned",
+            &case.to_string(),
+            json!({"assignee": assignee}),
+        )
+        .await?;
+    }
+    if let Some(priority) = change.priority {
+        sqlx::query("UPDATE cases SET priority = $2 WHERE id = $1")
+            .bind(case)
+            .bind(priority.as_str())
+            .execute(&mut *tx)
+            .await?;
+        let created: Timestamp = serde_json::from_value(found["created_at"].clone())?;
+        set_targets(&mut tx, case, created).await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.priority_changed",
+            &case.to_string(),
+            json!({"priority": priority.as_str()}),
+        )
+        .await?;
+    }
+    if agent {
+        responded(&mut tx, case).await?;
+    }
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn responded(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
+    sqlx::query(
+        "UPDATE cases SET first_response_at = coalesce(first_response_at, now()) WHERE id = $1",
+    )
+    .bind(case)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Comment {
+    body: String,
+    #[serde(default)]
+    internal: bool,
+}
+
+async fn comment(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(new): Json<Comment>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (_, access) = load(&mut tx, &caller, case, true).await?;
+    match access {
+        Access::Agent => {}
+        Access::Requester if !new.internal => {}
+        _ => return forbidden("you may not add that comment"),
+    }
+    if new.body.trim().is_empty() {
+        return invalid("a comment needs text");
+    }
+    sqlx::query("INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, $4)")
+        .bind(case)
+        .bind(&caller.sub)
+        .bind(&new.body)
+        .bind(new.internal)
+        .execute(&mut *tx)
+        .await?;
+    if access == Access::Agent && !new.internal {
+        responded(&mut tx, case).await?;
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.commented",
+        &case.to_string(),
+        json!({"internal": new.internal}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Link {
+    to: uuid::Uuid,
+    relation: String,
+}
+
+/// Links two cases, such as an incident to the problem that caused it.
+async fn link(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(new): Json<Link>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    if !["relates_to", "caused_by", "duplicate_of", "resolved_by"].contains(&new.relation.as_str())
+        || new.to == case
+    {
+        return invalid("not a valid link");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (_, from) = load(&mut tx, &caller, case, false).await?;
+    let (_, to) = load(&mut tx, &caller, new.to, false).await?;
+    if from != Access::Agent || to == Access::Tasks {
+        return forbidden("only the owning department may link this case");
+    }
+    sqlx::query("INSERT INTO case_links (from_case, to_case, relation) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+        .bind(case)
+        .bind(new.to)
+        .bind(&new.relation)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.linked",
+        &case.to_string(),
+        json!({"to": new.to, "relation": new.relation}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetTag {
+    tag: String,
+}
+
+async fn attach_asset(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(new): Json<AssetTag>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (_, access) = load(&mut tx, &caller, case, false).await?;
+    if access != Access::Agent {
+        return forbidden("only the owning department may add assets");
+    }
+    let asset: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM assets WHERE tag = $1")
+        .bind(&new.tag)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(asset) = asset else {
+        return invalid(format!("no asset '{}'", new.tag));
+    };
+    sqlx::query(
+        "INSERT INTO case_assets (case_id, asset_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(case)
+    .bind(asset)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.asset_added",
+        &case.to_string(),
+        json!({"tag": new.tag}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+/// Ready tasks of the caller's departments.
+async fn my_tasks(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows = db::rows(
+        &mut tx,
+        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number) FROM tasks t \
+         JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
+         WHERE t.state = 'ready' AND $1::jsonb ? d.key ORDER BY t.due_at NULLS LAST, c.number LIMIT 200",
+        &[&caller.departments_json()],
+    )
+    .await?;
+    format::json(rows)
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Decision {
+    Done,
+    Approve,
+    Reject,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Completion {
+    decision: Decision,
+    #[serde(default)]
+    note: String,
+}
+
+/// Completes work, or decides an approval. Releases what waited on it, and finishes the case when
+/// nothing is left.
+async fn complete(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path((case, key)): Path<(String, String)>,
+    Json(done): Json<Completion>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // The row lock makes completions of one case take turns.
+    let (found, _) = load(&mut tx, &caller, case, true).await?;
+    let text = case.to_string();
+    let tasks = db::rows(
+        &mut tx,
+        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key) FROM tasks t \
+         JOIN departments d ON d.id = t.department_id WHERE t.case_id = $1::uuid ORDER BY t.position",
+        &[&text],
+    )
+    .await?;
+    let Some(task) = tasks.iter().find(|t| t["key"] == key.as_str()) else {
+        return Err(Error::NotFound);
+    };
+    if !task["department"]
+        .as_str()
+        .is_some_and(|d| caller.works_in(d))
+    {
+        return forbidden("the task belongs to another department");
+    }
+    if task["state"] != "ready" {
+        return invalid("the task is not ready");
+    }
+    let approval = task["kind"] == "approval";
+    if approval == (done.decision == Decision::Done) {
+        return invalid(if approval {
+            "an approval is approved or rejected"
+        } else {
+            "work is done, not approved"
+        });
+    }
+    if approval && found["requester"].as_str() == Some(&caller.sub) {
+        return forbidden("you cannot approve your own request");
+    }
+    let state = if done.decision == Decision::Reject {
+        StepState::Rejected
+    } else {
+        StepState::Done
+    };
+    sqlx::query(
+        "UPDATE tasks SET state = $3, completed_at = now(), completed_by = $4, note = nullif($5, '') \
+         WHERE case_id = $1 AND key = $2",
+    )
+    .bind(case)
+    .bind(&key)
+    .bind(state.as_str())
+    .bind(&caller.sub)
+    .bind(&done.note)
+    .execute(&mut *tx)
+    .await?;
+    let action = if approval {
+        "approval.decided"
+    } else {
+        "task.completed"
+    };
+    let detail = json!({"case_id": case, "task": key, "state": state.as_str()});
+    audit::record(&mut tx, &caller.sub, action, &text, detail.clone()).await?;
+    jobs::publish(&mut tx, action, &detail).await?;
+    responded(&mut tx, case).await?;
+
+    if state == StepState::Rejected {
+        sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
+            .bind(case)
+            .execute(&mut *tx)
+            .await?;
+        set_status(&mut tx, case, Status::Rejected, &caller.sub).await?;
+    } else {
+        advance(&mut tx, case, &tasks, &key).await?;
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tasks WHERE case_id = $1 AND state IN ('pending', 'ready')",
+        )
+        .bind(case)
+        .fetch_one(&mut *tx)
+        .await?;
+        if open == 0 {
+            set_status(&mut tx, case, Status::Resolved, &caller.sub).await?;
+        } else if found["status"] == "new" {
+            set_status(&mut tx, case, Status::InProgress, &caller.sub).await?;
+        }
+    }
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn advance(tx: &mut db::Tx, case: uuid::Uuid, tasks: &[Value], finished: &str) -> Result<()> {
+    let mut steps = Vec::with_capacity(tasks.len());
+    for t in tasks {
+        steps.push(serde_json::from_value::<Step>(json!({
+            "key": t["key"], "title": t["title"], "department": t["department"], "depends_on": t["depends_on"],
+        }))?);
+    }
+    let mut states = BTreeMap::new();
+    for (step, task) in steps.iter().zip(tasks) {
+        let state: StepState = serde_json::from_value(task["state"].clone())?;
+        let state = if step.key == finished {
+            StepState::Done
+        } else {
+            state
+        };
+        states.insert(step.key.as_str(), state);
+    }
+    workflow::release(&steps, &mut states);
+    for (step, task) in steps.iter().zip(tasks) {
+        if task["state"] == "pending" && states.get(step.key.as_str()) == Some(&StepState::Ready) {
+            sqlx::query(
+                "UPDATE tasks SET state = 'ready', due_at = now() + make_interval(hours => due_hours) \
+                 WHERE case_id = $1 AND key = $2",
+            )
+            .bind(case)
+            .bind(&step.key)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+    Ok(())
+}

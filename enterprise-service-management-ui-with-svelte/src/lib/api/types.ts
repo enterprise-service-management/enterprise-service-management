@@ -1,0 +1,211 @@
+// Shapes of the service's JSON (service src/routes/*.rs).
+
+import type { Condition } from "../rules.js";
+
+export interface Me {
+  sub: string;
+  tenant: string;
+  departments: string[];
+  admin: boolean;
+}
+
+export interface Department {
+  id: string;
+  key: string;
+  name: string;
+  restricted: boolean;
+}
+
+export type FieldKind =
+  "text" | "textarea" | "number" | "date" | "boolean" | "select" | "email";
+
+export interface Field {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  required?: boolean;
+  options?: string[];
+  when?: Condition[];
+}
+
+export type Priority = "low" | "normal" | "high" | "urgent";
+
+export type Status =
+  | "new"
+  | "in_progress"
+  | "waiting"
+  | "resolved"
+  | "closed"
+  | "rejected"
+  | "cancelled";
+
+export interface RoutingRule {
+  when?: Condition[];
+  queue?: string | null;
+  priority?: Priority | null;
+}
+
+export interface CatalogueItem {
+  key: string;
+  name: string;
+  department: string;
+  department_name: string;
+  description: string;
+  kind: string;
+  form: Field[];
+  routing: RoutingRule[];
+  workflow_key: string | null;
+  priority: Priority;
+  active: boolean;
+}
+
+export interface Step {
+  key: string;
+  title: string;
+  department: string;
+  kind: "work" | "approval";
+  depends_on: string[];
+  when: Condition[];
+  due_hours: number | null;
+}
+
+export interface Workflow {
+  key: string;
+  name: string;
+  version: number;
+  steps: Step[];
+}
+
+export interface Calendar {
+  time_zone: string;
+  start_hour: number;
+  end_hour: number;
+}
+
+export interface SlaPolicy {
+  department: string;
+  priority: Priority;
+  response_minutes: number;
+  resolve_minutes: number;
+  warn_percent: number;
+  calendar: Calendar | null;
+}
+
+export interface CaseHeading {
+  id: string;
+  number: number;
+  kind: string;
+  status: Status;
+  priority: Priority;
+  queue: string;
+  department: string;
+  assignee: string | null;
+  created_at: string;
+  response_due: string | null;
+  resolve_due: string | null;
+  subject: string;
+}
+
+export interface Task {
+  case_id: string;
+  case_number?: number;
+  key: string;
+  title: string;
+  department: string;
+  kind: "work" | "approval";
+  state: "pending" | "ready" | "done" | "rejected" | "skipped";
+  due_at: string | null;
+  completed_by: string | null;
+  note: string | null;
+}
+
+export interface Comment {
+  id: string;
+  author: string;
+  body: string;
+  internal: boolean;
+  created_at: string;
+}
+
+/** Many fields are absent when only a restricted case's tasks may be seen. */
+export interface CaseDetail {
+  id: string;
+  number: number;
+  status: Status;
+  priority: Priority;
+  department: string;
+  restricted: boolean;
+  subject: string;
+  kind?: string;
+  description?: string;
+  form_data?: Record<string, unknown>;
+  requester?: string;
+  assignee?: string | null;
+  queue?: string;
+  channel?: string;
+  catalogue_name?: string;
+  created_at?: string;
+  response_due?: string | null;
+  resolve_due?: string | null;
+  tasks: Task[];
+  comments: Comment[];
+  links: { from_case: string; to_case: string; relation: string }[];
+  assets: { id: string; tag: string; name: string; kind: string }[];
+  can_work: boolean;
+}
+
+export interface Article {
+  id: string;
+  title: string;
+  body: string;
+  department_id: string | null;
+}
+
+export interface Assistance {
+  id: string;
+  articles: { id: string; title: string; body: string; score: number }[];
+  catalogue: {
+    key: string;
+    name: string;
+    description: string;
+    score: number;
+  }[];
+}
+
+export interface Summary {
+  departments: {
+    department: string;
+    total: number;
+    open: number;
+    breached: number;
+    with_targets: number;
+    median_resolve_seconds: number | null;
+    p90_resolve_seconds: number | null;
+  }[];
+  assistant: { asked: number; helped: number; not_helped: number };
+}
+
+export interface ProcessEdge {
+  from: string;
+  to: string;
+  count: number;
+  median_seconds: number;
+}
+
+export interface AuditEntry {
+  seq: number;
+  at_micros: number;
+  actor: string;
+  action: string;
+  subject: string;
+  detail: unknown;
+}
+
+export type Verification =
+  { intact: true; entries: number } | { intact: false; first_bad_seq: number };
+
+export interface Found {
+  field: string;
+  value: string;
+  line: number;
+}

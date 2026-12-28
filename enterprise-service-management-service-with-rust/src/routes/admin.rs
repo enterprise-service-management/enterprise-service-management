@@ -1,0 +1,429 @@
+//! Tenant configuration: departments, workflows, catalogue, SLA policies, assets and webhooks.
+
+use axa::prelude::*;
+use base64::Engine;
+use enterprise_service_management_domain::{
+    case::Priority,
+    form::{self, Field},
+    rules::RoutingRule,
+    sla::{self, Calendar},
+    workflow::{self, Step},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::invalid;
+use crate::{audit, auth::Caller, db};
+
+pub(super) fn routes() -> Routes {
+    Routes::new()
+        .prefix("/api")
+        .add("/me", get(me))
+        .add("/departments", get(departments).post(add_department))
+        .add("/workflows", get(workflows).post(publish_workflow))
+        .add("/catalogue", get(catalogue).post(put_item))
+        .add("/sla-policies", get(policies).put(put_policy))
+        .add("/assets", get(assets).post(add_asset))
+        .add("/webhooks", get(webhooks).post(add_webhook))
+}
+
+async fn me(caller: Caller) -> Result<Response> {
+    format::json(json!({
+        "sub": caller.sub, "tenant": caller.tenant, "departments": caller.departments, "admin": caller.admin,
+    }))
+}
+
+async fn list(ctx: &AppContext, caller: &Caller, query: &'static str) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    format::json(db::rows(&mut tx, query, &[]).await?)
+}
+
+async fn departments(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(
+        &ctx,
+        &caller,
+        "SELECT to_jsonb(d) - 'tenant' FROM departments d ORDER BY key",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewDepartment {
+    key: String,
+    name: String,
+    #[serde(default)]
+    restricted: bool,
+}
+
+async fn add_department(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(new): Json<NewDepartment>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    if new.key.trim().is_empty() || new.name.trim().is_empty() {
+        return invalid("key and name are required");
+    }
+    // The first department creates the tenant.
+    sqlx::query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(&caller.tenant)
+        .execute(&ctx.db)
+        .await?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO departments (key, name, restricted) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(&new.key)
+    .bind(&new.name)
+    .bind(new.restricted)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "department.created",
+        &id.to_string(),
+        json!({"key": new.key, "restricted": new.restricted}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"id": id}))
+}
+
+/// The id of a department by key.
+pub(super) async fn department_id(tx: &mut db::Tx, key: &str) -> Result<uuid::Uuid> {
+    match sqlx::query_scalar("SELECT id FROM departments WHERE key = $1")
+        .bind(key)
+        .fetch_optional(&mut **tx)
+        .await?
+    {
+        Some(id) => Ok(id),
+        None => invalid(format!("no department '{key}'")),
+    }
+}
+
+async fn workflows(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(
+        &ctx,
+        &caller,
+        "SELECT to_jsonb(w) - 'tenant' FROM workflows w ORDER BY key, version DESC",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewWorkflow {
+    key: String,
+    name: String,
+    steps: Vec<Step>,
+}
+
+/// Publishes the next version. Open cases keep the steps they started with.
+async fn publish_workflow(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(new): Json<NewWorkflow>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let problems = workflow::check(&new.steps);
+    if !problems.is_empty() {
+        return invalid(problems.join("; "));
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    for step in &new.steps {
+        department_id(&mut tx, &step.department).await?;
+    }
+    let version: i32 = sqlx::query_scalar(
+        "INSERT INTO workflows (key, version, name, steps) \
+         SELECT $1, coalesce(max(version), 0) + 1, $2, $3 FROM workflows WHERE key = $1 RETURNING version",
+    )
+    .bind(&new.key)
+    .bind(&new.name)
+    .bind(sqlx::types::Json(&new.steps))
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "workflow.published",
+        &new.key,
+        json!({"version": version}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"key": new.key, "version": version}))
+}
+
+async fn catalogue(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(
+        &ctx,
+        &caller,
+        "SELECT (to_jsonb(c) - 'tenant') || jsonb_build_object('department', d.key, 'department_name', d.name) \
+         FROM catalogue_items c JOIN departments d ON d.id = c.department_id WHERE c.active ORDER BY d.key, c.name",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Item {
+    key: String,
+    name: String,
+    department: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "request_kind")]
+    kind: String,
+    #[serde(default)]
+    form: Vec<Field>,
+    #[serde(default)]
+    routing: Vec<RoutingRule>,
+    workflow_key: Option<String>,
+    #[serde(default)]
+    priority: Priority,
+    #[serde(default = "yes")]
+    active: bool,
+}
+
+fn request_kind() -> String {
+    "request".into()
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Creates a catalogue item, or replaces the one with the same key.
+async fn put_item(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(item): Json<Item>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let problems = form::check_definition(&item.form);
+    if !problems.is_empty() {
+        return invalid(
+            problems
+                .iter()
+                .map(|(k, p)| format!("{k}: {p}"))
+                .collect::<Vec<_>>()
+                .join("; "),
+        );
+    }
+    if item.key.trim().is_empty() || item.name.trim().is_empty() {
+        return invalid("key and name are required");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let department = department_id(&mut tx, &item.department).await?;
+    if let Some(key) = &item.workflow_key {
+        let known: Option<i32> =
+            sqlx::query_scalar("SELECT 1 FROM workflows WHERE key = $1 LIMIT 1")
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if known.is_none() {
+            return invalid(format!("no workflow '{key}'"));
+        }
+    }
+    sqlx::query(
+        "INSERT INTO catalogue_items (department_id, key, name, description, kind, form, routing, workflow_key, priority, active) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (tenant, key) DO UPDATE SET \
+         department_id = $1, name = $3, description = $4, kind = $5, form = $6, routing = $7, workflow_key = $8, priority = $9, active = $10",
+    )
+    .bind(department)
+    .bind(&item.key)
+    .bind(&item.name)
+    .bind(&item.description)
+    .bind(&item.kind)
+    .bind(sqlx::types::Json(&item.form))
+    .bind(sqlx::types::Json(&item.routing))
+    .bind(&item.workflow_key)
+    .bind(item.priority.as_str())
+    .bind(item.active)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "catalogue.saved",
+        &item.key,
+        json!({"department": item.department, "active": item.active}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"key": item.key}))
+}
+
+async fn policies(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(&ctx, &caller, "SELECT (to_jsonb(p) - 'tenant') || jsonb_build_object('department', d.key) FROM sla_policies p JOIN departments d ON d.id = p.department_id ORDER BY d.key, p.priority").await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy {
+    department: String,
+    priority: Priority,
+    response_minutes: u32,
+    resolve_minutes: u32,
+    #[serde(default = "eighty")]
+    warn_percent: u8,
+    calendar: Option<Calendar>,
+}
+
+fn eighty() -> u8 {
+    80
+}
+
+async fn put_policy(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(p): Json<Policy>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    for minutes in [p.response_minutes, p.resolve_minutes] {
+        if let Err(why) = sla::due(jiff::Timestamp::now(), minutes, p.calendar.as_ref()) {
+            return invalid(why);
+        }
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let department = department_id(&mut tx, &p.department).await?;
+    sqlx::query(
+        "INSERT INTO sla_policies (department_id, priority, response_minutes, resolve_minutes, warn_percent, calendar) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant, department_id, priority) DO UPDATE SET \
+         response_minutes = $3, resolve_minutes = $4, warn_percent = $5, calendar = $6",
+    )
+    .bind(department)
+    .bind(p.priority.as_str())
+    .bind(i32::try_from(p.response_minutes).unwrap_or(i32::MAX))
+    .bind(i32::try_from(p.resolve_minutes).unwrap_or(i32::MAX))
+    .bind(i32::from(p.warn_percent))
+    .bind(p.calendar.as_ref().map(sqlx::types::Json))
+    .execute(&mut *tx)
+    .await?;
+    audit::record(&mut tx, &caller.sub, "sla.saved", &p.department, json!({"priority": p.priority.as_str(), "response_minutes": p.response_minutes, "resolve_minutes": p.resolve_minutes})).await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+/// Assets are visible to department staff and administrators.
+async fn assets(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    if caller.departments.is_empty() && !caller.admin {
+        return crate::auth::forbidden("staff only");
+    }
+    list(
+        &ctx,
+        &caller,
+        "SELECT to_jsonb(a) - 'tenant' FROM assets a ORDER BY tag LIMIT 500",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewAsset {
+    tag: String,
+    name: String,
+    kind: String,
+    owner: Option<String>,
+}
+
+async fn add_asset(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(a): Json<NewAsset>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    if a.tag.trim().is_empty() || a.name.trim().is_empty() {
+        return invalid("tag and name are required");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO assets (tag, name, kind, owner) VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(&a.tag)
+    .bind(&a.name)
+    .bind(&a.kind)
+    .bind(&a.owner)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "asset.created",
+        &id.to_string(),
+        json!({"tag": a.tag}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"id": id}))
+}
+
+async fn webhooks(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    caller.require_admin()?;
+    list(
+        &ctx,
+        &caller,
+        "SELECT to_jsonb(w) - 'tenant' - 'secret' FROM webhooks w ORDER BY url",
+    )
+    .await
+}
+
+/// The events a webhook may ask for.
+const EVENTS: [&str; 5] = [
+    "case.created",
+    "case.status_changed",
+    "task.completed",
+    "sla.escalated",
+    "approval.decided",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewWebhook {
+    url: String,
+    events: Vec<String>,
+}
+
+/// The signing secret is returned once.
+async fn add_webhook(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(hook): Json<NewWebhook>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    if !(hook.url.starts_with("https://")
+        || (!ctx.environment.is_production_like() && hook.url.starts_with("http://")))
+    {
+        return invalid("the url must be https");
+    }
+    if hook.events.is_empty() || hook.events.iter().any(|e| !EVENTS.contains(&e.as_str())) {
+        return invalid(format!("events must be from: {}", EVENTS.join(", ")));
+    }
+    let mut key = [0_u8; 32];
+    getrandom::fill(&mut key).map_err(|e| Error::string(&e.to_string()))?;
+    let secret = format!(
+        "whsec_{}",
+        base64::engine::general_purpose::STANDARD.encode(key)
+    );
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO webhooks (url, secret, events) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(&hook.url)
+    .bind(&secret)
+    .bind(Value::from(hook.events.clone()))
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "webhook.created",
+        &id.to_string(),
+        json!({"events": hook.events}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"id": id, "secret": secret}))
+}

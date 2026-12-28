@@ -1,0 +1,27 @@
+## 9. API surface
+
+JSON over HTTP; errors are RFC 9457 problems. `/_health/live`, `/_health/ready` and `/_health/startup` are open.
+
+| Method and path | Who |
+| --- | --- |
+| GET /api/me | any |
+| GET, POST /api/departments | any; admin |
+| GET, POST /api/workflows | any; admin |
+| GET, POST /api/catalogue | any; admin |
+| GET, PUT /api/sla-policies | any; admin |
+| GET, POST /api/assets | staff; admin |
+| GET, POST /api/webhooks | admin |
+| POST /api/requests | any |
+| GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
+| GET, PATCH /api/cases/{id} | §7.2 |
+| POST /api/cases/{id}/comments, /links, /assets | §7.2 |
+| POST /api/cases/{id}/tasks/{key} | the task's department |
+| GET /api/tasks | ready tasks of the caller's departments |
+| GET, POST /api/knowledge | any; department staff or admin |
+| POST /api/assist, /api/assist/{id}/feedback | any; the asker |
+| POST /api/documents/extract | staff |
+| GET /api/analytics/summary, /process | staff, own and (admin) unrestricted departments |
+| GET /api/audit (`after`), /api/audit/verify | admin |
+| POST /api/channels/email | machine peer (`svc`) |
+| POST /api/channels/slack/command | Slack signature |
+| /scim/v2/Users, /scim/v2/Users/{id} | admin |

@@ -1,0 +1,243 @@
+<script lang="ts">
+  import { invalidateAll } from "$app/navigation";
+  import { api, messageOf } from "#lib/api/client.js";
+  import type { Status, Task } from "#lib/api/types.js";
+  import { canComment, statusChoices, taskDecisions } from "#lib/case-view.js";
+  import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import { dateTime, words } from "#lib/format.js";
+  import type { PageData } from "./$types";
+
+  let { data }: { data: PageData } = $props();
+
+  const found = $derived(data.found);
+  const me = $derived(data.me);
+  const choices = $derived(me ? statusChoices(found, me) : []);
+  const fields = $derived(Object.entries(found.form_data ?? {}));
+
+  let next = $state("");
+  let body = $state("");
+  let internal = $state(false);
+  let notes = $state<Record<string, string>>({});
+  let problem = $state<string | null>(null);
+  let busy = $state(false);
+
+  async function send(
+    path: string,
+    method: string,
+    payload: unknown,
+  ): Promise<boolean> {
+    busy = true;
+    problem = null;
+    try {
+      await api(`/cases/${found.id}${path}`, { method, body: payload });
+      await invalidateAll();
+      return true;
+    } catch (e) {
+      problem = messageOf(e);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function changeStatus(event: SubmitEvent) {
+    event.preventDefault();
+    if (next && (await send("", "PATCH", { status: next as Status })))
+      next = "";
+  }
+
+  async function comment(event: SubmitEvent) {
+    event.preventDefault();
+    if (
+      await send("/comments", "POST", {
+        body,
+        internal: found.can_work && internal,
+      })
+    ) {
+      body = "";
+      internal = false;
+    }
+  }
+
+  const decide = (task: Task, decision: string) =>
+    send(`/tasks/${encodeURIComponent(task.key)}`, "POST", {
+      decision,
+      note: notes[task.key] ?? "",
+    });
+
+  const decisionWords = {
+    done: "Mark done",
+    approve: "Approve",
+    reject: "Reject",
+  };
+</script>
+
+<h1>Case {found.number}: {found.subject}</h1>
+<ErrorNotice message={problem} />
+
+{#if found.restricted && !found.can_work && found.requester === undefined}
+  <p class="card">
+    This is a restricted case. You can see only the tasks of your department,
+    not its details or comments.
+  </p>
+{/if}
+
+<dl>
+  <dt>Status</dt>
+  <dd>{words(found.status)}</dd>
+  <dt>Priority</dt>
+  <dd>{words(found.priority)}</dd>
+  <dt>Department</dt>
+  <dd>{found.department}{found.restricted ? " (restricted)" : ""}</dd>
+  {#if found.catalogue_name}<dt>Request type</dt>
+    <dd>{found.catalogue_name}</dd>{/if}
+  {#if found.requester}<dt>Requester</dt>
+    <dd>{found.requester}</dd>{/if}
+  {#if found.assignee}<dt>Assignee</dt>
+    <dd>{found.assignee}</dd>{/if}
+  {#if found.queue}<dt>Queue</dt>
+    <dd>{found.queue}</dd>{/if}
+  {#if found.channel}<dt>Received by</dt>
+    <dd>{found.channel}</dd>{/if}
+  {#if found.created_at}<dt>Raised</dt>
+    <dd>{dateTime(found.created_at)}</dd>{/if}
+  {#if found.response_due}<dt>Respond by</dt>
+    <dd>{dateTime(found.response_due)}</dd>{/if}
+  {#if found.resolve_due}<dt>Resolve by</dt>
+    <dd>{dateTime(found.resolve_due)}</dd>{/if}
+</dl>
+
+{#if found.description}
+  <h2>Details</h2>
+  <pre>{found.description}</pre>
+{/if}
+{#if fields.length > 0}
+  <h2>Form answers</h2>
+  <dl>
+    {#each fields as [key, value] (key)}
+      <dt>{words(key)}</dt>
+      <dd>
+        {typeof value === "boolean" ? (value ? "Yes" : "No") : String(value)}
+      </dd>
+    {/each}
+  </dl>
+{/if}
+
+{#if choices.length > 0}
+  <h2>Change status</h2>
+  <form onsubmit={changeStatus} class="row">
+    <label class="field">
+      New status
+      <select bind:value={next} required>
+        <option value="">Choose one</option>
+        {#each choices as status (status)}<option value={status}>
+            {words(status)}
+          </option>{/each}
+      </select>
+    </label>
+    <button type="submit" class="button" disabled={busy}>Change status</button>
+  </form>
+{/if}
+
+<h2>Tasks</h2>
+{#each found.tasks as task (task.key)}
+  <section class="card" aria-labelledby="task-{task.key}">
+    <h3 id="task-{task.key}">{task.title}</h3>
+    <p>
+      {task.kind === "approval" ? "Approval" : "Work"} by {task.department}.
+      State: {words(task.state)}.
+      {#if task.due_at}Due {dateTime(task.due_at)}.{/if}
+      {#if task.completed_by}Completed by {task.completed_by}.{/if}
+    </p>
+    {#if task.note}<pre>{task.note}</pre>{/if}
+    {#if me}
+      {const decisions = $derived(taskDecisions(task, found.requester, me))}
+      {#if decisions.length > 0}
+        <div class="row">
+          <label class="field">
+            Note for {task.title} (optional)
+            <input bind:value={notes[task.key]} />
+          </label>
+          {#each decisions as decision (decision)}
+            <button
+              type="button"
+              class="button"
+              disabled={busy}
+              onclick={() => decide(task, decision)}
+            >
+              {decisionWords[decision]}: {task.title}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </section>
+{:else}
+  <p>This case has no tasks.</p>
+{/each}
+
+{#if found.assets.length > 0}
+  <h2>Assets</h2>
+  <ul>
+    {#each found.assets as asset (asset.id)}<li>
+        {asset.tag}: {asset.name} ({asset.kind})
+      </li>{/each}
+  </ul>
+{/if}
+{#if found.links.length > 0}
+  <h2>Linked cases</h2>
+  <ul>
+    {#each found.links as link (`${link.from_case}-${link.to_case}-${link.relation}`)}
+      {const forward = $derived(link.from_case === found.id)}
+      <li>
+        {forward ? "This case" : "Another case"}
+        {words(link.relation).toLowerCase()}
+        <a href="/cases/{forward ? link.to_case : link.from_case}">
+          {forward ? "another case" : "this one"}
+        </a>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+{#if me && canComment(found, me)}
+  <h2>Comments</h2>
+  {#each found.comments as entry (entry.id)}
+    <article class="card">
+      <p>
+        <strong>{entry.author}</strong>, {dateTime(entry.created_at)}
+        {#if entry.internal}<em>(internal note)</em>{/if}
+      </p>
+      <pre>{entry.body}</pre>
+    </article>
+  {:else}
+    <p>No comments yet.</p>
+  {/each}
+  <form onsubmit={comment} class="stack">
+    <label for="comment">Add a comment</label>
+    <textarea id="comment" rows="3" required bind:value={body}></textarea>
+    {#if found.can_work}
+      <label>
+        <input type="checkbox" bind:checked={internal} />
+        Internal note, hidden from the requester
+      </label>
+    {/if}
+    <div>
+      <button type="submit" class="button primary" disabled={busy}>
+        Add comment
+      </button>
+    </div>
+  </form>
+{:else if found.comments.length > 0}
+  <h2>Comments</h2>
+  {#each found.comments as entry (entry.id)}
+    <article class="card">
+      <p>
+        <strong>{entry.author}</strong>{entry.internal
+          ? " (internal note)"
+          : ""}
+      </p>
+      <pre>{entry.body}</pre>
+    </article>
+  {/each}
+{/if}

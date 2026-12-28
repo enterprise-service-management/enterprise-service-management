@@ -1,0 +1,38 @@
+# The service with its database.
+#   POSTGRES_PASSWORD=… ESM_PASETO_KEYS_URL=… podman compose up -d --build --wait
+name: esm
+services:
+  postgres:
+    image: docker.io/library/postgres:19-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: enterprise_service_management
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: enterprise-service-management-service-with-rust/Containerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # The database is on the private compose network only; a real deployment needs TLS to it.
+      APP_ENV: development
+      DB_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/enterprise_service_management
+      DB_AUTO_MIGRATE: "true"
+      BINDING: 0.0.0.0
+      ESM_PASETO_KEYS: ${ESM_PASETO_KEYS:-}
+      ESM_PASETO_KEYS_URL: ${ESM_PASETO_KEYS_URL:-}
+    ports:
+      - "127.0.0.1:${ESM_PORT:-1241}:1241"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

@@ -1,0 +1,92 @@
+//! Boot: configuration, database, router, server and background jobs.
+
+use axa::{
+    AppContext, Environment, Error, Result,
+    cli::{Cli, Command, DbCommand},
+    config::{Defaults, MB},
+    health::Checks,
+    routes::AppRoutes,
+    server,
+};
+use axum::{Router, middleware::from_fn_with_state};
+
+use crate::{MIGRATOR, auth, jobs, routes};
+
+fn defaults() -> Defaults {
+    Defaults {
+        database: "enterprise_service_management",
+        port: 1241,
+        production_port: None,
+        body_limit: 2 * MB,
+        max_connections: 10,
+        ..Defaults::default()
+    }
+}
+
+/// The whole router, with the authentication guard inside the standard middleware.
+///
+/// # Errors
+///
+/// When a route table is invalid.
+pub fn router(ctx: &AppContext, verifier: authentication_verifier::Verifier) -> Result<Router> {
+    let guard = auth::guard(verifier);
+    let mut table = AppRoutes::with_default_routes();
+    for group in routes::all() {
+        table = table.add_route(group);
+    }
+    table.into_app_with(ctx.clone(), |router| {
+        Ok(router.layer(from_fn_with_state(guard, axa::paseto::middleware)))
+    })
+}
+
+/// Runs one command from the command line.
+///
+/// # Errors
+///
+/// When the configuration is refused or the command fails.
+pub async fn run(cli: Cli) -> Result<()> {
+    let environment: Environment = cli.environment();
+    if matches!(cli.command, Command::Check) {
+        return axa::cli::check(&environment, &defaults());
+    }
+    if let Command::Health { ready, port } = cli.command {
+        return axa::cli::health(&environment, &defaults(), ready, port).await;
+    }
+    let config = cli.config(&environment, &defaults())?;
+    axa::logger::init("enterprise_service_management", &config.logger);
+    let db = axa::db::connect(&config.database).await?;
+    let mut ctx = AppContext::new(environment, db, config);
+    let pool = ctx.db.clone();
+    ctx.health_checks = Checks::new().migrations(move || {
+        let pool = pool.clone();
+        async move { axa::postgres_sqlx::pending(&pool, &MIGRATOR).await }
+    });
+
+    match cli.command {
+        Command::Db {
+            command: DbCommand::Migrate,
+        } => axa::postgres_sqlx::migrate(&ctx.db, &MIGRATOR)
+            .await
+            .map_err(Error::wrap),
+        Command::Start { worker, all, .. } => {
+            if ctx.config.database.auto_migrate {
+                axa::postgres_sqlx::migrate(&ctx.db, &MIGRATOR)
+                    .await
+                    .map_err(Error::wrap)?;
+            }
+            // `start` serves and runs the jobs; `--worker` runs only the jobs.
+            let jobs = jobs::spawn(ctx.db.clone(), ctx.environment.is_production_like());
+            if worker && !all {
+                server::shutdown_signal().await;
+            } else {
+                let app = router(&ctx, auth::verifier_from_env().await?)?;
+                server::serve(app, &ctx.config.server).await?;
+            }
+            jobs.abort();
+            Ok(())
+        }
+        _ => Err(Error::string(
+            "supported commands: start, db migrate, check, health",
+        )),
+    }
+}
