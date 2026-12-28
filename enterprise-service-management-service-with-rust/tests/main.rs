@@ -9,11 +9,12 @@ use axa::{
 };
 use axa_test::{paseto::TestKeys, postgres::TestDatabase};
 use axum_test::TestServer;
-use enterprise_service_management::{MIGRATOR, app, db, jobs};
+use enterprise_service_management::{MIGRATOR, app, auth::Auth, db, jobs, oidc};
 use serde_json::{Value, json};
 
 struct World {
     server: TestServer,
+    context: AppContext,
     database: TestDatabase,
     keys: TestKeys,
 }
@@ -27,21 +28,26 @@ async fn world() -> World {
     let config = Config::from_lookup(&Environment::Test, &defaults, |_| None).unwrap();
     let ctx = AppContext::new(Environment::Test, database.pool.clone(), config);
     let keys = TestKeys::new();
-    let verifier = keys.verifier("authentication-service", "enterprise-service-management");
+    let verifier = keys.verifier("authentication-service", "main-x-service");
     let server = TestServer::new(app::router(&ctx, verifier).unwrap());
     World {
         server,
+        context: ctx,
         database,
         keys,
     }
 }
 
 impl World {
+    fn context(&self) -> AppContext {
+        self.context.clone()
+    }
+
     /// A bearer value for `sub` in `tenant`; `attrs` are `name=value`.
     fn who(&self, sub: &str, tenant: &str, attrs: &[&str]) -> String {
         let mut token = self
             .keys
-            .token("authentication-service", "enterprise-service-management")
+            .token("authentication-service", "main-x-service")
             .subject(sub);
         let mut map = std::collections::BTreeMap::from([("tenant", vec![tenant])]);
         map.entry("access").or_default().push("write");
@@ -426,4 +432,94 @@ async fn breaches_escalate_once_and_analytics_and_assistant_answer() {
     assert_eq!(delivered, 0);
     drop(tx);
     w.database.close().await;
+}
+
+/// A token the test provider signs.
+fn provider_token(issuer: &str, claims: &Value) -> String {
+    // A throwaway key, published in this file.
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgm6upgKprEdospMx5
+FUMtF2vxdlsV3cFGfnn+fNvCoP2hRANCAARifB4LKgA87OiIXxmUbZhJz7YuCcCm
+Gc/gtIhTyl+CZJRNvIA6LLb3PfKHFbXDtr3foVOqWsbuncgcMXm+/vd7
+-----END PRIVATE KEY-----
+";
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
+    header.kid = Some("k1".into());
+    let now = jiff::Timestamp::now().as_second();
+    let mut all = json!({"iss": issuer, "aud": "esm", "exp": now + 300, "iat": now});
+    all.as_object_mut()
+        .unwrap()
+        .extend(claims.as_object().unwrap().clone());
+    let key = jsonwebtoken::EncodingKey::from_ec_pem(KEY.as_bytes()).unwrap();
+    format!(
+        "Bearer {}",
+        jsonwebtoken::encode(&header, &all, &key).unwrap()
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL"]
+async fn an_openid_provider_signs_people_in_and_only_its_role_map_grants_anything() {
+    const ISSUER: &str = "https://id.example.org/realm";
+    let w = world().await;
+    let settings = oidc::settings_from_lookup(|name| match name {
+        "ESM_OIDC_ISSUER" => Some(ISSUER.into()),
+        "ESM_OIDC_AUDIENCES" => Some("esm".into()),
+        "ESM_OIDC_ROLE_MAP" => {
+            Some(r#"{"acme-it": {"tenant": ["acme"], "access": ["write"], "dept": ["it"]}}"#.into())
+        }
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    let keys = serde_json::from_value(json!({ "keys": [{
+        "kty": "EC", "crv": "P-256", "kid": "k1", "use": "sig", "alg": "ES256",
+        "x": "YnweCyoAPOzoiF8ZlG2YSc-2LgnAphnP4LSIU8pfgmQ",
+        "y": "lE28gDostvc98ocVtcO2vd-hU6paxu6dyBwxeb7-93s",
+    }]}))
+    .unwrap();
+    let auth = Auth::from(w.keys.verifier("authentication-service", "main-x-service"))
+        .with_oidc(oidc::OidcVerifier::with_keys(settings, keys));
+    w.set_up("acme").await;
+    let server = TestServer::new(app::router(&w.context(), auth).unwrap());
+    let me = async |token: &str| {
+        answer(
+            &server
+                .get("/api/me")
+                .add_header("authorization", token)
+                .await,
+        )
+    };
+    let person = json!({"sub": "a1b2", "email": "Sam@example.org", "email_verified": true,
+        "roles": ["acme-it"]});
+
+    let (status, value) = me(&provider_token(ISSUER, &person)).await;
+    assert_eq!(status, 200, "{value}");
+    assert_eq!(value["tenant"], "acme");
+    assert_eq!(value["departments"], json!(["it"]));
+
+    // A tenant claimed by the token itself counts for nothing.
+    let claiming = json!({"sub": "x", "tenant": "acme", "attrs": {"tenant": ["acme"]}});
+    assert_eq!(me(&provider_token(ISSUER, &claiming)).await.0, 403);
+    // Another issuer is left to the PASETO verifier, which refuses it.
+    assert_eq!(
+        me(&provider_token("https://elsewhere.example", &person))
+            .await
+            .0,
+        401
+    );
+    // The authentication service's tokens still work alongside.
+    assert_eq!(me(&w.who("ada", "acme", &[])).await.0, 200);
+
+    // Deprovisioned by the email SCIM knows.
+    let admin = w.who("admin", "acme", &["access=admin"]);
+    let (status, user) = answer(
+        &server
+            .post("/scim/v2/Users")
+            .add_header("authorization", admin)
+            .json(&json!({"userName": "sam@example.org", "active": false}))
+            .await,
+    );
+    assert!(status < 300, "{user}");
+    assert_eq!(me(&provider_token(ISSUER, &person)).await.0, 403);
 }

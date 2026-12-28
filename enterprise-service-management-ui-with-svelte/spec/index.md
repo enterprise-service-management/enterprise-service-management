@@ -4,7 +4,8 @@
 
 | Route | What it does |
 | --- | --- |
-| `/signin` | Paste a token; verified by `GET /api/me`; sign out |
+| `/signin` | Ask for an emailed link; OpenID Connect and SSO buttons when enabled; sign out |
+| `/verify` | Redeem the emailed link and start the session |
 | `/` | Assistant (suggestions, "did this help"); catalogue grouped by department |
 | `/request/[key]` | Form from the item's fields; `when` visibility; hidden fields not sent; 422 per field |
 | `/cases` | List; filters for status, queue, own requests |
@@ -21,7 +22,11 @@
 
 ## Security
 
-- The token is in an `httpOnly`, `SameSite=Lax` cookie (`__Host-` and `Secure` over HTTPS), read only by the server.
+- Sign-on is [root spec §7.2a](../../spec/07-non-functional-requirements.md). The browser holds only `__Host-mxi_*`
+  cookies (`httpOnly`, `Secure`, `SameSite=Lax`): the authentication service's session id and its CSRF token, or
+  the id of a direct OpenID Connect session. No access token reaches the browser.
+- A refused or ended session clears the cookies and says why on `/signin`. A sign-on service that cannot answer is
+  a `503`, never "signed out".
 - `/api/proxy/*` injects the bearer; drops the browser's `Authorization`, cookies and forwarding headers; refuses
   cross-site writes; forwards only `/api/…` except `/api/channels` (so never SCIM); limits bodies to 2 MB.
 - Strict CSP and the security headers of the sibling portfolio UI.
@@ -29,7 +34,7 @@
 
 ## Not built
 
-- Sign-in through an identity provider; token refresh; server-side revocation at sign-out.
+- A shared (Redis) store for direct OpenID Connect sessions; a demonstration mode.
 - Languages other than English.
 - Changing a case's assignee or priority; adding links or assets to a case.
 - Screens for assets and webhooks.
@@ -40,7 +45,9 @@
 
 ## Tested
 
-Unit (`tests/unit/`): conditions, form payload, editor request bodies, case actions, proxy guard. Browser
-(`tests/e2e/`): against a stub service only, with axe (WCAG 2.2 AA rules) on every page in light and dark, and a
+Unit (`tests/unit/`): conditions, form payload, editor request bodies, case actions, proxy guard, and the OpenID Connect client, sessions, cookie names and authentication-service calls.
+Browser
+(`tests/e2e/`): against stand-ins only, with axe (WCAG 2.2 AA rules) on every page in light and dark, and a
 check for CSP violations. The container image builds and serves `/signin` with its security headers (checked by
-hand, 2026-12-28). Not tested: the real service, other browsers, narrow screens.
+hand, 2026-12-28). By hand: sign-on against the real authentication
+service and Keycloak. Not tested: other browsers, narrow screens.

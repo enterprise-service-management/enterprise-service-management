@@ -15,38 +15,94 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(() => expect(violations).toEqual([]));
 
-async function signIn(page: Page, token = "admin-token") {
-  await page.goto("/signin");
-  await page.getByLabel("Access token").fill(token);
-  await page.getByRole("button", { name: "Sign in" }).click();
+/** Asks for a link, then opens what the email would have held. */
+async function signIn(page: Page, email = "ada@example.org") {
+  await openLink(page, email);
   await expect(
     page.getByRole("heading", { level: 1, name: "Service portal" }),
   ).toBeVisible();
 }
 
-test("sign-in: a bad token is refused; a good one is kept from scripts; sign out clears it", async ({
+async function openLink(page: Page, email: string) {
+  await page.goto("/signin");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send sign-in link" }).click();
+  await expect(page.getByText("Check your email")).toBeVisible();
+  const { last } = await (await page.request.get(`${API}/__identity`)).json();
+  expect(last).toMatchObject({
+    email,
+    return_url: new URL(page.url()).origin,
+  });
+  await page.goto(`/verify?token=${last.link}`);
+  return last.link as string;
+}
+
+test("magic link: the cookie is hidden from scripts, the link works once, sign out revokes", async ({
   page,
 }) => {
   await page.goto("/cases");
   await expect(page).toHaveURL(/\/signin$/);
-  await page.getByLabel("Access token").fill("wrong");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("not accepted");
 
-  await signIn(page);
-  const [cookie] = await page.context().cookies();
-  expect(cookie).toMatchObject({
-    name: "esm_session",
-    httpOnly: true,
-    sameSite: "Lax",
-  });
-  expect(await page.evaluate(() => document.cookie)).not.toContain(
-    "admin-token",
-  );
+  const link = await openLink(page, "ada@example.org");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Service portal" }),
+  ).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.map((c) => c.name).sort()).toEqual([
+    "__Host-mxi_csrf",
+    "__Host-mxi_session",
+  ]);
+  for (const cookie of cookies) {
+    expect(cookie).toMatchObject({
+      httpOnly: true,
+      secure: true,
+      sameSite: "Lax",
+    });
+  }
+  expect(await page.evaluate(() => document.cookie)).toBe("");
 
+  const before = await (await page.request.get(`${API}/__identity`)).json();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/signin$/);
   expect(await page.context().cookies()).toEqual([]);
+  const after = await (await page.request.get(`${API}/__identity`)).json();
+  expect(after.revoked).toBe(before.revoked + 1);
+
+  await page.goto(`/verify?token=${link}`);
+  await expect(page.getByRole("alert")).toContainText(
+    "not valid or has expired",
+  );
+});
+
+test("a session the service will not accept says so", async ({ page }) => {
+  await openLink(page, "nobody@example.org");
+  await expect(page.getByRole("alert")).toContainText("Sign in again");
+});
+
+test("OpenID Connect: sign in with PKCE, and out at the provider too", async ({
+  page,
+}) => {
+  await page.goto("/signin");
+  await page.getByRole("link", { name: "Sign in with Test provider" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Service portal" }),
+  ).toBeVisible();
+  const names = (await page.context().cookies()).map((c) => c.name);
+  expect(names).toEqual(["__Host-mxi_oidc"]);
+  await page.goto("/cases");
+  await expect(page.getByText("Laptop please")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/signin$/);
+  const state = await (await page.request.get(`${API}/__identity`)).json();
+  expect(state.providerSignOuts).toBe(1);
+  expect(await page.context().cookies()).toEqual([]);
+});
+
+test("a callback nobody started is refused", async ({ page }) => {
+  await page.goto("/signin/oidc/callback?code=x&state=y");
+  await expect(page).toHaveURL(/\/signin\?error=oidc$/);
+  await expect(page.getByRole("alert")).toContainText("did not succeed");
 });
 
 test("the proxy refuses cross-site writes and paths outside the API", async ({
@@ -142,7 +198,7 @@ test("the workflow builder publishes steps with dependencies", async ({
 test("navigation is a top bar behind a leftmost hamburger", async ({
   page,
 }) => {
-  await signIn(page, "staff-token");
+  await signIn(page, "sam@example.org");
   const menu = page.getByRole("button", { name: "Menu" });
   expect((await menu.boundingBox())!.x).toBeLessThan(40);
   await menu.click();
@@ -209,6 +265,7 @@ for (const scheme of ["light", "dark"] as const) {
         ),
       ).toEqual([]);
     };
+    await page.waitForLoadState("networkidle");
     await audit("/signin");
     await signIn(page);
     for (const path of pages) {

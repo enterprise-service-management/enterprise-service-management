@@ -1,7 +1,9 @@
 // A stand-in for the Rust service: fixed answers, and a record of what arrived.
 import http from "node:http";
+import { identity } from "./mock-identity.mjs";
 
 const port = Number(process.env.MOCK_PORT ?? 4194);
+const auth = identity(`http://localhost:${port}`);
 const id = "11111111-1111-1111-1111-111111111111";
 const restricted = "22222222-2222-2222-2222-222222222222";
 const users = {
@@ -220,6 +222,8 @@ http
       };
       if (url.pathname === "/__health") return send(200, {});
       if (url.pathname === "/__seen") return send(200, seen);
+      const sent = Buffer.concat(chunks).toString();
+      if (auth.handle(req, res, url, sent, send)) return;
       const token = (req.headers.authorization ?? "").replace("Bearer ", "");
       const me = users[token];
       if (!me) return send(401, { status: 401, detail: "bad token" });

@@ -1,9 +1,12 @@
 <script lang="ts">
   import "../app.css";
+  import { enhance } from "$app/forms";
   import { page } from "$app/state";
+  import { fromAction } from "svelte/attachments";
   import ThemePicker from "@lilydesignsystem/svelte-theme-picker";
   import TextSizePicker from "@lilydesignsystem/svelte-text-size-picker";
   import type { Snippet } from "svelte";
+  import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import type { LayoutData } from "./$types";
 
   let { children, data }: { children: Snippet; data: LayoutData } = $props();
@@ -71,7 +74,11 @@
   <div class="header-end">
     {#if data.me}
       <span>{data.me.sub}</span>
-      <form method="POST" action="/signin?/signout">
+      <form
+        method="POST"
+        action="/signin?/signout"
+        {@attach fromAction(enhance)}
+      >
         <button type="submit" class="button">Sign out</button>
       </form>
     {:else}
@@ -114,6 +121,10 @@
 </header>
 
 <main>
+  {#if !data.me && data.problem && page.url.pathname !== "/signin"}
+    <ErrorNotice message={data.problem} />
+    <p><a class="button" href="/signin">Sign in</a></p>
+  {/if}
   {#key page.url.pathname}
     {@render children()}
   {/key}

@@ -1,43 +1,71 @@
 import { fail, redirect } from "@sveltejs/kit";
 import type { Actions } from "./$types";
-import { apiUrl } from "#lib/server/config.js";
-import { cleanToken, cookieName, cookieOptions } from "#lib/server/session.js";
-import { isHttps } from "#lib/security-headers.js";
+import {
+  AuthUnavailable,
+  requestMagicLink,
+  signout,
+} from "#lib/server/auth.js";
+import { oidcConfig, oidcOptions } from "#lib/server/config.js";
+import { cookieOptions, cookiesFor } from "#lib/server/cookie-config.js";
+import { providerMetadata } from "#lib/server/oidc-session.js";
+import { sessions } from "#lib/server/session-store-instance.js";
 
 export const actions: Actions = {
-  signin: async ({ request, cookies, url }) => {
+  link: async ({ request, fetch, url }) => {
     const form = await request.formData();
-    const token = cleanToken(String(form.get("token") ?? ""));
-    if (!token) {
-      return fail(400, {
-        error: "Paste one token, with no spaces, of at most 3800 characters.",
-      });
-    }
-    let response: Response;
+    const email = String(form.get("email") ?? "").trim();
+    if (!email) return fail(400, { error: "Enter your email address." });
     try {
-      response = await globalThis.fetch(`${apiUrl()}/api/me`, {
-        headers: { authorization: `Bearer ${token}` },
-        redirect: "manual",
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      return fail(502, { error: "The service could not be reached." });
+      // The link in the email comes back to this app's own /verify.
+      if (await requestMagicLink(fetch, email, url.origin))
+        return { sent: true };
+      return fail(400, { error: "A sign-in link could not be sent." });
+    } catch (e) {
+      console.error(`no sign-in link sent: ${(e as Error).message}`);
+      return e instanceof AuthUnavailable && e.status === 429
+        ? fail(429, {
+            error: "Too many requests. Wait a little and try again.",
+          })
+        : fail(503, { error: "Sign-in is unavailable just now. Try again." });
     }
-    if (!response.ok) {
-      return fail(400, {
-        error:
-          response.status === 401 || response.status === 403
-            ? "That token was not accepted."
-            : `The service answered ${response.status}.`,
-      });
-    }
-    const https = isHttps(url, request.headers.get("x-forwarded-proto"));
-    cookies.set(cookieName(https), token, cookieOptions(https));
-    redirect(303, "/");
   },
-  signout: async ({ request, cookies, url }) => {
-    const https = isHttps(url, request.headers.get("x-forwarded-proto"));
-    cookies.delete(cookieName(https), cookieOptions(https));
+  signout: async ({ locals, fetch, cookies, url }) => {
+    const names = cookiesFor(url);
+    // First, whatever the services say: without its cookies this browser is signed out.
+    cookies.delete(names.session, cookieOptions(url));
+    cookies.delete(names.csrf, cookieOptions(url));
+    cookies.delete(names.oidc, cookieOptions(url));
+    if (locals.sessionId) {
+      try {
+        await signout(fetch, locals.sessionId, locals.csrf);
+      } catch (e) {
+        console.error(`sign-out: the session stays: ${(e as Error).message}`);
+      }
+    }
+    if (locals.oidc) {
+      const { id, idToken } = locals.oidc;
+      await sessions().delete(id);
+      const cfg = oidcConfig();
+      // Ending the provider's session too is opt-in: it must know our return address.
+      if (cfg && oidcOptions().endProviderSession) {
+        let target: string | null = null;
+        try {
+          const meta = await providerMetadata(fetch, cfg.issuer);
+          if (meta.end_session_endpoint) {
+            const q = new URLSearchParams({
+              post_logout_redirect_uri: `${url.origin}/signin`,
+            });
+            if (idToken) q.set("id_token_hint", idToken);
+            else q.set("client_id", cfg.clientId);
+            const sep = meta.end_session_endpoint.includes("?") ? "&" : "?";
+            target = `${meta.end_session_endpoint}${sep}${q}`;
+          }
+        } catch (e) {
+          console.error(`sign-out at the provider: ${(e as Error).message}`);
+        }
+        if (target) redirect(303, target, { external: true });
+      }
+    }
     redirect(303, "/signin");
   },
 };

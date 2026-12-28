@@ -2,6 +2,7 @@
 // server adds the bearer token. The browser never holds a token.
 
 import type { RequestHandler } from "./$types";
+import { bearerFor } from "#lib/server/bearer.js";
 import { apiUrl } from "#lib/server/config.js";
 import {
   allowedProxyPath,
@@ -24,14 +25,32 @@ function problem(status: number, detail: string): Response {
   });
 }
 
-const proxy: RequestHandler = async ({ request, params, url, locals }) => {
+const proxy: RequestHandler = async ({
+  request,
+  params,
+  url,
+  locals,
+  fetch,
+}) => {
   const refusal = crossSiteRefusal(request.method, request.headers, url.origin);
   if (refusal) return problem(403, refusal);
   if (!allowedProxyPath(params.path)) return problem(404, "unknown API path");
-  if (!locals.token) return problem(401, "authentication required");
+
+  let token: string | null;
+  try {
+    token = await bearerFor(locals, fetch);
+  } catch (e) {
+    // Not a 401: that would say the person is signed out, and they are not.
+    console.error(`no token for a request: ${(e as Error).message}`);
+    return problem(
+      503,
+      "your sign-in could not be checked just now; try again",
+    );
+  }
+  if (!token) return problem(401, "authentication required");
 
   const headers = forwardedRequestHeaders(request.headers);
-  headers.set("authorization", `Bearer ${locals.token}`);
+  headers.set("authorization", `Bearer ${token}`);
 
   const init: RequestInit = {
     method: request.method,

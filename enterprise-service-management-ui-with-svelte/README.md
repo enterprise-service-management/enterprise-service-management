@@ -18,10 +18,33 @@ ESM_API_URL=http://localhost:1241 pnpm dev     # http://localhost:5173
 
 ## Sign in
 
-There is no authentication service yet. Paste a PASETO token for audience `enterprise-service-management` on
-`/signin`. For development only, the service's `examples/dev_token.rs` prints a key set and tokens. The UI checks
-the token with `GET /api/me` and keeps it in an `httpOnly`, `SameSite=Lax` cookie (`__Host-esm_session` and
-`Secure` over HTTPS). Sign out clears the cookie; it does not revoke the token.
+The same way as Project Portfolio Management; the browser never holds a token. Settings: [`.env.example`](.env.example).
+
+**Emailed link (default).** Run the family's authentication service with this app's origin in
+`AUTH_ALLOWED_FRONTENDS` and `FRONTEND_URL`, and give the ESM service
+`ESM_PASETO_KEYS_URL=<auth>/.well-known/paseto-keys`. In development that service writes each link to its log.
+Give each person attributes there, for example:
+
+```sh
+authentication-service-cli task user_attributes email:ada@example.org op:set key:tenant values:demo
+authentication-service-cli task user_attributes email:ada@example.org op:set key:access values:write,admin
+authentication-service-cli task user_attributes email:ada@example.org op:set key:dept values:hr,it
+```
+
+Attributes are copied into the session at sign-in, so sign in again after changing them.
+
+**OpenID Connect.** Set `PUBLIC_OIDC_DIRECT_ENABLED=true`, `OIDC_ISSUER` and `OIDC_CLIENT_ID`, register
+`<this app>/signin/oidc/callback` as a redirect address, and give the service the same provider, for example
+(Keycloak):
+
+```sh
+ESM_OIDC_ISSUER=https://keycloak.example.com/realms/esm
+ESM_OIDC_AUDIENCES=esm
+ESM_OIDC_ROLES_CLAIM=realm_access.roles
+ESM_OIDC_ROLE_MAP='{"demo-hr": {"tenant": ["demo"], "access": ["write"], "dept": ["hr"]}}'
+```
+
+Sessions for this route live in the UI process: run one replica, or make the load balancer sticky.
 
 ## Checks
 
@@ -30,8 +53,8 @@ pnpm run lint && pnpm run check && pnpm test && pnpm run build
 PW_PORT=4193 pnpm run test:e2e   # builds, then runs against a stub service on PW_PORT+1
 ```
 
-The browser tests need Chromium for Playwright (`pnpm exec playwright install chromium`). They do not run against the
-real service.
+The browser tests need Chromium for Playwright (`pnpm exec playwright install chromium`). They use stand-ins, not the
+real services.
 
 ## Deploy
 

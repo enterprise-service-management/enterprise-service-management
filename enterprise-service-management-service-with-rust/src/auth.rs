@@ -1,4 +1,4 @@
-//! Who is calling: a verified PASETO token, its tenant and departments (spec §7.2).
+//! Who is calling: a verified token, its tenant and departments (spec §7).
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -6,48 +6,205 @@ use authentication_verifier::{Claims, Policy, ReloadablePolicy, ReloadableVerifi
 use axa::{
     AppContext, Error,
     error::ErrorDetail,
-    paseto::{AuthUser, Guard, GuardConfig},
+    paseto::{Guard, GuardConfig, Rejection, bearer_token, derive_action},
 };
 use axum::{
-    extract::FromRequestParts,
-    http::{StatusCode, request::Parts},
+    extract::{FromRequestParts, Request, State},
+    http::{HeaderMap, StatusCode, request::Parts},
+    middleware::Next,
+    response::{IntoResponse, Response},
 };
 
-/// The audience a token must name.
-pub const AUDIENCE: &str = "enterprise-service-management";
+use crate::oidc::{self, OidcVerifier};
 
-/// The guard over every route. There is no switch to turn it off.
+/// The audience the shared authentication service puts in every token.
+pub const DEFAULT_AUDIENCE: &str = "main-x-service";
+const DEFAULT_ISSUER: &str = "authentication-service";
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// Where the authentication service's published keys are fetched from, to follow rotation.
+#[derive(Debug, Clone)]
+struct KeySource {
+    url: String,
+    issuer: String,
+    audience: String,
+}
+
+/// Who may sign a token this service accepts: the shared authentication service (PASETO), a
+/// deployment's own `OpenID` Connect provider, or both. There is no switch to turn checking off.
+pub struct Auth {
+    paseto: Arc<ReloadableVerifier>,
+    keys: Option<KeySource>,
+    oidc: Option<Arc<OidcVerifier>>,
+}
+
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Auth")
+            .field("keys", &self.keys)
+            .field("oidc", &self.oidc)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<Verifier> for Auth {
+    fn from(verifier: Verifier) -> Self {
+        Self {
+            paseto: Arc::new(ReloadableVerifier::new(verifier)),
+            keys: None,
+            oidc: None,
+        }
+    }
+}
+
+impl Auth {
+    /// Also accepts this provider's access tokens.
+    #[must_use]
+    pub fn with_oidc(mut self, oidc: OidcVerifier) -> Self {
+        self.oidc = Some(Arc::new(oidc));
+        self
+    }
+
+    /// What the environment names: `ESM_PASETO_KEYS` or `ESM_PASETO_KEYS_URL` (with
+    /// `ESM_TOKEN_ISSUER` and `ESM_TOKEN_AUDIENCE`), and `ESM_OIDC_*`.
+    ///
+    /// # Errors
+    ///
+    /// With neither way of signing in configured, or either one invalid: the service does not
+    /// start. A key set that cannot be fetched is invalid unless `ESM_PASETO_KEYS` is also set.
+    pub async fn from_env() -> axa::Result<Self> {
+        let oidc = oidc::settings_from_lookup(env).map_err(|e| Error::string(&e))?;
+        let issuer = env("ESM_TOKEN_ISSUER").unwrap_or_else(|| DEFAULT_ISSUER.into());
+        let audience = env("ESM_TOKEN_AUDIENCE").unwrap_or_else(|| DEFAULT_AUDIENCE.into());
+        let inline = env("ESM_PASETO_KEYS");
+        let url = env("ESM_PASETO_KEYS_URL");
+        if inline.is_none() && url.is_none() && oidc.is_none() {
+            return Err(Error::string(
+                "set ESM_PASETO_KEYS or ESM_PASETO_KEYS_URL, or ESM_OIDC_ISSUER",
+            ));
+        }
+        let parse = |text: &str| -> axa::Result<Verifier> {
+            let keys = serde_json::from_str(text)?;
+            Verifier::from_paseto_keys_value(&keys, &issuer, &audience).map_err(Error::wrap)
+        };
+        let fallback = inline.as_deref().map(parse).transpose()?;
+        let verifier = match (&url, fallback) {
+            (Some(url), fallback) => {
+                match Verifier::from_paseto_keys_url(url, &issuer, &audience).await {
+                    Ok(fetched) => fetched,
+                    Err(error) => {
+                        tracing::warn!(%error, "the published key set could not be fetched");
+                        fallback.ok_or_else(|| Error::wrap(error))?
+                    }
+                }
+            }
+            (None, Some(verifier)) => verifier,
+            // OpenID Connect only: an empty key set refuses every PASETO token.
+            (None, None) => parse(r#"{"keys":[]}"#)?,
+        };
+        let mut auth = Self::from(verifier);
+        auth.keys = url.map(|url| KeySource {
+            url,
+            issuer,
+            audience,
+        });
+        if let Some(settings) = oidc {
+            auth = auth.with_oidc(OidcVerifier::new(settings));
+        }
+        Ok(auth)
+    }
+
+    /// Polls the published key set every `ESM_PASETO_KEYS_REFRESH_SECS` (an hour; `0` never).
+    pub fn spawn_key_refresh(&self) {
+        let Some(source) = self.keys.clone() else {
+            return;
+        };
+        let secs = env("ESM_PASETO_KEYS_REFRESH_SECS")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(3600);
+        if secs == 0 {
+            return;
+        }
+        let holder = self.paseto.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                match Verifier::from_paseto_keys_url(&source.url, &source.issuer, &source.audience)
+                    .await
+                {
+                    Ok(fetched) => holder.store(fetched),
+                    Err(error) => tracing::warn!(%error, "key refresh failed; keeping the keys"),
+                }
+            }
+        });
+    }
+}
+
+/// The guard over every route.
+#[derive(Debug)]
+pub struct Gate {
+    guard: Guard,
+    oidc: Option<Arc<OidcVerifier>>,
+}
+
+/// Builds the guard over every route.
 #[must_use]
-pub fn guard(verifier: Verifier) -> Arc<Guard> {
+pub fn gate(auth: Auth) -> Arc<Gate> {
     let config = GuardConfig::new("case")
         // Verified by Slack's own request signature instead (routes::channels).
         .public_path("/api/channels/slack/command");
-    Arc::new(Guard::new(
-        config,
-        Arc::new(ReloadableVerifier::new(verifier)),
-        Arc::new(ReloadablePolicy::new(Policy::default_policy())),
-    ))
+    Arc::new(Gate {
+        guard: Guard::new(
+            config,
+            auth.paseto,
+            Arc::new(ReloadablePolicy::new(Policy::default_policy())),
+        ),
+        oidc: auth.oidc,
+    })
 }
 
-/// The verifier the environment names: `ESM_PASETO_KEYS` (the key set itself) or
-/// `ESM_PASETO_KEYS_URL`, with `ESM_TOKEN_ISSUER`.
-///
-/// # Errors
-///
-/// With neither, or a key set that cannot be read: the service does not start.
-pub async fn verifier_from_env() -> axa::Result<Verifier> {
-    let get = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    let issuer = get("ESM_TOKEN_ISSUER").unwrap_or_else(|| "authentication-service".into());
-    if let Some(keys) = get("ESM_PASETO_KEYS") {
-        let keys = serde_json::from_str(&keys)?;
-        Verifier::from_paseto_keys_value(&keys, &issuer, AUDIENCE).map_err(Error::wrap)
-    } else if let Some(url) = get("ESM_PASETO_KEYS_URL") {
-        Verifier::from_paseto_keys_url(&url, &issuer, AUDIENCE)
-            .await
-            .map_err(Error::wrap)
-    } else {
-        Err(Error::string("set ESM_PASETO_KEYS or ESM_PASETO_KEYS_URL"))
+impl Gate {
+    async fn claims(&self, headers: &HeaderMap) -> Result<Claims, Rejection> {
+        if let Some(oidc) = &self.oidc {
+            let token = bearer_token(headers)?;
+            if oidc::unverified_issuer(token).as_deref() == Some(oidc.issuer()) {
+                return oidc.verify(token).await.map_err(|error| {
+                    tracing::debug!(%error, "bearer token refused");
+                    Rejection(StatusCode::UNAUTHORIZED, "invalid token".into())
+                });
+            }
+        }
+        self.guard.claims(headers)
     }
+}
+
+/// Verifies the bearer token and applies the policy; handlers find the [`Claims`] on the request.
+pub async fn middleware(
+    State(gate): State<Arc<Gate>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    if gate.guard.config().is_public(path) {
+        return next.run(request).await;
+    }
+    let action = derive_action(request.method(), path, gate.guard.config());
+    let claims = match gate.claims(request.headers()).await {
+        Ok(claims) => claims,
+        Err(rejection) => return rejection.into_response(),
+    };
+    let decision = gate.guard.decide(&claims, action);
+    if !decision.allowed || !decision.obligations.is_empty() {
+        tracing::warn!(subject = %claims.sub, reason = %decision.reason, "auth_refused");
+        return Rejection(StatusCode::FORBIDDEN, "forbidden".into()).into_response();
+    }
+    request.extensions_mut().insert(claims);
+    next.run(request).await
 }
 
 /// The caller, as handlers see them.
@@ -129,10 +286,9 @@ impl FromRequestParts<AppContext> for Caller {
         parts: &mut Parts,
         ctx: &AppContext,
     ) -> Result<Self, Self::Rejection> {
-        use axum::response::IntoResponse;
-        let AuthUser(claims) = AuthUser::from_request_parts(parts, ctx)
-            .await
-            .map_err(IntoResponse::into_response)?;
+        let claims = parts.extensions.get::<Claims>().cloned().ok_or_else(|| {
+            Rejection(StatusCode::UNAUTHORIZED, "invalid token".into()).into_response()
+        })?;
         let refuse = |why: &str| {
             Error::CustomError(StatusCode::FORBIDDEN, ErrorDetail::new("forbidden", why))
                 .into_response()
@@ -144,9 +300,11 @@ impl FromRequestParts<AppContext> for Caller {
             .await
             .map_err(IntoResponse::into_response)?;
         let inactive: Option<bool> = sqlx::query_scalar(
-            "SELECT true FROM users WHERE NOT active AND (user_name = $1 OR external_id = $1) LIMIT 1",
+            "SELECT true FROM users WHERE NOT active AND (user_name = $1 OR external_id = $1
+                 OR lower(user_name) = lower(NULLIF($2, ''))) LIMIT 1",
         )
         .bind(&caller.sub)
+        .bind(&claims.email)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| Error::from(e).into_response())?;

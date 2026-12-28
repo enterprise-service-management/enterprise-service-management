@@ -6,5 +6,8 @@ First version: service catalogue with conditional forms, cases, workflows and ap
 self-service, Slack and email intake, document field extraction, webhooks, SCIM users, hash-chained audit, analytics,
 row-level multi-tenancy.
 
+Sign-on as in Project Portfolio Management: emailed magic link, optional federated SSO, optional direct OpenID
+Connect; the service accepts the authentication service's tokens and a provider's.
+
 Not done or not verified: see [spec §14](spec/14-implementation-status.md). No load, failover or restore testing; no
-real Slack, identity provider or mail gateway; no independent security review.
+real Slack, Entra ID or mail gateway; no independent security review.

@@ -28,14 +28,14 @@ fn defaults() -> Defaults {
 /// # Errors
 ///
 /// When a route table is invalid.
-pub fn router(ctx: &AppContext, verifier: authentication_verifier::Verifier) -> Result<Router> {
-    let guard = auth::guard(verifier);
+pub fn router(ctx: &AppContext, sign_on: impl Into<auth::Auth>) -> Result<Router> {
+    let gate = auth::gate(sign_on.into());
     let mut table = AppRoutes::with_default_routes();
     for group in routes::all() {
         table = table.add_route(group);
     }
     table.into_app_with(ctx.clone(), |router| {
-        Ok(router.layer(from_fn_with_state(guard, axa::paseto::middleware)))
+        Ok(router.layer(from_fn_with_state(gate, auth::middleware)))
     })
 }
 
@@ -79,7 +79,9 @@ pub async fn run(cli: Cli) -> Result<()> {
             if worker && !all {
                 server::shutdown_signal().await;
             } else {
-                let app = router(&ctx, auth::verifier_from_env().await?)?;
+                let sign_on = auth::Auth::from_env().await?;
+                sign_on.spawn_key_refresh();
+                let app = router(&ctx, sign_on)?;
                 server::serve(app, &ctx.config.server).await?;
             }
             jobs.abort();

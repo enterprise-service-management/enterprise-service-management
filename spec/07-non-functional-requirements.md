@@ -2,10 +2,29 @@
 
 - **7.1 Multi-tenancy.** PostgreSQL row-level security, forced, on every tenant table; every request's statements run
   as the role `esm_app` with the tenant set for the transaction.
-- **7.2 Access control.** A PASETO v4.public token with audience `enterprise-service-management` and attributes
-  `tenant` (exactly one), `dept` (the departments the caller works in), `access` (`write`, `admin`) and
-  `svc`. Every route needs a token except health and the Slack command (which verifies Slack's signature). There is
-  no switch to turn authentication off.
+- **7.2 Access control.** Every route needs a bearer token except health and the Slack command (which verifies
+  Slack's signature). There is no switch to turn authentication off. The attributes are `tenant` (exactly one),
+  `dept` (the departments the caller works in), `access` (`write` is needed to change anything; `admin` also
+  configures) and `svc`. A token is one of:
+  - a PASETO v4.public token of the shared authentication service (issuer `authentication-service`, audience
+    `main-x-service`; `ESM_TOKEN_ISSUER`, `ESM_TOKEN_AUDIENCE`). Attributes are the user's, assigned there.
+    Keys come from `ESM_PASETO_KEYS_URL` (polled for rotation) or `ESM_PASETO_KEYS`.
+  - an access token of the deployment's OpenID Connect provider (`ESM_OIDC_ISSUER`, `ESM_OIDC_AUDIENCES`, signed
+    by its published keys, never symmetric). Attributes come **only** from `ESM_OIDC_ROLE_MAP` applied to the
+    roles at `ESM_OIDC_ROLES_CLAIM` (default `roles`); a tenant or attribute the token itself claims counts for
+    nothing. An unverified email is refused unless `ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false`.
+
+  With neither configured, or either invalid, the service does not start.
+
+- **7.2a Sign-on in the web UI**, as in Project Portfolio Management. The browser never holds a token.
+  - Default: an emailed, single-use link from the shared authentication service. The UI's server keeps the session
+    id and its CSRF token in `httpOnly` cookies and exchanges them for a short-lived token on each request.
+  - Optional (`PUBLIC_OIDC_SIGNIN_ENABLED`): single sign-on federated by that same service.
+  - Optional (`PUBLIC_OIDC_DIRECT_ENABLED`): the UI's server signs people in against an OpenID Connect provider
+    (authorization code with PKCE), keeps the tokens in its own memory, refreshes them, and ends the session after
+    30 idle minutes or 8 hours (`OIDC_IDLE_MINUTES`, `OIDC_SESSION_HOURS`).
+  - Signing out ends the session at the authentication service; with `OIDC_END_SESSION=true`, at the provider too.
+    With the `offline_access` scope (a default), a provider may keep its offline session after sign-out.
 
   | Caller | Sees of a case |
   | --- | --- |
@@ -15,7 +34,8 @@
   | Agent of a task's department | If restricted: heading and own tasks. Otherwise everything, read only |
   | Anyone else | `404`: the case does not exist |
 
-- **7.3 Provisioning.** A user deactivated through SCIM is refused although their token is still valid.
+- **7.3 Provisioning.** A user deactivated through SCIM is refused although their token is still valid, matched on
+  the token's subject or email.
 - **7.4 Availability.** The service keeps no state outside PostgreSQL, so replicas may be added. Jobs are safe to run
   on every replica. Delivery of events is at least once.
 - **7.5 Security.** Webhook delivery refuses private, loopback and metadata addresses. Request bodies are at most 2 MB.

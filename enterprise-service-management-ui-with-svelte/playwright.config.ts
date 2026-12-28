@@ -20,7 +20,16 @@ export default defineConfig({
     {
       command: `pnpm run build && pnpm run preview --port ${PORT} --strictPort`,
       url: `http://localhost:${PORT}/signin`,
-      env: { ESM_API_URL: `http://localhost:${API_PORT}` },
+      env: {
+        ESM_API_URL: `http://localhost:${API_PORT}`,
+        AUTH_API_URL: `http://localhost:${API_PORT}`,
+        PUBLIC_OIDC_DIRECT_ENABLED: "true",
+        PUBLIC_OIDC_DIRECT_PROVIDER: "Test provider",
+        PUBLIC_OIDC_SIGNIN_ENABLED: "true",
+        OIDC_ISSUER: `http://localhost:${API_PORT}/idp`,
+        OIDC_CLIENT_ID: "esm-ui",
+        OIDC_END_SESSION: "true",
+      },
       reuseExistingServer: false,
       timeout: 180_000,
     },

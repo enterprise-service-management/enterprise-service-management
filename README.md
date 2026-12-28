@@ -16,11 +16,13 @@ POSTGRES_PASSWORD=change-me podman compose -f ../compose.yaml up -d --build --wa
 ADMIN="$(cargo run -q --example dev_token -- token admin demo access=write access=admin dept=hr dept=it dept=facilities)"
 ESM_TOKEN="$ADMIN" node ../scripts/seed-demo.mjs
 curl -s -H "authorization: Bearer $ADMIN" http://127.0.0.1:1241/api/catalogue
-cd ../enterprise-service-management-ui-with-svelte && pnpm install && pnpm dev   # sign in with the token
 ```
 
+That exercises the API. **The web UI signs people in** with an emailed link or an OpenID Connect provider, so it
+also needs one of those: see [its README](enterprise-service-management-ui-with-svelte/README.md#sign-in).
+
 The API is published on port 1241; set `ESM_PORT` if that is taken, and point `ESM_API_URL` at it for the seed
-script and the UI. The person who raises a request cannot approve it, so sign in as a second HR user to approve.
+script and the UI. The person who raises a request cannot approve it, so a second HR user approves.
 
 ## Test
 

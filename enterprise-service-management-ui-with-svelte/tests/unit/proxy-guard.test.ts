@@ -6,7 +6,6 @@ import {
   readBoundedBody,
   upstreamUrl,
 } from "../../src/lib/server/proxy-guard";
-import { cleanToken } from "../../src/lib/server/session";
 
 describe("proxy guard", () => {
   it("forwards only api/, and not channels or scim", () => {
@@ -75,10 +74,5 @@ describe("proxy guard", () => {
       new Request("http://x", { method: "POST", body: "12345" });
     expect(await readBoundedBody(request(), 4)).toBeNull();
     expect((await readBoundedBody(request(), 5))?.byteLength).toBe(5);
-  });
-  it("accepts only a header-safe token", () => {
-    expect(cleanToken(" Bearer v4.public.abc \n")).toBe("v4.public.abc");
-    expect(cleanToken("a b")).toBeNull();
-    expect(cleanToken("x".repeat(4000))).toBeNull();
   });
 });

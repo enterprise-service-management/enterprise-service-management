@@ -20,7 +20,7 @@ fn main() {
                 }
             }
             let mut token = keys
-                .token("authentication-service", "enterprise-service-management")
+                .token("authentication-service", "main-x-service")
                 .subject(&args[1]);
             for (name, values) in attrs {
                 token = token.attr(name, values);
