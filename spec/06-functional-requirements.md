@@ -25,7 +25,9 @@ Delivery state is in [§14](14-implementation-status.md).
   While a case is waiting nothing runs out; when it resumes, targets that were still ahead move on by the working time
   waited, including fractions of a minute. The limit on policy minutes does not cap a wait. A new priority
   applies its own calendar to completed waits, leaving already expired targets expired. Waits completed before
-  this change retain their stored whole-minute credit. Task due times do not pause. Analytics include waiting.
+  this change retain their stored whole-minute credit. Task deadlines use clock hours. A ready task
+  still within its deadline pauses until the case resumes or the task finishes. For a step released during
+  a wait only time since release counts as paused. Analytics include waiting.
 - **6.7 Records and assets.** Cases link as relates_to, caused_by, duplicate_of, resolved_by; a link shows both case numbers to those who may see
   both cases. Assets attach to cases by tag. An administrator registers each with a tag (unique in the
   tenant), name, kind and optional owner; editing and retiring assets are not built. A link, or an asset attached to a case,

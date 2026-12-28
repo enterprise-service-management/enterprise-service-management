@@ -14,6 +14,8 @@ SLA deadlines keep partial minutes and long waits, including after a priority ch
 
 Added paging to knowledge, assets and ready tasks. The audit log keeps its sequence cursor. No snapshot across pages or load testing.
 
+Waiting pauses outstanding task deadlines, including steps released during the wait. No task deadline notifications or real-time updates.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

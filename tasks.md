@@ -32,5 +32,5 @@ Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/
 
 - [ ] Links and attached assets cannot be removed; assets and webhooks cannot be edited.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
-- [ ] Task due times do not pause while a case waits.
+- [x] Task due times pause while a case waits.
 - [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md).

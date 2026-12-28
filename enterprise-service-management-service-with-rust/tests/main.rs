@@ -546,6 +546,95 @@ async fn a_waiting_case_stops_its_clock() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn ready_tasks_pause_only_while_both_ready_and_waiting() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let agent = w.who("agent", "acme", &["dept=it", "dept=hr"]);
+    let made = w
+        .ok(
+            &w.who("asker", "acme", &[]),
+            "/api/requests",
+            json!({"catalogue_key":"new-starter","form":{"name":"A"}}),
+        )
+        .await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let status = async |next: &str| {
+        let r = w
+            .server
+            .patch(&case)
+            .add_header("authorization", agent.clone())
+            .json(&json!({"status":next}))
+            .await;
+        assert_eq!(r.status_code(), 200);
+    };
+    let wait = async || {
+        status("waiting").await;
+        let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+        sqlx::query("UPDATE cases SET waiting_since = now() - interval '1 hour'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let task = async || w.get(&agent, "/api/tasks").await.1[0].clone();
+    let due = |row: &Value| {
+        row["due_at"]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+    };
+    wait().await;
+    w.ok(
+        &agent,
+        &format!("{case}/tasks/approve"),
+        json!({"decision":"approve"}),
+    )
+    .await;
+    let released = task().await;
+    assert_eq!(released["paused"], true);
+    status("in_progress").await;
+    let running = task().await;
+    assert_eq!(running["paused"], false);
+    assert!(due(&running).duration_since(due(&released)).as_secs() < 60);
+    // Simulate two hours of work before the second wait.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE tasks SET due_at = due_at - interval '2 hours' WHERE state = 'ready'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    wait().await;
+    let before = task().await;
+    assert_eq!(before["paused"], true);
+    status("in_progress").await;
+    assert!(due(&task().await).duration_since(due(&before)).as_secs() >= 3600);
+    // An already late task stays late, even if it is completed during a wait.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE tasks SET due_at = now() - interval '2 hours' WHERE state = 'ready'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    wait().await;
+    let late = task().await;
+    assert_eq!(late["paused"], false);
+    w.ok(
+        &agent,
+        &format!("{case}/tasks/laptop"),
+        json!({"decision":"done"}),
+    )
+    .await;
+    assert_eq!(
+        w.get(&agent, &case).await.1["tasks"][1]["due_at"],
+        late["due_at"]
+    );
+    assert_eq!(task().await["paused"], false);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn an_approval_can_be_refused_but_never_by_the_requester() {
     let w = world().await;
     w.set_up("acme").await;

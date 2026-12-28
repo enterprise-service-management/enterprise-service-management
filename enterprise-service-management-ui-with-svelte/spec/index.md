@@ -10,7 +10,7 @@
 | `/request/[key]` | Form from the item's fields; `when` visibility; hidden fields not sent; 422 per field |
 | `/cases` | List, 50 to a page; filters for status, queue, own requests; column sorting is within a page |
 | `/cases/[id]` | Details, form answers, status change, assignee and priority (owning department), tasks (approve, reject, done), comments (internal for the owning department), assets and links (the owning department adds them), copes with the tasks-only answer for restricted cases |
-| `/tasks` | Ready tasks of the caller's departments |
+| `/tasks` | Ready tasks of the caller's departments, with paused deadlines marked |
 | `/knowledge` | Read; department staff and administrators add |
 | `/insight` | Figures per department, assistant counts, status-change bottlenecks (staff) |
 | `/documents` | Paste text, show extracted fields (staff) |

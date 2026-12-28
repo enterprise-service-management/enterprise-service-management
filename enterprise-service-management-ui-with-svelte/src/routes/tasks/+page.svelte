@@ -28,7 +28,7 @@
             <td><a href="/cases/{task.case_id}">Case {task.case_number}</a></td>
             <td>{words(task.kind)}</td>
             <td>{task.department}</td>
-            <td>{dateTime(task.due_at)}</td>
+            <td>{task.paused ? "Paused" : dateTime(task.due_at)}</td>
           </tr>
         {/each}
       </tbody>

@@ -115,6 +115,7 @@ export interface Task {
   kind: "work" | "approval";
   state: "pending" | "ready" | "done" | "rejected" | "skipped";
   due_at: string | null;
+  paused?: boolean;
   completed_by: string | null;
   note: string | null;
 }

@@ -283,6 +283,7 @@ async fn resume(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     let Some(waiting) = waiting else {
         return Ok(());
     };
+    resume_tasks(tx, case, None).await?;
     let calendar: Option<Calendar> = serde_json::from_value(waiting["calendar"].clone())?;
     let since: Timestamp = serde_json::from_value(waiting["since"].clone())?;
     let now: Timestamp = serde_json::from_value(waiting["now"].clone())?;
@@ -305,6 +306,22 @@ async fn resume(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     .bind(case)
     .bind(response)
     .bind(resolve)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// End the pause for a task being completed or all remaining ready tasks on resume.
+/// Subtracting the allowance recovers the time the task became ready.
+async fn resume_tasks(tx: &mut db::Tx, case: uuid::Uuid, key: Option<&str>) -> Result<()> {
+    sqlx::query(
+        "UPDATE tasks t SET due_at = t.due_at + (now() - greatest(c.waiting_since, \
+             t.due_at - make_interval(hours => t.due_hours))) \
+         FROM cases c WHERE c.id = $1 AND t.case_id = c.id AND t.state = 'ready' \
+           AND t.due_at > c.waiting_since AND ($2::text IS NULL OR t.key = $2)",
+    )
+    .bind(case)
+    .bind(key)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -442,8 +459,10 @@ async fn show(
     let text = case.to_string();
     let mut tasks = db::rows(
         &mut tx,
-        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key) FROM tasks t \
-         JOIN departments d ON d.id = t.department_id WHERE t.case_id = $1::uuid ORDER BY t.position",
+        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, \
+           'paused', t.state = 'ready' AND (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
+         JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
+         WHERE t.case_id = $1::uuid ORDER BY t.position",
         &[&text],
     )
     .await?;
@@ -795,7 +814,8 @@ async fn my_tasks(
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let (limit, offset) = page.bounds(200)?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number) FROM tasks t \
+        "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number, \
+           'paused', (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
          WHERE t.state = 'ready' AND $1::jsonb ? d.key ORDER BY t.due_at NULLS LAST, c.number, t.position, t.id LIMIT $2 OFFSET $3",
     )
@@ -871,6 +891,9 @@ async fn complete(
     } else {
         StepState::Done
     };
+    if found["status"] == "waiting" {
+        resume_tasks(&mut tx, case, Some(&key)).await?;
+    }
     sqlx::query(
         "UPDATE tasks SET state = $3, completed_at = now(), completed_by = $4, note = nullif($5, '') \
          WHERE case_id = $1 AND key = $2",

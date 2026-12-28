@@ -214,7 +214,9 @@
     <p>
       {task.kind === "approval" ? "Approval" : "Work"} by {task.department}.
       State: {words(task.state)}.
-      {#if task.due_at}Due {dateTime(task.due_at)}.{/if}
+      {#if task.paused}Deadline paused.{:else if task.due_at}Due {dateTime(
+          task.due_at,
+        )}.{/if}
       {#if task.completed_by}Completed by {task.completed_by}.{/if}
     </p>
     {#if task.note}<pre>{task.note}</pre>{/if}
