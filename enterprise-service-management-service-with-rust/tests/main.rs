@@ -459,6 +459,15 @@ async fn a_waiting_case_stops_its_clock() {
     let apart = resolve_due(&again).duration_since(before).as_mins();
     assert!((179..=181).contains(&apart), "{apart}");
 
+    // One change cannot finish a case and re-target it.
+    let response = w
+        .server
+        .patch(&case)
+        .add_header("authorization", agent.clone())
+        .json(&json!({"status": "cancelled", "priority": "high"}))
+        .await;
+    assert_eq!(response.status_code().as_u16(), 422);
+
     // A wait is not time gone: two hours in hand is not yet a warning.
     assert_eq!(
         jobs::escalate(&w.database.pool, "acme", jiff::Timestamp::now())

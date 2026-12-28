@@ -498,10 +498,10 @@ fn acceptable(change: &Change, current: Status) -> Result<()> {
     if change.status.is_none() && change.assignee.is_none() && change.priority.is_none() {
         return invalid("nothing to change");
     }
-    // A finished case keeps the targets it was measured against.
+    // A finished case keeps the targets it was measured against, also when this change finishes it.
     if change.priority.is_some()
         && matches!(
-            current,
+            change.status.unwrap_or(current),
             Status::Resolved | Status::Closed | Status::Rejected | Status::Cancelled
         )
     {
