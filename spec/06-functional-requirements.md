@@ -3,6 +3,7 @@
 Delivery state is in [§14](14-implementation-status.md).
 
 - **6.1 Catalogue.** One list of active items across departments; forms validated by the server, all problems at once.
+  An administrator may also list inactive items, to reactivate them.
   An administrator creates and replaces items.
 - **6.2 Self-service.** A plain-language question returns matching articles and catalogue items. The asker says whether
   it helped. The question text is not stored.

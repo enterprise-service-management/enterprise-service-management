@@ -256,6 +256,15 @@ http
         seen.push({ method: req.method, path: url.pathname, body });
       if (url.pathname === "/api/me") return send(200, me);
       if (req.method === "GET") {
+        // The administrators' list, which includes what has been withdrawn.
+        if (
+          url.pathname === "/api/catalogue" &&
+          url.searchParams.get("all") === "true"
+        )
+          return send(200, [
+            ...catalogue,
+            { ...catalogue[0], key: "old", name: "Old item", active: false },
+          ]);
         return url.pathname in gets
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });

@@ -276,6 +276,30 @@ async fn onboarding_crosses_departments_and_stays_private() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn an_inactive_catalogue_item_is_listed_only_for_administrators_who_ask() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let staff = w.who("hana", "acme", &["dept=hr"]);
+    let item =
+        |active: bool| json!({"key": "old", "name": "Old", "department": "hr", "active": active});
+    w.ok(&admin, "/api/catalogue", item(false)).await;
+    let has = |list: &Value| list.as_array().unwrap().iter().any(|i| i["key"] == "old");
+    assert!(!has(&w.get(&admin, "/api/catalogue").await.1));
+    assert!(has(&w.get(&admin, "/api/catalogue?all=true").await.1));
+    assert_eq!(w.get(&staff, "/api/catalogue?all=true").await.0, 403);
+    let request = json!({"catalogue_key": "old"});
+    assert_eq!(
+        w.post(&staff, "/api/requests", request.clone()).await.0,
+        422
+    );
+    w.ok(&admin, "/api/catalogue", item(true)).await;
+    assert!(has(&w.get(&staff, "/api/catalogue").await.1));
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn a_department_key_is_used_once_and_never_overwritten() {
     let w = world().await;
     let admin = w.who("ada", "acme", &["access=admin"]);

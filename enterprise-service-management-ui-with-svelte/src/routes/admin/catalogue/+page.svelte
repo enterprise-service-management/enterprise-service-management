@@ -44,13 +44,15 @@
 <ul>
   {#each data.items as existing (existing.key)}
     <li>
-      {existing.name} ({existing.department_name})
+      {existing.name} ({existing.department_name}){existing.active
+        ? ""
+        : ", inactive"}
       <button type="button" class="button" onclick={() => edit(existing)}>
         Edit {existing.name}
       </button>
     </li>
   {:else}
-    <li>No active items.</li>
+    <li>No items yet.</li>
   {/each}
 </ul>
 <button type="button" class="button" onclick={() => (item = emptyItem())}>
@@ -59,8 +61,8 @@
 
 <h2>Item</h2>
 <p>
-  Saving with an existing key replaces that item. An item saved as inactive
-  leaves this list: the service lists only active items.
+  Saving with an existing key replaces that item. An inactive item cannot be
+  requested; tick Active and save to offer it again.
 </p>
 <ErrorNotice message={problem} />
 <p role="status">{saved}</p>

@@ -227,6 +227,28 @@ test("an administrator registers an asset", async ({ page, request }) => {
   ).toEqual({ tag: "LT-2", name: "Laptop 2", kind: "laptop", owner: null });
 });
 
+test("an inactive catalogue item can be seen and reactivated", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Human resources" }),
+  ).toBeVisible();
+  await expect(page.getByText("Old item")).toHaveCount(0);
+  await page.goto("/admin/catalogue");
+  await expect(page.getByText("(Human resources), inactive")).toBeVisible();
+  await page.getByRole("button", { name: "Edit Old item" }).click();
+  await page.getByLabel("Active", { exact: true }).check();
+  await page.getByRole("button", { name: "Save item" }).click();
+  await expect(page.getByRole("status")).toContainText("Saved Old item.");
+  const seen = await (await request.get(`${API}/__seen`)).json();
+  expect(
+    seen.findLast((s: { path: string }) => s.path === "/api/catalogue")?.body,
+  ).toMatchObject({ key: "old", active: true });
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,

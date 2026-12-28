@@ -161,14 +161,31 @@ async fn publish_workflow(
     format::json(json!({"key": new.key, "version": version}))
 }
 
-async fn catalogue(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
-    list(
-        &ctx,
-        &caller,
+#[derive(Deserialize)]
+struct CatalogueFilter {
+    #[serde(default)]
+    all: bool,
+}
+
+/// Active items; with `all`, which is for administrators, inactive ones too.
+async fn catalogue(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(filter): Query<CatalogueFilter>,
+) -> Result<Response> {
+    if filter.all {
+        caller.require_admin()?;
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT (to_jsonb(c) - 'tenant') || jsonb_build_object('department', d.key, 'department_name', d.name) \
-         FROM catalogue_items c JOIN departments d ON d.id = c.department_id WHERE c.active ORDER BY d.key, c.name",
+         FROM catalogue_items c JOIN departments d ON d.id = c.department_id WHERE c.active OR $1 \
+         ORDER BY d.key, c.name",
     )
-    .await
+    .bind(filter.all)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
 }
 
 #[derive(Deserialize)]

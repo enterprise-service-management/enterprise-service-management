@@ -7,7 +7,7 @@ JSON over HTTP; errors are RFC 9457 problems. `/_health/live`, `/_health/ready` 
 | GET /api/me | any |
 | GET, POST /api/departments | any; admin |
 | GET, POST /api/workflows | any; admin |
-| GET, POST /api/catalogue | any; admin |
+| GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
 | GET, PUT /api/sla-policies | any; admin |
 | GET, POST /api/assets | staff; admin |
 | GET, POST /api/webhooks | admin |
