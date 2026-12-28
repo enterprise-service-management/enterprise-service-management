@@ -335,25 +335,31 @@ async fn add_asset(
     Json(a): Json<NewAsset>,
 ) -> Result<Response> {
     caller.require_admin()?;
-    if a.tag.trim().is_empty() || a.name.trim().is_empty() {
-        return invalid("tag and name are required");
+    let (tag, name, kind) = (a.tag.trim(), a.name.trim(), a.kind.trim());
+    if tag.is_empty() || name.is_empty() || kind.is_empty() {
+        return invalid("tag, name and kind are required");
     }
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO assets (tag, name, kind, owner) VALUES ($1, $2, $3, $4) RETURNING id",
+    let owner = a.owner.as_deref().map(str::trim).filter(|o| !o.is_empty());
+    let id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "INSERT INTO assets (tag, name, kind, owner) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (tenant, tag) DO NOTHING RETURNING id",
     )
-    .bind(&a.tag)
-    .bind(&a.name)
-    .bind(&a.kind)
-    .bind(&a.owner)
-    .fetch_one(&mut *tx)
+    .bind(tag)
+    .bind(name)
+    .bind(kind)
+    .bind(owner)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(id) = id else {
+        return invalid(format!("there is already an asset '{tag}'"));
+    };
     audit::record(
         &mut tx,
         &caller.sub,
         "asset.created",
         &id.to_string(),
-        json!({"tag": a.tag}),
+        json!({"tag": tag}),
     )
     .await?;
     tx.commit().await?;

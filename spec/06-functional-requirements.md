@@ -17,7 +17,9 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.6 SLAs.** Per department and priority, in clock time or a working calendar (IANA zone, Monday to Friday).
   A warning at a set share of the time and a breach at the deadline are each recorded once, audited and published.
 - **6.7 Records and assets.** Cases link as relates_to, caused_by, duplicate_of, resolved_by; a link shows both case numbers to those who may see
-  both cases. Assets attach to cases by tag. Neither can yet be removed.
+  both cases. Assets attach to cases by tag. An administrator registers each with a tag (unique in the
+  tenant), name, kind and optional owner; editing and retiring assets are not built. A link, or an asset attached to a case,
+  cannot yet be removed.
 - **6.8 Integrations.** Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
   ids only. SCIM 2.0 user provisioning.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its

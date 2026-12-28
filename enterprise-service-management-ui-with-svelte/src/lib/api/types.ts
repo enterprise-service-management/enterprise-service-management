@@ -136,6 +136,7 @@ export interface Asset {
   tag: string;
   name: string;
   kind: string;
+  owner?: string | null;
 }
 
 export interface CaseDetail {

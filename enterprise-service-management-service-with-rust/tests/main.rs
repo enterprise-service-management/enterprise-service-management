@@ -276,6 +276,23 @@ async fn onboarding_crosses_departments_and_stays_private() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn an_asset_tag_is_registered_once() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let laptop = |tag: &str| json!({"tag": tag, "name": "Laptop", "kind": "laptop", "owner": " "});
+    w.ok(&admin, "/api/assets", laptop(" LT-1 ")).await;
+    assert_eq!(w.post(&admin, "/api/assets", laptop("LT-1")).await.0, 422);
+    assert_eq!(w.post(&admin, "/api/assets", laptop("  ")).await.0, 422);
+    let (_, listed) = w.get(&admin, "/api/assets").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["tag"], "LT-1");
+    assert_eq!(listed[0]["owner"], Value::Null);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn an_approval_can_be_refused_but_never_by_the_requester() {
     let w = world().await;
     w.set_up("acme").await;

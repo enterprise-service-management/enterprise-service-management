@@ -212,6 +212,21 @@ test("an agent links a case and attaches an asset", async ({
     .toEqual([{ to: RESTRICTED, relation: "relates_to" }, { tag: "LT-1" }]);
 });
 
+test("an administrator registers an asset", async ({ page, request }) => {
+  await signIn(page);
+  await page.goto("/admin/assets");
+  await expect(page.getByRole("rowheader", { name: "LT-1" })).toBeVisible();
+  await page.getByLabel("Tag").fill("LT-2");
+  await page.getByLabel("Name").fill("Laptop 2");
+  await page.getByLabel("Kind").fill("laptop");
+  await page.getByRole("button", { name: "Add asset" }).click();
+  await expect(page.getByRole("status")).toContainText('Asset "LT-2" added.');
+  const seen = await (await request.get(`${API}/__seen`)).json();
+  expect(
+    seen.findLast((s: { path: string }) => s.path === "/api/assets")?.body,
+  ).toEqual({ tag: "LT-2", name: "Laptop 2", kind: "laptop", owner: null });
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,
@@ -288,6 +303,7 @@ const pages = [
   "/admin/workflows",
   "/admin/catalogue",
   "/admin/sla",
+  "/admin/assets",
   "/audit",
 ];
 for (const scheme of ["light", "dark"] as const) {

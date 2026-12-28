@@ -9,6 +9,7 @@
     { href: "/admin/workflows", label: "Workflow builder" },
     { href: "/admin/catalogue", label: "Catalogue items" },
     { href: "/admin/sla", label: "Service level (SLA) policies" },
+    { href: "/admin/assets", label: "Assets" },
   ];
 </script>
 

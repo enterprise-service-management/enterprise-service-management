@@ -18,6 +18,7 @@
 | `/admin/workflows` | Step editor: key, title, department, work or approval, depends-on, conditions, due hours; publishes a new version |
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active |
 | `/admin/sla` | List and set policies, with optional working hours |
+| `/admin/assets` | List and register assets (the list is the first 500 by tag) |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 ## Security
@@ -38,7 +39,7 @@
 - Languages other than English.
 - Choosing an assignee by name; removing a link or an asset from a case. The case to link is picked from the case
   list, so from the first 200 cases it returns.
-- Screens for assets and webhooks.
+- Editing or retiring assets; screens for webhooks.
 - Listing or reactivating inactive catalogue items (the service lists only active ones); deleting anything.
 - Charts or a drawn process map (insight is tables).
 - Tables other than cases and audit are plain HTML tables; no filtering, paging or export.
