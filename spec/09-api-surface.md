@@ -29,6 +29,25 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/documents/extract | staff |
 | GET /api/analytics/summary, /process | staff, own and (admin) unrestricted departments |
 | GET /api/audit (`after`), /api/audit/verify | admin |
-| POST /api/channels/email | machine peer (`svc`) |
+| POST /api/channels/email | machine peer (`svc`), parsed JSON |
+| POST /api/channels/email/raw?catalogue_key=… | mail gateway (`svc`), MIME bytes and `X-ESM-Sender` |
+| POST /api/channels/email/replies/claim | originating gateway |
+| POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature |
 | /scim/v2/Users, /scim/v2/Users/{id} | admin |
+
+### Email gateway
+
+Post the original message bytes with the gateway-verified bare address in `X-ESM-Sender` and the destination
+catalogue key in the query. Use a stable gateway subject. The sender must match one active SCIM email
+address. The SCIM user name identifies the requester. Use bare ASCII mailboxes, one Message-ID and
+no more than 100 identifiers per thread header. The body must contain text. Success returns `id` and `number`, including
+on retries. Ignored automatic mail returns 204. Unknown or conflicting threads return 404. The older parsed
+JSON endpoint creates independent cases and does not support threading.
+
+For an email conversation, case detail sets `can_email` for owning agents. Set `email_reply: true` on a
+public comment to queue it. A gateway posts to claim one reply for five minutes. An empty queue returns
+204. Otherwise the response contains `id`, `to`, `body`, `message_id` and `in_reply_to`. Send as plain text
+with the supplied identifiers enclosed in angle brackets and `Auto-Submitted: auto-generated`. Use the
+same Message-ID on retries. Collection pauses if the mailbox is deactivated or becomes ambiguous.
+Acknowledge the id after delivery. A lost acknowledgement can cause redelivery.

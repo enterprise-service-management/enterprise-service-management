@@ -10,6 +10,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+mail-parser = "1.1.2"
 jiff = { version = "1", features = ["serde"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

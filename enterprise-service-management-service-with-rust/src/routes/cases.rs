@@ -514,6 +514,12 @@ async fn show(
         )
         .await?;
     }
+    if access == Access::Agent && found["channel"] == "email" {
+        let threaded: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM case_mail WHERE case_id = $1 AND outbound_comment IS NULL)",
+        ).bind(case).fetch_one(&mut *tx).await?;
+        found["can_email"] = threaded.into();
+    }
     tx.commit().await?;
     found["tasks"] = tasks.into();
     found["comments"] = comments.into();
@@ -676,6 +682,8 @@ struct Comment {
     body: String,
     #[serde(default)]
     internal: bool,
+    #[serde(default)]
+    email_reply: bool,
 }
 
 async fn comment(
@@ -692,16 +700,10 @@ async fn comment(
         Access::Requester if !new.internal => {}
         _ => return forbidden("you may not add that comment"),
     }
-    if new.body.trim().is_empty() {
-        return invalid("a comment needs text");
+    if new.email_reply && (new.internal || access != Access::Agent) {
+        return forbidden("only a public comment by the owning department can be emailed");
     }
-    sqlx::query("INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, $4)")
-        .bind(case)
-        .bind(&caller.sub)
-        .bind(&new.body)
-        .bind(new.internal)
-        .execute(&mut *tx)
-        .await?;
+    let id = add_comment(&mut tx, case, &caller.sub, &new.body, new.internal).await?;
     if access == Access::Agent && !new.internal {
         responded(&mut tx, case).await?;
     }
@@ -713,8 +715,55 @@ async fn comment(
         json!({"internal": new.internal}),
     )
     .await?;
+    if new.email_reply {
+        super::email::queue(&mut tx, case, id, &caller.sub).await?;
+    }
     tx.commit().await?;
     format::empty_json()
+}
+
+async fn add_comment(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    author: &str,
+    body: &str,
+    internal: bool,
+) -> Result<uuid::Uuid> {
+    if body.trim().is_empty() {
+        return invalid("a comment needs text");
+    }
+    Ok(sqlx::query_scalar("INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(case)
+        .bind(author)
+        .bind(body)
+        .bind(internal)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+/// A receipt retry reads only the case number. A new reply appends one requester comment.
+pub(super) async fn mail_case(
+    tx: &mut db::Tx,
+    requester: &Caller,
+    case: uuid::Uuid,
+    reply: Option<(&str, &str)>,
+) -> Result<i64> {
+    let (found, access) = load(tx, requester, case, reply.is_some()).await?;
+    if access != Access::Requester || found["channel"] != "email" {
+        return Err(Error::NotFound);
+    }
+    if let Some((gateway, body)) = reply {
+        let comment = add_comment(tx, case, &requester.sub, body, false).await?;
+        audit::record(
+            tx,
+            gateway,
+            "case.commented",
+            &case.to_string(),
+            json!({"internal":false,"channel":"email","comment_id":comment}),
+        )
+        .await?;
+    }
+    found["number"].as_i64().ok_or(Error::NotFound)
 }
 
 #[derive(Deserialize)]

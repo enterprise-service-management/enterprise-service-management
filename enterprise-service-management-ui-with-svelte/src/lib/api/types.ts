@@ -177,6 +177,7 @@ export interface CaseDetail {
   }[];
   assets: { id: string; tag: string; name: string; kind: string }[];
   can_work: boolean;
+  can_email?: boolean;
 }
 
 export interface Article {

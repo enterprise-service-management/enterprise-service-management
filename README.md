@@ -24,6 +24,16 @@ also needs one of those: see [its README](enterprise-service-management-ui-with-
 The API is published on port 1241; set `ESM_PORT` if that is taken, and point `ESM_API_URL` at it for the seed
 script and the UI. The person who raises a request cannot approve it, so a second HR user approves.
 
+## Email conversations
+
+A trusted mail gateway can post raw messages for provisioned senders and collect replies. Use a dedicated
+gateway subject with `svc=true`, `access=write` and one tenant. The gateway verifies the sender and chooses
+the catalogue item from the destination address. It also sends the queued replies and acknowledges delivery.
+
+On an email case, an agent can select **Email this comment to the requester** when adding a public comment.
+The gateway must be running for delivery. Cases created through the older parsed-mail endpoint have no
+email thread. See the [gateway API](spec/09-api-surface.md#email-gateway) for the request and delivery contract.
+
 ## Test
 
 ```sh

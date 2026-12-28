@@ -173,6 +173,43 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
   await expect(page.getByRole("heading", { name: "Comments" })).toHaveCount(0);
 });
 
+test("email delivery is explicit and unavailable for internal notes", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.route(`**/api/proxy/api/cases/${CASE}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), channel: "email", can_email: true },
+    });
+  });
+  await page.goto(`/cases/${CASE}`);
+  const email = page.getByLabel("Email this comment to the requester");
+  const internal = page.getByLabel("Internal note, hidden from the requester");
+  await expect(email).not.toBeChecked();
+  await email.check();
+  await internal.check();
+  await expect(email).toBeDisabled();
+  await expect(email).not.toBeChecked();
+  await internal.uncheck();
+  await email.check();
+  await page.getByLabel("Add a comment").fill("Public reply");
+  const sent = page.waitForRequest(`**/api/proxy/api/cases/${CASE}/comments`);
+  await page
+    .getByRole("button", { name: "Add comment and queue email" })
+    .click();
+  await expect(
+    page.getByText("Comment added and email queued for delivery."),
+  ).toBeVisible();
+  expect((await sent).postDataJSON()).toEqual({
+    body: "Public reply",
+    internal: false,
+    email_reply: true,
+  });
+  await expect(email).not.toBeChecked();
+});
+
 test("an agent takes a case and raises its priority", async ({
   page,
   request,

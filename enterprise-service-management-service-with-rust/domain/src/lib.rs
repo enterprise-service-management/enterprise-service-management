@@ -7,6 +7,7 @@ pub mod analytics;
 pub mod audit;
 pub mod case;
 pub mod deflect;
+pub mod email;
 pub mod extract;
 pub mod form;
 pub mod rules;

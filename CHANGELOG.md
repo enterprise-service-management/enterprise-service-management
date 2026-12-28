@@ -18,6 +18,10 @@ Waiting pauses outstanding task deadlines, including steps released during the w
 
 SLA working calendars accept public holidays as local dates. No automatic holiday imports or testing with a live calendar service.
 
+Added raw mail intake, duplicate and automated message handling, requester threads, and opt-in agent
+replies through the original gateway. Only uniquely provisioned senders can use raw mail. The parsed
+endpoint remains available. No SMTP client, attachments or live mail gateway testing.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

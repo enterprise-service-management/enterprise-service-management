@@ -35,6 +35,8 @@
   let tag = $state("");
   let body = $state("");
   let internal = $state(false);
+  let emailReply = $state(false);
+  let emailQueued = $state(false);
   let notes = $state<Record<string, string>>({});
   let problem = $state<string | null>(null);
   let busy = $state(false);
@@ -81,14 +83,19 @@
 
   async function comment(event: SubmitEvent) {
     event.preventDefault();
+    emailQueued = false;
+    const notify = found.can_email && !internal && emailReply;
     if (
       await send("/comments", "POST", {
         body,
         internal: found.can_work && internal,
+        ...(notify ? { email_reply: true } : {}),
       })
     ) {
+      emailQueued = !!notify;
       body = "";
       internal = false;
+      emailReply = false;
     }
   }
 
@@ -320,18 +327,37 @@
   {:else}
     <p>No comments yet.</p>
   {/each}
+  {#if emailQueued}
+    <p role="status">Comment added and email queued for delivery.</p>
+  {/if}
   <form onsubmit={comment} class="stack">
     <label for="comment">Add a comment</label>
     <textarea id="comment" rows="3" required bind:value={body}></textarea>
     {#if found.can_work}
       <label>
-        <input type="checkbox" bind:checked={internal} />
+        <input
+          type="checkbox"
+          bind:checked={internal}
+          onchange={() => (emailReply = false)}
+        />
         Internal note, hidden from the requester
       </label>
+      {#if found.can_email}
+        <label>
+          <input
+            type="checkbox"
+            bind:checked={emailReply}
+            disabled={internal}
+          />
+          Email this comment to the requester
+        </label>
+      {/if}
     {/if}
     <div>
       <button type="submit" class="button primary" disabled={busy}>
-        Add comment
+        {emailReply && !internal
+          ? "Add comment and queue email"
+          : "Add comment"}
       </button>
     </div>
   </form>

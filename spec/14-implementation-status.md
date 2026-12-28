@@ -6,7 +6,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | --- | --- |
 | Unified service catalogue | Built |
 | AI-powered self-service and deflection | Partly: lexical suggestions and a Slack slash command. No language model, no agentic actions, no Microsoft Teams |
-| Omnichannel case management | Partly: portal, Slack suggestions, and an email intake that expects already-parsed mail. No live chat or telephony; no notifications |
+| Omnichannel case management | Partly: portal, Slack suggestions, and gateway email intake with MIME parsing, threads and agent replies. No direct SMTP or attachment handling. No live chat or telephony; no notifications |
 | Intelligent document processing | Partly: patterns over pasted text. No OCR, no file upload, no learning |
 | Low-code workflow builder | Built for steps, approvals, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
 | Cross-departmental orchestration | Built |

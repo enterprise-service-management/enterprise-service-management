@@ -7,7 +7,7 @@ Delivery state is in [§14](14-implementation-status.md).
   An administrator creates and replaces items.
 - **6.2 Self-service.** A plain-language question returns matching articles and catalogue items. The asker says whether
   it helped. The question text is not stored.
-- **6.3 Case management.** Portal, email (a machine peer posts parsed mail) and Slack slash command intake. Routing
+- **6.3 Case management.** Portal, email (parsed or raw mail from a machine peer) and Slack slash command intake. Routing
   rules choose queue and priority; the first match wins. Lists are ordered by priority, then resolution target.
   The list is read in pages of up to 200 (`limit`, `offset`); a case that changes priority between two pages may be
   seen twice or missed.
@@ -16,6 +16,15 @@ Delivery state is in [§14](14-implementation-status.md).
   does not count as a response, reset a target or create an audit entry.
   Ready tasks are paged by due time (undated last), case number and step position. Assets are paged
   by tag and published knowledge by title then id. Changes between requests can shift page boundaries.
+- **6.3a Email conversations.** A gateway authenticates the sender before submitting raw mail. The single
+  From address must match that sender and exactly one active provisioned user. Decode the subject and first
+  text body, converting HTML to text. Ignore attachments. Ignore automatic responses, bounces and list mail.
+  A fresh Message-ID with no thread headers opens a case. Replaying the id has no further effect. In-Reply-To or References must
+  identify a single known case of this requester, address and gateway. Append a public requester comment
+  without changing the original request. Never thread on a subject or case number.
+  An owning agent may explicitly queue a public comment as a reply on such a case. Only the original gateway
+  can collect it, addressed to the original mailbox while still uniquely mapped to the active requester.
+  Send just the comment. Never send an internal note or follow Reply-To. Delivery is at least once.
 - **6.4 Workflows.** Publishing makes a new immutable version; open cases keep the tasks they started with. A workflow
   has at most 100 steps and no cycles.
 - **6.5 Approvals.** An approval is decided by an agent of the step's department who is not the requester. Rejection

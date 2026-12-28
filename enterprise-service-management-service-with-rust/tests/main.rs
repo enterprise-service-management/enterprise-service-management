@@ -904,3 +904,167 @@ async fn an_openid_provider_signs_people_in_and_only_its_role_map_grants_anythin
     assert!(status < 300, "{user}");
     assert_eq!(me(&provider_token(ISSUER, &person)).await.0, 403);
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn email_round_trip_is_private_threaded_and_retryable() {
+    let w = world().await;
+    let gateway = w.who("mail", "acme", &["svc=true"]);
+    let other = w.who("another", "acme", &["svc=true"]);
+    let agent = w.who("hr", "acme", &["dept=hr"]);
+    let requester = w.who("asker", "acme", &[]);
+    let admin = w.who("admin", "acme", &["access=admin"]);
+    let second = w.who("mail", "second", &["svc=true"]);
+    for tenant in ["acme", "second"] {
+        w.set_up(tenant).await;
+        for name in ["asker", "another"] {
+            w.ok(
+                &w.who("admin", tenant, &["access=admin"]),
+                "/scim/v2/Users",
+                json!({"userName":name,"emails":[{"value":format!("{name}@example.org")}]}),
+            )
+            .await;
+        }
+    }
+    let send = async |who: &str, sender: &str, id: &str, extra: &str| {
+        let raw = format!(
+            "Message-ID: <{id}@example.org>\r\nFrom: {sender}@example.org\r\nReply-To: wrong@example.org\r\nSubject: Help\r\n{extra}\r\nMessage {id}"
+        );
+        answer(
+            &w.server
+                .post("/api/channels/email/raw?catalogue_key=new-starter")
+                .add_header("authorization", who)
+                .add_header("x-esm-sender", format!("{sender}@example.org"))
+                .bytes(raw.into())
+                .content_type("message/rfc822")
+                .await,
+        )
+    };
+    assert_eq!(send(&agent, "asker", "one", "").await.0, 403);
+    assert_eq!(send(&gateway, "unknown", "one", "").await.0, 403);
+    assert_eq!(
+        send(
+            &gateway,
+            "asker",
+            "away",
+            "Auto-Submitted: auto-replied\r\n"
+        )
+        .await
+        .0,
+        204
+    );
+    let (first, retry) = tokio::join!(
+        send(&gateway, "asker", "one", ""),
+        send(&gateway, "asker", "one", "")
+    );
+    assert_eq!(first, retry);
+    let (status, made) = first;
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(made["number"], 1);
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let path = format!("{case}/comments");
+    let thread = "In-Reply-To: <one@example.org>\r\n";
+    assert_eq!(send(&second, "asker", "two", thread).await.0, 404);
+    let (status, separate) = send(&second, "asker", "one", "").await;
+    assert_eq!(status, 200);
+    assert_ne!(separate["id"], made["id"]);
+    // A matching subject is not a thread. References spanning cases are ambiguous.
+    let (status, unrelated) = send(&gateway, "asker", "other", "").await;
+    assert_eq!(status, 200);
+    assert_ne!(unrelated["id"], made["id"]);
+    let mixed = "References: <one@example.org> <other@example.org>\r\n";
+    assert_eq!(send(&gateway, "asker", "two", mixed).await.0, 404);
+    assert_eq!(send(&other, "asker", "two", thread).await.0, 404);
+    assert_eq!(send(&gateway, "another", "two", thread).await.0, 404);
+    assert_eq!(send(&gateway, "another", "one", "").await.0, 404);
+    for _ in 0..2 {
+        assert_eq!(send(&gateway, "asker", "two", thread).await.1, made);
+    }
+    let seen = w.get(&agent, &case).await.1;
+    assert_eq!(seen["can_email"], true);
+    assert_eq!(seen["description"], "Message one");
+    assert_eq!(seen["comments"].as_array().unwrap().len(), 1);
+    assert_eq!(seen["comments"][0]["author"], "asker");
+    assert!(seen["first_response_at"].is_null());
+    assert_eq!(w.get(&gateway, &case).await.0, 404);
+    let claim = "/api/channels/email/replies/claim";
+    let reply = json!({"body":"Our reply","email_reply":true});
+    // The legacy intake remains independent. A refused send rolls back its comment too.
+    let legacy = w.ok(&gateway,"/api/channels/email",json!({
+        "from":"asker@example.org","catalogue_key":"new-starter","subject":"Help","body":"Parsed"
+    })).await;
+    let old = format!("/api/cases/{}", legacy["id"].as_str().unwrap());
+    assert_eq!(
+        w.post(&agent, &format!("{old}/comments"), reply.clone())
+            .await
+            .0,
+        422
+    );
+    let untouched = w.get(&agent, &old).await.1;
+    assert_eq!(untouched["comments"], json!([]));
+    assert!(untouched["first_response_at"].is_null());
+    assert_eq!(w.post(&requester, &path, reply.clone()).await.0, 403);
+    assert_eq!(
+        w.post(
+            &agent,
+            &path,
+            json!({"body":"private","internal":true,"email_reply":true})
+        )
+        .await
+        .0,
+        403
+    );
+    w.ok(&agent, &path, json!({"body":"private","internal":true}))
+        .await;
+    w.ok(&agent, &path, json!({"body":"Portal only"})).await;
+    assert_eq!(w.post(&gateway, claim, json!({})).await.0, 204);
+    w.ok(&agent, &path, reply.clone()).await;
+    assert_eq!(w.post(&agent, claim, json!({})).await.0, 403);
+    for who in [&other, &second] {
+        assert_eq!(w.post(who, claim, json!({})).await.0, 204);
+    }
+    let outbound = w.ok(&gateway, claim, json!({})).await;
+    assert_eq!(outbound["to"], "asker@example.org");
+    assert_eq!(outbound["in_reply_to"], "two@example.org");
+    assert_eq!(outbound["body"], "Our reply");
+    assert!(!outbound.to_string().contains("private"));
+    assert_eq!(w.post(&gateway, claim, json!({})).await.0, 204);
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE case_mail SET claimed_until = now() WHERE claimed_until IS NOT NULL")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(w.ok(&gateway, claim, json!({})).await, outbound);
+    let ack = format!(
+        "/api/channels/email/replies/{}/delivered",
+        outbound["id"].as_str().unwrap()
+    );
+    assert_eq!(w.post(&other, &ack, json!({})).await.0, 404);
+    w.ok(&gateway, &ack, json!({})).await;
+    assert_eq!(w.post(&gateway, claim, json!({})).await.0, 204);
+    let reference = format!(
+        "References: <{}>\r\n",
+        outbound["message_id"].as_str().unwrap()
+    );
+    assert_eq!(send(&gateway, "asker", "three", &reference).await.1, made);
+    let comments = w.get(&requester, &case).await.1["comments"].clone();
+    assert_eq!(comments.as_array().unwrap().len(), 4);
+    assert_eq!(comments[3]["body"], "Message three");
+    w.ok(&agent, &path, reply).await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName":"ambiguous","emails":[{"value":"asker@example.org"}]}),
+    )
+    .await;
+    assert_eq!(w.post(&gateway, claim, json!({})).await.0, 204);
+    assert_eq!(send(&gateway, "asker", "four", thread).await.0, 403);
+    let log = w.get(&admin, "/api/audit").await.1.to_string();
+    assert!(log.contains("email.delivered"));
+    for hidden in ["Our reply", "Message one", "asker@example.org", "private"] {
+        assert!(!log.contains(hidden));
+    }
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
