@@ -189,6 +189,9 @@ const gets = {
       subject: "New starter",
     },
   ],
+  "/api/webhooks": [
+    { id: "w1", url: "https://erp.example.org/in", events: ["case.created"] },
+  ],
   "/api/assets": [{ id: "as1", tag: "LT-1", name: "Laptop 1", kind: "laptop" }],
   [`/api/cases/${id}`]: full,
   [`/api/cases/${restricted}`]: tasksOnly,
@@ -269,6 +272,8 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (url.pathname === "/api/webhooks")
+        return send(200, { id: "w2", secret: "whsec_dGVzdA==" });
       if (url.pathname === "/api/requests") {
         return body.form.start
           ? send(200, { id, number: 1 })

@@ -12,7 +12,7 @@ use enterprise_service_management_domain::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::invalid;
+use super::{id as parse_id, invalid};
 use crate::{audit, auth::Caller, db};
 
 pub(super) fn routes() -> Routes {
@@ -25,6 +25,7 @@ pub(super) fn routes() -> Routes {
         .add("/sla-policies", get(policies).put(put_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/webhooks", get(webhooks).post(add_webhook))
+        .add("/webhooks/{id}", delete(remove_webhook))
 }
 
 async fn me(caller: Caller) -> Result<Response> {
@@ -454,4 +455,32 @@ async fn add_webhook(
     .await?;
     tx.commit().await?;
     format::json(json!({"id": id, "secret": secret}))
+}
+
+/// Stops deliveries to a webhook, including those still waiting.
+async fn remove_webhook(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let id = parse_id(&id)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let removed = sqlx::query("DELETE FROM webhooks WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if removed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "webhook.removed",
+        &id.to_string(),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
 }

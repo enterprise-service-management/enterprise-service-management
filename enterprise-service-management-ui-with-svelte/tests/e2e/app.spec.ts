@@ -249,6 +249,32 @@ test("an inactive catalogue item can be seen and reactivated", async ({
   ).toMatchObject({ key: "old", active: true });
 });
 
+test("an administrator adds and removes a webhook", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/webhooks");
+  await page.getByLabel("Address (https)").fill("https://hr.example.org/in");
+  await page.getByLabel("case.created").check();
+  await page.getByRole("button", { name: "Add webhook" }).click();
+  await expect(page.getByLabel("Signing secret")).toHaveValue("whsec_dGVzdA==");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "Remove https://erp.example.org/in" })
+    .click();
+  await expect(page.getByRole("status")).toContainText("Webhook removed.");
+  const seen = await (await request.get(`${API}/__seen`)).json();
+  expect(seen).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        method: "DELETE",
+        path: "/api/webhooks/w1",
+      }),
+    ]),
+  );
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,
@@ -326,6 +352,7 @@ const pages = [
   "/admin/catalogue",
   "/admin/sla",
   "/admin/assets",
+  "/admin/webhooks",
   "/audit",
 ];
 for (const scheme of ["light", "dark"] as const) {

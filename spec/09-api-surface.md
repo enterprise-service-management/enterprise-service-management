@@ -10,7 +10,7 @@ JSON over HTTP; errors are RFC 9457 problems. `/_health/live`, `/_health/ready` 
 | GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
 | GET, PUT /api/sla-policies | any; admin |
 | GET, POST /api/assets | staff; admin |
-| GET, POST /api/webhooks | admin |
+| GET, POST /api/webhooks; DELETE /api/webhooks/{id} | admin |
 | POST /api/requests | any |
 | GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
 | GET, PATCH /api/cases/{id} | §7.2 |

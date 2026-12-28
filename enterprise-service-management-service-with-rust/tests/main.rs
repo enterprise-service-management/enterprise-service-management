@@ -276,6 +276,36 @@ async fn onboarding_crosses_departments_and_stays_private() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_removed_webhook_is_gone_for_its_own_tenant_only() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+    let staff = w.who("hana", "acme", &["dept=hr"]);
+    let made = w
+        .ok(
+            &admin,
+            "/api/webhooks",
+            json!({"url": "https://hooks.example.org/esm", "events": ["case.created"]}),
+        )
+        .await;
+    let path = format!("/api/webhooks/{}", made["id"].as_str().unwrap());
+    let remove = |who: &str| {
+        w.server
+            .delete(&path)
+            .add_header("authorization", who.to_owned())
+    };
+    assert_eq!(remove(&staff).await.status_code().as_u16(), 403);
+    assert_eq!(remove(&other).await.status_code().as_u16(), 404);
+    assert_eq!(remove(&admin).await.status_code().as_u16(), 200);
+    assert_eq!(remove(&admin).await.status_code().as_u16(), 404);
+    assert_eq!(w.get(&admin, "/api/webhooks").await.1, json!([]));
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn an_inactive_catalogue_item_is_listed_only_for_administrators_who_ask() {
     let w = world().await;
     w.set_up("acme").await;

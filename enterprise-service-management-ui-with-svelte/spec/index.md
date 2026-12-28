@@ -19,6 +19,7 @@
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated |
 | `/admin/sla` | List and set policies, with optional working hours |
 | `/admin/assets` | List and register assets (the list is the first 500 by tag) |
+| `/admin/webhooks` | List, add (secret shown once) and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 ## Security
@@ -39,7 +40,7 @@
 - Languages other than English.
 - Choosing an assignee by name; removing a link or an asset from a case. The case to link is picked from the case
   list, so from the first 200 cases it returns.
-- Editing or retiring assets; screens for webhooks.
+- Editing or retiring assets; editing a webhook.
 - Deleting anything.
 - Charts or a drawn process map (insight is tables).
 - Tables other than cases and audit are plain HTML tables; no filtering, paging or export.

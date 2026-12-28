@@ -21,7 +21,8 @@ Delivery state is in [§14](14-implementation-status.md).
   both cases. Assets attach to cases by tag. An administrator registers each with a tag (unique in the
   tenant), name, kind and optional owner; editing and retiring assets are not built. A link, or an asset attached to a case,
   cannot yet be removed.
-- **6.8 Integrations.** Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
+- **6.8 Integrations.** An administrator adds and removes webhooks; the signing secret is shown once, and removal
+  also drops undelivered events. Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
   ids only. SCIM 2.0 user provisioning.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
   line. Nothing is stored.

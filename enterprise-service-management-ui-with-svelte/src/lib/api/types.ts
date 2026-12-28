@@ -139,6 +139,12 @@ export interface Asset {
   owner?: string | null;
 }
 
+export interface Webhook {
+  id: string;
+  url: string;
+  events: string[];
+}
+
 export interface CaseDetail {
   id: string;
   number: number;

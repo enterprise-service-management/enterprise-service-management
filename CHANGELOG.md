@@ -14,6 +14,7 @@ neither links nor assets can be removed). A finished case keeps its priority, an
 to count as the first response). Administrators register assets on a new screen; a duplicate tag is now refused (it
 was a server error), and so is a duplicate department key.
 Administrators see inactive catalogue items and can reactivate them.
+Administrators add and remove webhooks on a new screen; removal is a new API call.
 
 Not done or not verified: see [spec §14](spec/14-implementation-status.md). No load, failover or restore testing; no
 real Slack, Entra ID or mail gateway; no independent security review.
