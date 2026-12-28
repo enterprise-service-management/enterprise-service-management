@@ -22,6 +22,8 @@ In the web UI, not built: choosing an assignee by name (there is no directory; i
 an asset (nor does the API), editing or retiring an asset, editing a webhook, deleting catalogue items.
 The UI's browser tests use stand-ins for every backend; sign-on was run by hand against the real authentication
 service and Keycloak (§11). One manual run against the real service (sign-in, request, approval, the main
-pages) was made on 2026-12-28. Only Chromium at desktop width was tried.
+pages) was made on 2026-12-28. A second the same day, with a stand-in only for sign-on, covered assignee and priority,
+linking, assets, webhooks and withdrawing a catalogue item. Neither is automated. Only Chromium at desktop width was
+tried.
 
 Mobile apps, translations and a documentation site: not built.
