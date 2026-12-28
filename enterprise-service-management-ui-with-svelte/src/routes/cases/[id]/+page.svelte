@@ -1,11 +1,13 @@
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { Priority, Status, Task } from "#lib/api/types.js";
+  import type { Priority, Relation, Status, Task } from "#lib/api/types.js";
   import {
     assignmentChange,
     canComment,
     canReprioritise,
+    linkView,
+    RELATIONS,
     statusChoices,
     taskDecisions,
   } from "#lib/case-view.js";
@@ -26,6 +28,11 @@
   let priority = $derived(found.priority);
   const change = $derived(assignmentChange(found, assignee, priority));
   const priorities: Priority[] = ["low", "normal", "high", "urgent"];
+  const others = $derived(data.others.filter((c) => c.id !== found.id));
+  const relations = Object.entries(RELATIONS) as [Relation, string][];
+  let relation = $state<Relation>("relates_to");
+  let other = $state("");
+  let tag = $state("");
   let body = $state("");
   let internal = $state(false);
   let notes = $state<Record<string, string>>({});
@@ -60,6 +67,16 @@
   async function assign(event: SubmitEvent) {
     event.preventDefault();
     if (change) await send("", "PATCH", change);
+  }
+
+  async function link(event: SubmitEvent) {
+    event.preventDefault();
+    if (await send("/links", "POST", { to: other, relation })) other = "";
+  }
+
+  async function attach(event: SubmitEvent) {
+    event.preventDefault();
+    if (await send("/assets", "POST", { tag: tag.trim() })) tag = "";
   }
 
   async function comment(event: SubmitEvent) {
@@ -220,28 +237,65 @@
   <p>This case has no tasks.</p>
 {/each}
 
-{#if found.assets.length > 0}
+{#if found.assets.length > 0 || found.can_work}
   <h2>Assets</h2>
   <ul>
     {#each found.assets as asset (asset.id)}<li>
         {asset.tag}: {asset.name} ({asset.kind})
-      </li>{/each}
+      </li>{:else}<li>No assets attached.</li>{/each}
   </ul>
 {/if}
-{#if found.links.length > 0}
+{#if found.can_work}
+  <form onsubmit={attach} class="row">
+    <label class="field">
+      Asset tag
+      <input bind:value={tag} list="asset-tags" required />
+    </label>
+    <datalist id="asset-tags">
+      {#each data.assets as asset (asset.id)}
+        <option value={asset.tag}>{asset.name}</option>
+      {/each}
+    </datalist>
+    <button type="submit" class="button" disabled={busy}>Attach asset</button>
+  </form>
+{/if}
+
+{#if found.links.length > 0 || found.can_work}
   <h2>Linked cases</h2>
   <ul>
-    {#each found.links as link (`${link.from_case}-${link.to_case}-${link.relation}`)}
-      {const forward = $derived(link.from_case === found.id)}
+    {#each found.links as entry (`${entry.from_case}-${entry.to_case}-${entry.relation}`)}
+      {const view = $derived(linkView(entry, found.id))}
       <li>
-        {forward ? "This case" : "Another case"}
-        {words(link.relation).toLowerCase()}
-        <a href="/cases/{forward ? link.to_case : link.from_case}">
-          {forward ? "another case" : "this one"}
-        </a>
+        {view.before}
+        <a href="/cases/{view.other}">{view.label}</a>
+        {view.after}
       </li>
+    {:else}
+      <li>No linked cases.</li>
     {/each}
   </ul>
+{/if}
+{#if found.can_work && others.length > 0}
+  <form onsubmit={link} class="row">
+    <label class="field">
+      This case
+      <select bind:value={relation}>
+        {#each relations as [value, text] (value)}
+          <option {value}>{text}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="field">
+      Other case
+      <select bind:value={other} required>
+        <option value="">Choose one</option>
+        {#each others as c (c.id)}
+          <option value={c.id}>{c.number}: {c.subject}</option>
+        {/each}
+      </select>
+    </label>
+    <button type="submit" class="button" disabled={busy}>Link case</button>
+  </form>
 {/if}
 
 {#if me && canComment(found, me)}

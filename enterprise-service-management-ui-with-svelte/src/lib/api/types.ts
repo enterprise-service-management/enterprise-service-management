@@ -128,6 +128,16 @@ export interface Comment {
 }
 
 /** Many fields are absent when only a restricted case's tasks may be seen. */
+export type Relation =
+  "relates_to" | "caused_by" | "duplicate_of" | "resolved_by";
+
+export interface Asset {
+  id: string;
+  tag: string;
+  name: string;
+  kind: string;
+}
+
 export interface CaseDetail {
   id: string;
   number: number;
@@ -149,7 +159,13 @@ export interface CaseDetail {
   resolve_due?: string | null;
   tasks: Task[];
   comments: Comment[];
-  links: { from_case: string; to_case: string; relation: string }[];
+  links: {
+    from_case: string;
+    to_case: string;
+    from_number: number;
+    to_number: number;
+    relation: Relation;
+  }[];
   assets: { id: string; tag: string; name: string; kind: string }[];
   can_work: boolean;
 }

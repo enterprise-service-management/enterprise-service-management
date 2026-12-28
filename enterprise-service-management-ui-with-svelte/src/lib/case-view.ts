@@ -1,7 +1,14 @@
 // Who is offered what on a case. The service decides; this only avoids
 // offering what it would refuse.
 
-import type { CaseDetail, Me, Priority, Status, Task } from "./api/types.js";
+import type {
+  CaseDetail,
+  Me,
+  Priority,
+  Relation,
+  Status,
+  Task,
+} from "./api/types.js";
 
 /** Mirrors `Status::may_become` in domain/src/case.rs. */
 const NEXT: Record<Status, Status[]> = {
@@ -55,4 +62,22 @@ export function assignmentChange(
   if (who !== (found.assignee ?? "")) change.assignee = who;
   if (priority !== found.priority) change.priority = priority;
   return Object.keys(change).length > 0 ? change : null;
+}
+
+export const RELATIONS: Record<Relation, string> = {
+  relates_to: "relates to",
+  caused_by: "was caused by",
+  duplicate_of: "is a duplicate of",
+  resolved_by: "was resolved by",
+};
+
+/** One link as seen from the case `id`: the sentence, split around the other case. */
+export function linkView(link: CaseDetail["links"][number], id: string) {
+  const forward = link.from_case === id;
+  return {
+    before: forward ? `This case ${RELATIONS[link.relation]}` : "",
+    other: forward ? link.to_case : link.from_case,
+    label: `Case ${forward ? link.to_number : link.from_number}`,
+    after: forward ? "" : `${RELATIONS[link.relation]} this case`,
+  };
 }

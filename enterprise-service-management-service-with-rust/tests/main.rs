@@ -192,6 +192,11 @@ async fn onboarding_crosses_departments_and_stays_private() {
             .len(),
         1
     );
+    let link = w.get(&both, &fault).await.1["links"][0].clone();
+    assert!(
+        link["from_number"].as_i64() > link["to_number"].as_i64(),
+        "{link}"
+    );
     assert_eq!(w.get(&stranger, &fault).await.1["links"], json!([]));
 
     // IT's task waits for the approval; nobody else may give it.

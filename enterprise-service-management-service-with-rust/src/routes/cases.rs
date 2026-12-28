@@ -374,7 +374,9 @@ async fn show(
         if access == Access::Requester {
             comments.retain(|c| c["internal"] == false);
         }
-        links = db::rows(&mut tx, "SELECT to_jsonb(l) - 'tenant' FROM case_links l WHERE from_case = $1::uuid OR to_case = $1::uuid", &[&text]).await?;
+        links = db::rows(&mut tx, "SELECT (to_jsonb(l) - 'tenant') || jsonb_build_object('from_number', f.number, 'to_number', t.number) \
+            FROM case_links l JOIN cases f ON f.id = l.from_case JOIN cases t ON t.id = l.to_case \
+            WHERE l.from_case = $1::uuid OR l.to_case = $1::uuid ORDER BY f.number, t.number, l.relation", &[&text]).await?;
         // A link to a case the caller may not see would say that it exists.
         let mut visible = Vec::with_capacity(links.len());
         for link in links {

@@ -18,9 +18,9 @@ Version 0.1.0, unreleased. "Partly" says what is missing.
 | Real-time analytics and process mining | Partly: figures computed on request and a status-transition map. No live dashboard |
 | Request, incident, problem, change and assets | Partly: kinds, links and attached assets. No change calendar, CAB, or CMDB relationships |
 
-In the web UI, not built: choosing an assignee by name (there is no directory; it is a user id), adding
-links or assets to a case, screens for
-assets and webhooks, listing inactive catalogue items (the API returns active ones only). Linked cases show as ids.
+In the web UI, not built: choosing an assignee by name (there is no directory; it is a user id), removing a link or
+an asset (nor does the API), screens for assets and webhooks, listing inactive catalogue items (the API returns
+active ones only).
 The UI's browser tests use stand-ins for every backend; sign-on was run by hand against the real authentication
 service and Keycloak (§11). One manual run against the real service (sign-in, request, approval, the main
 pages) was made on 2026-12-28. Only Chromium at desktop width was tried.

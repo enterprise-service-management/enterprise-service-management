@@ -191,6 +191,27 @@ test("an agent takes a case and raises its priority", async ({
     .toEqual({ assignee: "ada", priority: "urgent" });
 });
 
+test("an agent links a case and attaches an asset", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await expect(page.getByRole("link", { name: "Case 2" })).toBeVisible();
+  await page.getByLabel("Other case").selectOption({ label: "2: New starter" });
+  await page.getByRole("button", { name: "Link case" }).click();
+  await page.getByLabel("Asset tag").fill(" LT-1 ");
+  await page.getByRole("button", { name: "Attach asset" }).click();
+  await expect
+    .poll(async () => {
+      const seen = await (await request.get(`${API}/__seen`)).json();
+      return seen
+        .filter((s: { path: string }) => /\/(links|assets)$/.test(s.path))
+        .map((s: { body: unknown }) => s.body);
+    })
+    .toEqual([{ to: RESTRICTED, relation: "relates_to" }, { tag: "LT-1" }]);
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assignmentChange,
   canReprioritise,
+  linkView,
   canComment,
   statusChoices,
   taskDecisions,
@@ -82,5 +83,30 @@ describe("assignment", () => {
       "cancelled",
     ] as const)
       expect(canReprioritise(status)).toBe(false);
+  });
+});
+
+describe("links", () => {
+  const link = {
+    from_case: "a",
+    to_case: "b",
+    from_number: 1,
+    to_number: 2,
+    relation: "duplicate_of" as const,
+  };
+
+  it("reads the right way round from either end", () => {
+    expect(linkView(link, "a")).toEqual({
+      before: "This case is a duplicate of",
+      other: "b",
+      label: "Case 2",
+      after: "",
+    });
+    expect(linkView(link, "b")).toEqual({
+      before: "",
+      other: "a",
+      label: "Case 1",
+      after: "is a duplicate of this case",
+    });
   });
 });
