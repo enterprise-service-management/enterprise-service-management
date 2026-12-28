@@ -494,10 +494,6 @@ struct Change {
 
 /// Refuses a change that could not be right whoever asked for it.
 fn acceptable(change: &Change, current: Status) -> Result<()> {
-    // Nothing asked is nothing done: it must not count as the first response.
-    if change.status.is_none() && change.assignee.is_none() && change.priority.is_none() {
-        return invalid("nothing to change");
-    }
     // A finished case keeps the targets it was measured against, also when this change finishes it.
     if change.priority.is_some()
         && matches!(
@@ -521,7 +517,7 @@ async fn change(
     State(ctx): State<AppContext>,
     caller: Caller,
     Path(case): Path<String>,
-    Json(change): Json<Change>,
+    Json(mut change): Json<Change>,
 ) -> Result<Response> {
     let case = parse_id(&case)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
@@ -543,7 +539,17 @@ async fn change(
             return forbidden("only the owning department may change this case");
         }
     }
-    if let Some(next) = change.status.filter(|s| *s != current) {
+    // Ignore repeated values only after checking permissions for every requested field.
+    change.status = change.status.filter(|s| *s != current);
+    change.priority = change.priority.filter(|p| found["priority"] != p.as_str());
+    change.assignee = change
+        .assignee
+        .map(|a| a.trim().to_owned())
+        .filter(|a| a != found["assignee"].as_str().unwrap_or_default());
+    if change.status.is_none() && change.assignee.is_none() && change.priority.is_none() {
+        return invalid("nothing to change");
+    }
+    if let Some(next) = change.status {
         if !current.may_become(next) {
             return invalid(format!(
                 "a {} case cannot become {}",

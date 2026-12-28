@@ -433,6 +433,19 @@ async fn a_waiting_case_stops_its_clock() {
             .parse::<jiff::Timestamp>()
             .unwrap()
     };
+    for body in [
+        json!({"status":"new"}),
+        json!({"priority":"normal","assignee":" "}),
+    ] {
+        let response = w
+            .server
+            .patch(&case)
+            .add_header("authorization", agent.clone())
+            .json(&body)
+            .await;
+        assert_eq!(response.status_code().as_u16(), 422, "{body}");
+    }
+    assert!(w.get(&asker, &case).await.1["first_response_at"].is_null());
     let before = resolve_due(&change(json!({"status": "waiting"})).await);
 
     // Nothing runs out while it waits, however long.
@@ -455,6 +468,7 @@ async fn a_waiting_case_stops_its_clock() {
     assert_eq!(resumed["waiting_since"], Value::Null);
 
     // New targets keep the time already allowed for.
+    assert!(change(json!({"priority": "urgent"})).await["resolve_due"].is_null());
     let again = change(json!({"priority": "normal"})).await;
     let apart = resolve_due(&again).duration_since(before).as_mins();
     assert!((179..=181).contains(&apart), "{apart}");
