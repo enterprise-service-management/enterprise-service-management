@@ -9,7 +9,7 @@
 | `/` | Assistant (suggestions, "did this help"); catalogue grouped by department |
 | `/request/[key]` | Form from the item's fields; `when` visibility; hidden fields not sent; 422 per field |
 | `/cases` | List; filters for status, queue, own requests |
-| `/cases/[id]` | Details, form answers, status change, tasks (approve, reject, done), comments (internal for the owning department), assets and links read only; copes with the tasks-only answer for restricted cases |
+| `/cases/[id]` | Details, form answers, status change, assignee and priority (owning department), tasks (approve, reject, done), comments (internal for the owning department), assets and links read only; copes with the tasks-only answer for restricted cases |
 | `/tasks` | Ready tasks of the caller's departments |
 | `/knowledge` | Read; department staff and administrators add |
 | `/insight` | Figures per department, assistant counts, status-change bottlenecks (staff) |
@@ -36,7 +36,7 @@
 
 - A shared (Redis) store for direct OpenID Connect sessions; a demonstration mode.
 - Languages other than English.
-- Changing a case's assignee or priority; adding links or assets to a case.
+- Choosing an assignee by name; adding links or assets to a case.
 - Screens for assets and webhooks.
 - Listing or reactivating inactive catalogue items (the service lists only active ones); deleting anything.
 - Charts or a drawn process map (insight is tables).

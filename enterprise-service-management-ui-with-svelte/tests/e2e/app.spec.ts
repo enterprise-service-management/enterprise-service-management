@@ -171,6 +171,26 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
   await expect(page.getByRole("heading", { name: "Comments" })).toHaveCount(0);
 });
 
+test("an agent takes a case and raises its priority", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  const save = page.getByRole("button", { name: "Save assignment" });
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Assign to me" }).click();
+  await page.getByLabel("Priority").selectOption("urgent");
+  await save.click();
+  await expect
+    .poll(async () => {
+      const seen = await (await request.get(`${API}/__seen`)).json();
+      return seen.findLast((s: { method: string }) => s.method === "PATCH")
+        ?.body;
+    })
+    .toEqual({ assignee: "ada", priority: "urgent" });
+});
+
 test("the workflow builder publishes steps with dependencies", async ({
   page,
   request,

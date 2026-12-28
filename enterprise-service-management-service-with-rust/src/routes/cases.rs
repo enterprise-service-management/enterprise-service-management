@@ -421,6 +421,31 @@ struct Change {
     priority: Option<Priority>,
 }
 
+/// Refuses a change that could not be right whoever asked for it.
+fn acceptable(change: &Change, current: Status) -> Result<()> {
+    // Nothing asked is nothing done: it must not count as the first response.
+    if change.status.is_none() && change.assignee.is_none() && change.priority.is_none() {
+        return invalid("nothing to change");
+    }
+    // A finished case keeps the targets it was measured against.
+    if change.priority.is_some()
+        && matches!(
+            current,
+            Status::Resolved | Status::Closed | Status::Rejected | Status::Cancelled
+        )
+    {
+        return invalid("a finished case keeps its priority");
+    }
+    if change
+        .assignee
+        .as_ref()
+        .is_some_and(|a| a.chars().count() > 200)
+    {
+        return invalid("an assignee is at most 200 characters");
+    }
+    Ok(())
+}
+
 async fn change(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -432,6 +457,7 @@ async fn change(
     let (found, access) = load(&mut tx, &caller, case, true).await?;
     let current: Status = serde_json::from_value(found["status"].clone())?;
     let agent = access == Access::Agent;
+    acceptable(&change, current)?;
     if !agent {
         // A requester may withdraw, reopen or close their own case, and nothing else.
         let own = access == Access::Requester

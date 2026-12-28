@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  assignmentChange,
+  canReprioritise,
   canComment,
   statusChoices,
   taskDecisions,
@@ -55,5 +57,30 @@ describe("case actions", () => {
     expect(taskDecisions(task({ kind: "work" }), "ann", me)).toEqual(["done"]);
     expect(taskDecisions(task({ department: "it" }), "bob", me)).toEqual([]);
     expect(taskDecisions(task({ state: "pending" }), "bob", me)).toEqual([]);
+  });
+});
+
+describe("assignment", () => {
+  const found = { assignee: null, priority: "normal" as const };
+
+  it("sends only what differs, and nothing when nothing does", () => {
+    expect(assignmentChange(found, "  ", "normal")).toBeNull();
+    expect(assignmentChange(found, " sam ", "normal")).toEqual({
+      assignee: "sam",
+    });
+    expect(assignmentChange({ ...found, assignee: "sam" }, "", "high")).toEqual(
+      { assignee: "", priority: "high" },
+    );
+  });
+
+  it("keeps the priority of a finished case", () => {
+    expect(canReprioritise("in_progress")).toBe(true);
+    for (const status of [
+      "resolved",
+      "closed",
+      "rejected",
+      "cancelled",
+    ] as const)
+      expect(canReprioritise(status)).toBe(false);
   });
 });

@@ -9,5 +9,8 @@ row-level multi-tenancy.
 Sign-on as in Project Portfolio Management: emailed magic link, optional federated SSO, optional direct OpenID
 Connect; the service accepts the authentication service's tokens and a provider's.
 
+The case page sets the assignee and priority. A finished case keeps its priority, and an empty change is refused
+(it used to count as the first response).
+
 Not done or not verified: see [spec §14](spec/14-implementation-status.md). No load, failover or restore testing; no
 real Slack, Entra ID or mail gateway; no independent security review.

@@ -303,6 +303,23 @@ async fn an_approval_can_be_refused_but_never_by_the_requester() {
     let (_, seen) = w.get(&other, &case).await;
     assert_eq!(seen["status"], "rejected");
     assert_eq!(seen["tasks"][1]["state"], "skipped");
+
+    // Nothing asked is refused; a finished case keeps its priority but may change hands.
+    for (change, expected) in [
+        (json!({}), 422),
+        (json!({"priority": "urgent"}), 422),
+        (json!({"assignee": "x".repeat(201)}), 422),
+        (json!({"assignee": "hana"}), 200),
+    ] {
+        let response = w
+            .server
+            .patch(&case)
+            .add_header("authorization", other.clone())
+            .json(&change)
+            .await;
+        assert_eq!(response.status_code().as_u16(), expected, "{change}");
+    }
+    assert_eq!(w.get(&other, &case).await.1["assignee"], "hana");
     w.database.close().await;
 }
 

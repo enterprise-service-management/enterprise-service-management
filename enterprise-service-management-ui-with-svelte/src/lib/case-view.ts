@@ -1,7 +1,7 @@
 // Who is offered what on a case. The service decides; this only avoids
 // offering what it would refuse.
 
-import type { CaseDetail, Me, Status, Task } from "./api/types.js";
+import type { CaseDetail, Me, Priority, Status, Task } from "./api/types.js";
 
 /** Mirrors `Status::may_become` in domain/src/case.rs. */
 const NEXT: Record<Status, Status[]> = {
@@ -38,4 +38,21 @@ export function taskDecisions(
   if (task.kind === "work") return ["done"];
   // No one approves their own request.
   return requester === me.sub ? [] : ["approve", "reject"];
+}
+
+/** A finished case keeps its priority, so the targets it was measured against stand. */
+export const canReprioritise = (status: Status): boolean =>
+  !["resolved", "closed", "rejected", "cancelled"].includes(status);
+
+/** Only what differs from the case is sent; `null` when nothing does. */
+export function assignmentChange(
+  found: { assignee?: string | null; priority: Priority },
+  assignee: string,
+  priority: Priority,
+): { assignee?: string; priority?: Priority } | null {
+  const change: { assignee?: string; priority?: Priority } = {};
+  const who = assignee.trim();
+  if (who !== (found.assignee ?? "")) change.assignee = who;
+  if (priority !== found.priority) change.priority = priority;
+  return Object.keys(change).length > 0 ? change : null;
 }

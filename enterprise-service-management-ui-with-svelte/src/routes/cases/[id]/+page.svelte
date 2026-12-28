@@ -1,8 +1,14 @@
 <script lang="ts">
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { Status, Task } from "#lib/api/types.js";
-  import { canComment, statusChoices, taskDecisions } from "#lib/case-view.js";
+  import type { Priority, Status, Task } from "#lib/api/types.js";
+  import {
+    assignmentChange,
+    canComment,
+    canReprioritise,
+    statusChoices,
+    taskDecisions,
+  } from "#lib/case-view.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { dateTime, words } from "#lib/format.js";
   import type { PageData } from "./$types";
@@ -15,6 +21,11 @@
   const fields = $derived(Object.entries(found.form_data ?? {}));
 
   let next = $state("");
+  // Start from the case, and follow it again after each save or navigation.
+  let assignee = $derived(found.assignee ?? "");
+  let priority = $derived(found.priority);
+  const change = $derived(assignmentChange(found, assignee, priority));
+  const priorities: Priority[] = ["low", "normal", "high", "urgent"];
   let body = $state("");
   let internal = $state(false);
   let notes = $state<Record<string, string>>({});
@@ -44,6 +55,11 @@
     event.preventDefault();
     if (next && (await send("", "PATCH", { status: next as Status })))
       next = "";
+  }
+
+  async function assign(event: SubmitEvent) {
+    event.preventDefault();
+    if (change) await send("", "PATCH", change);
   }
 
   async function comment(event: SubmitEvent) {
@@ -136,6 +152,34 @@
       </select>
     </label>
     <button type="submit" class="button" disabled={busy}>Change status</button>
+  </form>
+{/if}
+
+{#if found.can_work}
+  <h2>Assignment</h2>
+  <form onsubmit={assign} class="row">
+    <label class="field">
+      Assignee (user id; empty for nobody)
+      <input bind:value={assignee} maxlength="200" />
+    </label>
+    {#if me && assignee !== me.sub}
+      <button type="button" class="button" onclick={() => (assignee = me.sub)}>
+        Assign to me
+      </button>
+    {/if}
+    {#if canReprioritise(found.status)}
+      <label class="field">
+        Priority
+        <select bind:value={priority}>
+          {#each priorities as level (level)}
+            <option value={level}>{words(level)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    <button type="submit" class="button" disabled={busy || !change}>
+      Save assignment
+    </button>
   </form>
 {/if}
 
