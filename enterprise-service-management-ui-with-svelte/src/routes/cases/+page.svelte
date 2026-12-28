@@ -11,12 +11,9 @@
 
   let { data }: { data: PageData } = $props();
 
-  // svelte-ignore state_referenced_locally
-  let status = $state(data.filter.status);
-  // svelte-ignore state_referenced_locally
-  let queue = $state(data.filter.queue);
-  // svelte-ignore state_referenced_locally
-  let mine = $state(data.filter.mine);
+  let status = $derived(data.filter.status);
+  let queue = $derived(data.filter.queue);
+  let mine = $derived(data.filter.mine);
 
   function apply(event: SubmitEvent) {
     event.preventDefault();

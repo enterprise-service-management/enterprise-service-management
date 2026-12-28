@@ -22,6 +22,9 @@
 | `/admin/webhooks` | List, add (secret shown once) and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
+Changing case id clears drafts for the previous case, including notes on tasks with the same key.
+Case list filters follow the URL when moving through browser history.
+
 ## Security
 
 - Sign-on is [root spec §7.2a](../../spec/07-non-functional-requirements.md). The browser holds only `__Host-mxi_*`

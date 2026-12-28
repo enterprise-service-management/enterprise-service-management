@@ -163,7 +163,9 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
     page.getByRole("button", { name: "Approve: Approve laptop" }),
   ).toBeVisible();
   await expect(page.getByText("(internal note)")).toBeVisible();
-  await page.goto(`/cases/${RESTRICTED}`);
+  await page.getByLabel("Note for Approve laptop").fill("Private draft");
+  await page.getByRole("link", { name: "Case 2" }).click();
+  await expect(page.getByLabel("Note for Set up account")).toHaveValue("");
   await expect(page.getByText("This is a restricted case.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Mark done: Set up account" }),
@@ -278,6 +280,12 @@ test("an administrator adds and removes a webhook", async ({
 test("the case list is read a page at a time", async ({ page }) => {
   await signIn(page);
   await page.goto("/cases?queue=busy");
+  const queue = page.getByLabel("Queue");
+  await queue.fill("quiet");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/queue=quiet$/);
+  await page.goBack();
+  await expect(queue).toHaveValue("busy");
   const pages = page.getByRole("navigation", { name: "Pages of cases" });
   await expect(page.getByRole("link", { name: "Busy case 50" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Busy case 51" })).toHaveCount(0);

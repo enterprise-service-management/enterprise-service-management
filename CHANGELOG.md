@@ -8,6 +8,8 @@
 
 Case updates that change nothing return 422 and leave the first response and targets alone. Concurrent edits from two browsers were not tested.
 
+Navigating to another case clears drafts. The case list restores filters with browser history. Tested with stand-ins in Chromium only.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
