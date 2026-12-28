@@ -28,8 +28,11 @@ pub(super) fn routes() -> Routes {
         .add("/webhooks/{id}", delete(remove_webhook))
 }
 
-async fn me(caller: Caller) -> Result<Response> {
+async fn me(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let unread = super::notifications::unread(&mut tx, &caller).await?;
     format::json(json!({
+        "unread_notifications": unread,
         "sub": caller.sub, "tenant": caller.tenant, "departments": caller.departments, "admin": caller.admin,
     }))
 }

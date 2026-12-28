@@ -448,6 +448,26 @@ async fn list(
     format::json(rows)
 }
 
+/// Expose only the number through the inbox. A task-only viewer gets no other case data.
+pub(super) async fn notification_number(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    case: uuid::Uuid,
+) -> Result<i64> {
+    let (found, access) = load(tx, caller, case, false).await?;
+    if found["restricted"] == true && access != Access::Requester {
+        audit::record(
+            tx,
+            &caller.sub,
+            "case.read",
+            &case.to_string(),
+            json!({"via":"notification","tasks_only":access == Access::Tasks}),
+        )
+        .await?;
+    }
+    found["number"].as_i64().ok_or(Error::NotFound)
+}
+
 async fn show(
     State(ctx): State<AppContext>,
     caller: Caller,

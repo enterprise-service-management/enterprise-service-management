@@ -7,7 +7,8 @@ Open work, in suggested order. Tick with what was not built.
   federated link against a configured authentication service.
 - [x] T-2 Gateway email intake with MIME parsing, threading, loop protection and replies (§6.3a). No
   direct SMTP, attachments or quoted-history removal. Not tested with a live mail gateway.
-- [ ] T-3 Notifications to requesters and agents.
+- [x] T-3 In-app notifications for requesters and agents (§6.14). No push, automatic email alerts or
+  backfill of earlier events.
 - [ ] T-4 Delegation and absence cover for approvers.
 - [ ] T-5 Retention, erasure and legal hold, keeping the audit chain verifiable.
 - [x] T-6 Public holidays by date. No automatic imports. Case and task targets pause while waiting (§6.6).

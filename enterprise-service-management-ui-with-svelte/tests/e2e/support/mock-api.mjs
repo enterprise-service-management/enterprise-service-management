@@ -235,6 +235,7 @@ const gets = {
 };
 
 let seen = [];
+const readBy = new Set();
 
 http
   .createServer((req, res) => {
@@ -257,7 +258,31 @@ http
       const body = text ? JSON.parse(text) : null;
       if (req.method !== "GET")
         seen.push({ method: req.method, path: url.pathname, body });
-      if (url.pathname === "/api/me") return send(200, me);
+      if (url.pathname === "/api/me")
+        return send(200, {
+          ...me,
+          unread_notifications: readBy.has(me.sub) ? 0 : 1,
+        });
+      if (
+        url.pathname === "/api/notifications/n1/read" &&
+        req.method === "POST"
+      ) {
+        readBy.add(me.sub);
+        return send(200, {});
+      }
+      if (url.pathname === "/api/notifications" && req.method === "GET") {
+        return send(200, [
+          {
+            id: "n1",
+            case_id: id,
+            case_number: 1,
+            kind: "case.commented",
+            state: null,
+            created_at: "2027-01-04T09:00:00Z",
+            read: readBy.has(me.sub),
+          },
+        ]);
+      }
       if (req.method === "GET") {
         // The administrators' list, which includes what has been withdrawn.
         if (

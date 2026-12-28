@@ -1,9 +1,11 @@
 // Who is offered what on a case. The service decides; this only avoids
 // offering what it would refuse.
 
+import { words } from "./format.js";
 import { PAGE_SIZE } from "./paging.js";
 import type {
   CaseDetail,
+  InboxEntry,
   Me,
   Priority,
   Relation,
@@ -105,4 +107,34 @@ export function listPath(filter: CaseFilter, page: number): string {
   query.set("limit", String(PAGE_SIZE + 1));
   if (page > 1) query.set("offset", String((page - 1) * PAGE_SIZE));
   return `/cases?${query}`;
+}
+
+/** Inbox text uses only the event and its recorded state. */
+export function notificationText({
+  kind,
+  state,
+}: Pick<InboxEntry, "kind" | "state">): string {
+  switch (kind) {
+    case "case.created":
+      return "Case opened";
+    case "case.assigned":
+      return "Assigned to you";
+    case "case.commented":
+      return "New public comment";
+    case "case.status_changed":
+      return `Status changed to ${words(state ?? "").toLowerCase()}`;
+    case "case.priority_changed":
+      return `Priority changed to ${words(state ?? "").toLowerCase()}`;
+    case "task.ready":
+      return "Work ready for your department";
+    case "approval.ready":
+      return "Approval ready for your department";
+    case "sla.warning":
+    case "sla.breach": {
+      const target = state === "response" ? "Response" : "Resolution";
+      return `${target} target ${kind === "sla.warning" ? "approaching" : "breached"}`;
+    }
+    default:
+      return "Case updated";
+  }
 }

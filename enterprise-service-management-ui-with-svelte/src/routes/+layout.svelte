@@ -73,6 +73,16 @@
   </nav>
   <div class="header-end">
     {#if data.me}
+      <a
+        href="/notifications"
+        aria-current={current("/notifications") ? "page" : undefined}
+        data-sveltekit-preload-data="off"
+        data-sveltekit-reload
+      >
+        Notifications{#if data.me.unread_notifications}
+          <strong>({data.me.unread_notifications} unread)</strong>
+        {/if}
+      </a>
       <span>{data.me.sub}</span>
       <form
         method="POST"
@@ -192,6 +202,9 @@
     align-items: center;
     gap: 0.75rem;
     margin-inline-start: auto;
+  }
+  .header-end a {
+    padding-block: 0.5rem;
   }
   .header-end form {
     margin: 0;

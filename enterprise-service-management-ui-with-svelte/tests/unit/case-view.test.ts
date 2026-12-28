@@ -5,6 +5,7 @@ import {
   linkView,
   listPath,
   listQuery,
+  notificationText,
   canComment,
   statusChoices,
   taskDecisions,
@@ -132,5 +133,37 @@ describe("pages of cases", () => {
     for (const bad of [null, "", "0", "-2", "1.5", "x", "1e99"])
       expect(pageNumber(bad)).toBe(1);
     expect(pageNumber("4")).toBe(4);
+  });
+});
+
+describe("inbox", () => {
+  it("names the event using its state at the time", () => {
+    expect(
+      notificationText({ kind: "case.status_changed", state: "in_progress" }),
+    ).toBe("Status changed to in progress");
+    expect(
+      notificationText({ kind: "case.priority_changed", state: "urgent" }),
+    ).toBe("Priority changed to urgent");
+    expect(notificationText({ kind: "sla.warning", state: "response" })).toBe(
+      "Response target approaching",
+    );
+    expect(notificationText({ kind: "sla.breach", state: "resolve" })).toBe(
+      "Resolution target breached",
+    );
+    expect(notificationText({ kind: "approval.ready", state: null })).toBe(
+      "Approval ready for your department",
+    );
+    expect(notificationText({ kind: "task.ready", state: null })).toBe(
+      "Work ready for your department",
+    );
+    expect(notificationText({ kind: "case.assigned", state: null })).toBe(
+      "Assigned to you",
+    );
+    expect(notificationText({ kind: "case.created", state: null })).toBe(
+      "Case opened",
+    );
+    expect(notificationText({ kind: "unknown", state: null })).toBe(
+      "Case updated",
+    );
   });
 });

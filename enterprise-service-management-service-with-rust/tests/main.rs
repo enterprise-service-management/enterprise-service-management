@@ -753,6 +753,26 @@ async fn breaches_escalate_once_and_analytics_and_assistant_answer() {
         0
     );
 
+    let notices = w.get(&hr, "/api/notifications").await.1;
+    assert_eq!(
+        notices
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["kind"] == "sla.breach")
+            .count(),
+        2
+    );
+    let owner_only = w.who("hana", "acme", &[]);
+    assert_eq!(
+        w.get(&owner_only, "/api/notifications")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let (_, summary) = w.get(&hr, "/api/analytics/summary").await;
     assert_eq!(summary["departments"][0]["breached"], 1);
     assert_eq!(w.get(&hr, "/api/analytics/process").await.0, 200);
@@ -1065,6 +1085,126 @@ async fn email_round_trip_is_private_threaded_and_retryable() {
     for hidden in ["Our reply", "Message one", "asker@example.org", "private"] {
         assert!(!log.contains(hidden));
     }
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn inbox_follows_current_roles_and_keeps_personal_receipts() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let hr = w.who("agent", "acme", &["dept=hr"]);
+    let second = w.who("colleague", "acme", &["dept=hr"]);
+    let it = w.who("tech", "acme", &["dept=it"]);
+    let admin = w.who("admin", "acme", &["access=admin"]);
+    let requester = w.who("asker", "acme", &[]);
+    let former = w.who("agent", "acme", &[]);
+    let elsewhere = w.who("agent", "elsewhere", &["dept=hr"]);
+    let made = w.ok(&requester,"/api/requests",
+        json!({"catalogue_key":"new-starter","subject":"Confidential subject","form":{"name":"Secret"}})).await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let inbox = async |who: &str| {
+        let (status, rows) = w.get(who, "/api/notifications").await;
+        assert_eq!(status, 200, "{rows}");
+        rows
+    };
+    let unread = async |who: &str| {
+        w.get(who, "/api/me").await.1["unread_notifications"]
+            .as_i64()
+            .unwrap()
+    };
+    let initial = inbox(&hr).await;
+    assert_eq!(initial[0]["kind"], "approval.ready");
+    assert_eq!(initial[1]["kind"], "case.created");
+    assert_eq!(initial[1]["case_number"], made["number"]);
+    assert_eq!(unread(&hr).await, 2);
+    assert_eq!(unread(&requester).await, 1);
+    let also_hr = w.who("asker", "acme", &["dept=hr"]);
+    assert_eq!(unread(&also_hr).await, 1);
+    assert_eq!(
+        w.get(&hr, "/api/notifications?limit=1&offset=1").await.1,
+        json!([initial[1]])
+    );
+    assert_eq!(w.get(&hr, "/api/notifications?limit=201").await.0, 422);
+    let mark = format!(
+        "/api/notifications/{}/read",
+        initial[0]["id"].as_str().unwrap()
+    );
+    for who in [&it, &admin, &elsewhere, &former] {
+        assert_eq!(inbox(who).await, json!([]));
+        assert_eq!(unread(who).await, 0);
+        assert_eq!(w.post(who, &mark, json!({})).await.0, 404);
+    }
+    assert_eq!(w.post(&requester, &mark, json!({})).await.0, 404);
+    for _ in 0..2 {
+        w.ok(&hr, &mark, json!({})).await;
+    }
+    assert_eq!(inbox(&hr).await[0]["read"], true);
+    assert_eq!(unread(&hr).await, 1);
+    assert_eq!(inbox(&second).await[0]["read"], false);
+    assert_eq!(unread(&second).await, 2);
+    let comments = format!("{case}/comments");
+    w.ok(
+        &hr,
+        &comments,
+        json!({"body":"Private note","internal":true}),
+    )
+    .await;
+    assert_eq!(unread(&requester).await, 1);
+    assert_eq!(unread(&second).await, 2);
+    w.ok(&hr, &comments, json!({"body":"Public reply"})).await;
+    assert_eq!(unread(&hr).await, 1);
+    assert_eq!(inbox(&requester).await[0]["kind"], "case.commented");
+    w.ok(&requester, &comments, json!({"body":"Thank you"}))
+        .await;
+    assert_eq!(unread(&requester).await, 2);
+    assert_eq!(unread(&hr).await, 2);
+    let patch = w
+        .server
+        .patch(&case)
+        .add_header("authorization", hr.clone())
+        .json(&json!({"assignee":"agent","priority":"high"}))
+        .await;
+    assert_eq!(patch.status_code(), 200);
+    assert_eq!(unread(&hr).await, 4);
+    assert_eq!(unread(&second).await, 5);
+    assert_eq!(inbox(&hr).await[1]["kind"], "case.assigned");
+    assert_eq!(inbox(&requester).await[0]["state"], "high");
+    assert_eq!(inbox(&former).await, json!([]));
+    w.ok(
+        &hr,
+        &format!("{case}/tasks/approve"),
+        json!({"decision":"approve"}),
+    )
+    .await;
+    let tasks = inbox(&it).await;
+    assert_eq!(tasks.as_array().unwrap().len(), 1);
+    assert_eq!(tasks[0]["kind"], "task.ready");
+    assert_eq!(tasks[0]["case_id"], made["id"]);
+    assert_eq!(inbox(&requester).await[0]["state"], "in_progress");
+    let rows = inbox(&hr).await.to_string();
+    for content in [
+        "Confidential",
+        "Secret",
+        "Private note",
+        "Public reply",
+        "Thank you",
+        "asker",
+    ] {
+        assert!(!rows.contains(content));
+    }
+    let log = w.get(&admin, "/api/audit").await.1;
+    let log = log.as_array().unwrap();
+    assert_eq!(
+        log.iter()
+            .filter(|r| r["action"] == "notification.read")
+            .count(),
+        1
+    );
+    assert!(log.iter().any(|r| r["action"] == "case.read"
+        && r["actor"] == "tech"
+        && r["detail"]["via"] == "notification"));
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }

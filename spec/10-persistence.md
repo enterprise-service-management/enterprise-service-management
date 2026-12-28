@@ -2,6 +2,10 @@
 
 PostgreSQL 19; migrations in the service's `migrations/`, run by sqlx. Never edit a released one.
 
+PostgreSQL triggers record one notification in the same transaction as the audited event. A receipt in
+`notification_reads` records one person's acknowledgement. Both tables have forced tenant row security.
+The inbox uses current department membership, including when counting unread entries.
+
 Threaded email stores Message-IDs, the gateway subject, the sender mailbox and provisioned user id in
 `case_mail`. The same table tracks delivery of selected comments. The message text lives in the case or
 comment only. Raw MIME and attachments are discarded.

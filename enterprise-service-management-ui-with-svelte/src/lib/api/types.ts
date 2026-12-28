@@ -7,6 +7,17 @@ export interface Me {
   tenant: string;
   departments: string[];
   admin: boolean;
+  unread_notifications?: number;
+}
+
+export interface InboxEntry {
+  id: string;
+  case_id: string;
+  case_number: number;
+  kind: string;
+  state: string | null;
+  created_at: string;
+  read: boolean;
 }
 
 export interface Department {

@@ -54,3 +54,11 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.12 Knowledge.** A department's staff write its articles; everyone in the tenant may read them.
 - **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time; assistant
   outcomes; a directly-follows map of status changes ordered by median wait.
+- **6.14 Notifications.** The in-app inbox starts with events after installation. The requester and owning
+  department see case creation, status and priority changes and other people's public comments, including
+  email replies. Internal notes generate nothing. A new assignee is notified only if in the owning department.
+  The owning department sees SLA warnings and breaches. Ready work and approvals go to the step's department,
+  excluding the requester for approvals. Membership is checked at read time. Administration alone grants
+  no notifications. A person qualifying twice sees one entry.
+  Entries show a timestamp, event and case number linked to the usual case view. No subject, comment,
+  task title or form data appears. Marking an entry read affects only the caller and is idempotent.

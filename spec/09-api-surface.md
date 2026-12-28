@@ -11,7 +11,9 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 
 | Method and path | Who |
 | --- | --- |
-| GET /api/me | any |
+| GET /api/me | any, includes `unread_notifications` |
+| GET /api/notifications | caller's inbox, newest first, `limit` 1–200 (default 50) and `offset` (default 0) |
+| POST /api/notifications/{id}/read | recipient with write access, 404 if unseen |
 | GET, POST /api/departments | any; admin |
 | GET, POST /api/workflows | any; admin |
 | GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
@@ -35,6 +37,13 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature |
 | /scim/v2/Users, /scim/v2/Users/{id} | admin |
+
+### Notifications
+
+Each inbox entry has `id`, `case_id`, `case_number`, `kind`, `state`, `created_at` and `read`. The state
+records the new priority or status, or the SLA target (`response` or `resolve`). Other entries have null
+state. The list and unread count use the same audience rules (§6.14). Opening a case leaves its entries
+unread until the reader acknowledges them. New arrivals can shift the page boundaries.
 
 ### Email gateway
 

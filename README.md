@@ -24,6 +24,12 @@ also needs one of those: see [its README](enterprise-service-management-ui-with-
 The API is published on port 1241; set `ESM_PORT` if that is taken, and point `ESM_API_URL` at it for the seed
 script and the UI. The person who raises a request cannot approve it, so a second HR user approves.
 
+## Notifications
+
+Open **Notifications** in the top bar to see case updates, public comments and work waiting for your team.
+Select a case number to open the case. **Mark as read** updates your count alone. Use **Refresh** to get
+new arrivals. Notifications start when the inbox migration is applied.
+
 ## Email conversations
 
 A trusted mail gateway can post raw messages for provisioned senders and collect replies. Use a dedicated

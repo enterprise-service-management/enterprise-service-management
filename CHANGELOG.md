@@ -22,6 +22,10 @@ Added raw mail intake, duplicate and automated message handling, requester threa
 replies through the original gateway. Only uniquely provisioned senders can use raw mail. The parsed
 endpoint remains available. No SMTP client, attachments or live mail gateway testing.
 
+Requesters and agents have an in-app inbox and personal unread counts. Case updates, public comments,
+assignments, ready tasks and SLA alerts link back to cases. No push or automatic email delivery, historical
+backfill or load testing.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

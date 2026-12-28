@@ -412,6 +412,28 @@ test("navigation is a top bar behind a leftmost hamburger", async ({
   );
 });
 
+test("personal notifications show new activity and link to the case", async ({
+  page,
+}) => {
+  await signIn(page, "sam@example.org");
+  await page.getByRole("link", { name: /Notifications.*1 unread/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Notifications" }),
+  ).toBeVisible();
+  await expect(page.getByText("New public comment")).toBeVisible();
+  await expect(page.getByText("Unread", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Mark as read for case 1/ }).click();
+  await expect(page.getByText("Notification marked as read.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Notifications", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText("Notifications refreshed.")).toBeVisible();
+  await expect(page.getByText("Read", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Case 1", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/cases/${CASE}$`));
+});
+
 test("cases, audit and documents show the service's answers, under a theme", async ({
   page,
 }) => {
@@ -444,6 +466,7 @@ const pages = [
   `/cases/${CASE}`,
   `/cases/${RESTRICTED}`,
   "/tasks",
+  "/notifications",
   "/knowledge",
   "/insight",
   "/documents",
