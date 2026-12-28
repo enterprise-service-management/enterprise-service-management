@@ -3,7 +3,7 @@
 One front door for requests to HR, finance, legal, facilities and IT: a service catalogue, cases, cross-department
 workflows with approvals, SLAs, self-service answers, a tamper-evident audit log and analytics. Multi-tenant.
 
-**Version 0.1.0, unreleased.** Not production ready. [What is and is not built](spec/14-implementation-status.md).
+**Version 0.1.0.** Not production ready. [What is and is not built](spec/14-implementation-status.md).
 
 ## Try it
 

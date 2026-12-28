@@ -1,6 +1,6 @@
 ## 14. Implementation status
 
-Version 0.1.0, unreleased. "Partly" says what is missing.
+Version 0.1.0, released 2026-12-28. "Partly" says what is missing.
 
 | Brief | State |
 | --- | --- |
