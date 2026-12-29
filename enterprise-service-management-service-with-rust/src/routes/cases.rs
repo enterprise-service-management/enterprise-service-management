@@ -48,6 +48,7 @@ pub(super) fn routes() -> Routes {
             delete(associations::detach_asset),
         )
         .add("/cases/{id}/tasks/{key}", post(complete))
+        .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/tasks", get(my_tasks))
 }
 
@@ -598,6 +599,15 @@ async fn show(
         ).bind(case).fetch_one(&mut *tx).await?;
         found["can_email"] = threaded.into();
     }
+    if access == Access::Requester {
+        let rated: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM case_satisfaction WHERE case_id = $1)",
+        )
+        .bind(case)
+        .fetch_one(&mut *tx)
+        .await?;
+        found["satisfaction_rated"] = rated.into();
+    }
     tx.commit().await?;
     found["tasks"] = tasks.into();
     found["comments"] = comments.into();
@@ -605,6 +615,54 @@ async fn show(
     found["assets"] = assets.into();
     found["can_work"] = (access == Access::Agent).into();
     format::json(found)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SatisfactionInput {
+    rating: i16,
+}
+
+/// Records one 1–5 requester satisfaction rating on a resolved or closed case (§6.13).
+/// Individual scores are never written to the audit log or exposed to agents.
+async fn record_satisfaction(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<SatisfactionInput>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, true).await?;
+    if access != Access::Requester {
+        return forbidden("only the requester may rate this case");
+    }
+    if !matches!(found["status"].as_str(), Some("resolved" | "closed")) {
+        return invalid("only a resolved or closed case can be rated");
+    }
+    if !(1..=5).contains(&input.rating) {
+        return invalid("rating must be from 1 to 5");
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO case_satisfaction (case_id, rating) VALUES ($1, $2) ON CONFLICT (case_id) DO NOTHING",
+    )
+    .bind(case)
+    .bind(input.rating)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        return invalid("satisfaction already recorded for this case");
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.satisfaction_recorded",
+        &case.to_string(),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
 }
 
 /// Explains the visibility rules in effect for a case (§6.11, §7.2).

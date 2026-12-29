@@ -101,6 +101,15 @@
   }
 
   let confirmation = $state("");
+  let rating = $state("5");
+  let ratedNow = $state(false);
+
+  async function submitRating(event: SubmitEvent) {
+    event.preventDefault();
+    if (await send("/satisfaction", "POST", { rating: Number(rating) })) {
+      ratedNow = true;
+    }
+  }
 
   async function setHold(held: boolean) {
     if (
@@ -308,6 +317,29 @@
     </label>
     <button type="submit" class="button" disabled={busy}>Change status</button>
   </form>
+{/if}
+
+{#if me && found.requester === me.sub && (found.status === "resolved" || found.status === "closed")}
+  <h2>Satisfaction</h2>
+  {#if found.satisfaction_rated || ratedNow}
+    <p role="status">Thank you for rating this case.</p>
+  {:else}
+    <form onsubmit={submitRating} class="row">
+      <label class="field">
+        How satisfied were you with the outcome?
+        <select bind:value={rating}>
+          <option value="5">5 — Very satisfied</option>
+          <option value="4">4 — Satisfied</option>
+          <option value="3">3 — Neutral</option>
+          <option value="2">2 — Dissatisfied</option>
+          <option value="1">1 — Very dissatisfied</option>
+        </select>
+      </label>
+      <button type="submit" class="button" disabled={busy}>
+        Submit rating
+      </button>
+    </form>
+  {/if}
 {/if}
 
 {#if found.can_work}

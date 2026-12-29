@@ -4,6 +4,22 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+/// Minimum responses required before a department's satisfaction average is reported.
+pub const MIN_SURVEY_GROUP: usize = 5;
+
+/// Average rating (1.0–5.0, rounded to 2 decimal places) and response count,
+/// suppressed (`None`) when fewer than [`MIN_SURVEY_GROUP`] responses exist.
+#[must_use]
+pub fn satisfaction(ratings: &[u8]) -> Option<(usize, f64)> {
+    if ratings.len() < MIN_SURVEY_GROUP {
+        return None;
+    }
+    let sum: u64 = ratings.iter().map(|&r| u64::from(r)).sum();
+    #[allow(clippy::cast_precision_loss)]
+    let mean = (sum as f64 / ratings.len() as f64 * 100.0).round() / 100.0;
+    Some((ratings.len(), mean))
+}
+
 /// The nearest-rank percentile of `values`, or none for no values.
 #[must_use]
 pub fn percentile(values: &[i64], percent: u8) -> Option<i64> {
@@ -58,6 +74,13 @@ pub fn process_map(mut rows: Vec<(String, String, i64)>) -> Vec<Edge> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn satisfaction_suppresses_small_groups() {
+        assert_eq!(satisfaction(&[]), None);
+        assert_eq!(satisfaction(&[5, 4, 5, 3]), None);
+        assert_eq!(satisfaction(&[5, 4, 5, 3, 4]), Some((5, 4.2)));
+    }
 
     #[test]
     fn percentiles_by_nearest_rank() {

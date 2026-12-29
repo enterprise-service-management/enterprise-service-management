@@ -276,6 +276,8 @@ const gets = {
         with_targets: 3,
         median_resolve_seconds: 3600,
         p90_resolve_seconds: 90000,
+        satisfaction_responses: 5,
+        satisfaction_average: 4.2,
       },
     ],
     assistant: { asked: 2, helped: 1, not_helped: 1 },

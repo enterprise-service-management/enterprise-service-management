@@ -223,6 +223,7 @@ export interface CaseDetail {
   assets: { id: string; tag: string; name: string; kind: string }[];
   can_work: boolean;
   can_email?: boolean;
+  satisfaction_rated?: boolean;
 }
 
 export interface Article {
@@ -252,6 +253,8 @@ export interface Summary {
     with_targets: number;
     median_resolve_seconds: number | null;
     p90_resolve_seconds: number | null;
+    satisfaction_responses?: number | null;
+    satisfaction_average?: number | null;
   }[];
   assistant: { asked: number; helped: number; not_helped: number };
 }

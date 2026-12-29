@@ -19,7 +19,7 @@
         <th scope="col">With targets</th><th scope="col">Breached</th>
         <th scope="col">Median time to resolve</th><th scope="col">
           90th percentile time to resolve
-        </th>
+        </th><th scope="col">Satisfaction</th>
       </tr>
     </thead>
     <tbody>
@@ -32,13 +32,22 @@
           <td>{duration(d.median_resolve_seconds)}</td><td>
             {duration(d.p90_resolve_seconds)}
           </td>
+          <td>
+            {d.satisfaction_average != null && d.satisfaction_responses != null
+              ? `${d.satisfaction_average.toFixed(1)} / 5 (${d.satisfaction_responses})`
+              : "—"}
+          </td>
         </tr>
       {:else}
-        <tr><td colspan="7">No cases to report.</td></tr>
+        <tr><td colspan="8">No cases to report.</td></tr>
       {/each}
     </tbody>
   </table>
 </div>
+<p>
+  Satisfaction averages are shown only for departments with at least 5
+  responses.
+</p>
 
 <h2>Assistant</h2>
 <p>

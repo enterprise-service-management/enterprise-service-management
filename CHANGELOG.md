@@ -79,6 +79,12 @@ Staff can list visible cases attached to an asset (`GET /api/assets/{id}/cases` 
 action on `/admin/assets`), using the same visibility and restricted-subject rules as the case
 list. Browser tests used stand-ins.
 
+Requesters can submit a one-time 1–5 satisfaction rating on resolved or closed cases
+(`POST /api/cases/{id}/satisfaction`). Individual scores are never audited or exposed;
+department averages in `/api/analytics/summary` and `/insight` are suppressed below 5 responses.
+Apply migration `20261229000005_case_satisfaction.sql` before rollout. Browser tests used
+stand-ins and a production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

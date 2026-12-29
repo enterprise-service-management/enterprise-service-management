@@ -82,8 +82,10 @@ Delivery state is in [§14](14-implementation-status.md).
   status, task departments and their scope, and active approval cover for named approvals).
   Inspecting a restricted case is audited as a read.
 - **6.12 Knowledge.** A department's staff write its articles; everyone in the tenant may read them.
-- **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time; assistant
-  outcomes; a directly-follows map of status changes ordered by median wait.
+- **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time,
+  and requester satisfaction averages (1–5 rating submitted once by the requester on a resolved or closed case,
+  suppressed as null whenever a department has fewer than 5 responses, and never exposed individually);
+  assistant outcomes; a directly-follows map of status changes ordered by median wait.
 - **6.14 Notifications.** The in-app inbox starts with events after installation. The requester and owning
   department see case creation, status and priority changes and other people's public comments, including
   email replies. Internal notes generate nothing. A new assignee is notified only if in the owning department.

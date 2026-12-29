@@ -1128,6 +1128,38 @@
         }
       }
     },
+    "/api/cases/{id}/satisfaction": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "rateCaseSatisfaction",
+        "summary": "Submit a 1–5 satisfaction rating for a resolved or closed case",
+        "description": "Requester only, once per case. Individual scores are not exposed; department averages require at least 5 responses.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SatisfactionInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/tasks/{key}": {
       "post": {
         "tags": ["Tasks"],
@@ -2576,6 +2608,14 @@
           }
         }
       },
+      "SatisfactionInput": {
+        "type": "object",
+        "required": ["rating"],
+        "properties": {
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5 }
+        },
+        "additionalProperties": false
+      },
       "Completion": {
         "type": "object",
         "required": ["decision"],
@@ -2734,7 +2774,8 @@
           },
           "can_work": { "type": "boolean" },
           "can_email": { "type": "boolean" },
-          "legal_hold": { "type": "boolean" }
+          "legal_hold": { "type": "boolean" },
+          "satisfaction_rated": { "type": "boolean" }
         }
       },
       "CoverInput": {
@@ -2836,7 +2877,9 @@
                 "breached",
                 "with_targets",
                 "median_resolve_seconds",
-                "p90_resolve_seconds"
+                "p90_resolve_seconds",
+                "satisfaction_responses",
+                "satisfaction_average"
               ],
               "properties": {
                 "department": { "type": "string" },
@@ -2845,7 +2888,9 @@
                 "breached": { "type": "integer" },
                 "with_targets": { "type": "integer" },
                 "median_resolve_seconds": { "type": ["integer", "null"] },
-                "p90_resolve_seconds": { "type": ["integer", "null"] }
+                "p90_resolve_seconds": { "type": ["integer", "null"] },
+                "satisfaction_responses": { "type": ["integer", "null"] },
+                "satisfaction_average": { "type": ["number", "null"] }
               }
             }
           },

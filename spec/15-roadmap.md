@@ -25,7 +25,7 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | Room and equipment booking | GLPI | Planned |
 | Major incident mode and status page | FreeITSM | Planned |
 | Impact analysis over assets and services | iTop | Partly: visible cases per asset built; no CMDB service graph |
-| Satisfaction surveys with small-group suppression | GLPI | Planned |
+| Satisfaction surveys with small-group suppression | GLPI | Built (1–5 requester rating on resolved/closed cases; suppressed below 5 responses) |
 | Test-to-production configuration promotion | GLPI | Planned |
 | Live chat, virtual agent, telephony | commercial comparison | Planned |
 | Customer's own AI tenant for data residency | commercial comparison | Planned, with the language model (OQ-3) |

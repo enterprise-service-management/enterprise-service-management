@@ -40,6 +40,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | DELETE /api/cases/{id}/links/{to}/{relation} | remove this outgoing link under the access rules in §6.7 |
 | DELETE /api/cases/{id}/assets/{asset} | detach one asset by UUID, administrator in the owning department |
 | POST /api/cases/{id}/tasks/{key} | the task's department |
+| POST /api/cases/{id}/satisfaction | requester on a resolved or closed case, once (`rating` 1–5) |
 | GET /api/tasks | ready tasks of the caller's departments, named approvals limited to eligible decision makers |
 | GET /api/approval-cover | caller's current and future arrangements |
 | PUT /api/approval-cover | set or replace own cover in one department |

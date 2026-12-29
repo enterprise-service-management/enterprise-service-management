@@ -37,8 +37,9 @@ async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Respon
         "SELECT jsonb_build_object('department', d.key, 'open', c.resolved_at IS NULL, \
            'seconds', extract(epoch FROM c.resolved_at - c.created_at)::bigint, \
            'breached', EXISTS (SELECT 1 FROM escalations e WHERE e.case_id = c.id AND e.level = 'breach'), \
-           'targeted', c.response_due IS NOT NULL) \
+           'targeted', c.response_due IS NOT NULL, 'rating', s.rating) \
          FROM cases c JOIN departments d ON d.id = c.department_id \
+         LEFT JOIN case_satisfaction s ON s.case_id = c.id \
          WHERE $1::jsonb ? d.key OR ($2 AND NOT d.restricted) ORDER BY d.key",
     )
     .bind(caller.departments_json())
@@ -50,12 +51,19 @@ async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Respon
         .map(|group| {
             let count = |k: &str| group.iter().filter(|c| c[k] == true).count();
             let times: Vec<i64> = group.iter().filter_map(|c| c["seconds"].as_i64()).collect();
+            let ratings: Vec<u8> = group
+                .iter()
+                .filter_map(|c| c["rating"].as_u64().and_then(|r| u8::try_from(r).ok()))
+                .collect();
+            let sat = analytics::satisfaction(&ratings);
             json!({
                 "department": group.first().map(|c| c["department"].clone()),
                 "total": group.len(), "open": count("open"), "breached": count("breached"),
                 "with_targets": count("targeted"),
                 "median_resolve_seconds": analytics::percentile(&times, 50),
                 "p90_resolve_seconds": analytics::percentile(&times, 90),
+                "satisfaction_responses": sat.map(|(n, _)| n),
+                "satisfaction_average": sat.map(|(_, avg)| avg),
             })
         })
         .collect();

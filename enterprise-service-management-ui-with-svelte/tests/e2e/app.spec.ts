@@ -700,6 +700,8 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   ).toBeAttached();
   await page.goto("/cases");
   await expect(page.getByRole("link", { name: "Laptop please" })).toBeVisible();
+  await page.goto("/insight");
+  await expect(page.getByRole("cell", { name: "4.2 / 5 (5)" })).toBeVisible();
   await page.goto("/audit");
   await expect(
     page.getByRole("cell", { name: "department.created" }),

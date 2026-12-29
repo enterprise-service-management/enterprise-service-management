@@ -6,7 +6,7 @@ In place: tenant isolation, restricted departments, logged reads of restricted c
 no storage of assistant questions, ids-only webhooks and opt-in case retention (§6.15).
 
 Erasure removes the live case, tasks and notes, comments, mail records, status history, escalations,
-links, asset associations, inbox entries and read receipts. Analytics then exclude that case.
+links, asset associations, satisfaction rating, inbox entries and read receipts. Analytics then exclude that case.
 The audit log (including actor ids), webhook events carrying ids, Message-ID fingerprints,
 independent records such as users and assets, external copies and backups remain. This is case
 erasure only. It does not erase a person's entire history or manage backup retention.

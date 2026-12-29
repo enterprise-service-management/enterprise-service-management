@@ -2842,3 +2842,125 @@ async fn asset_impact_lists_only_visible_cases_and_masks_restricted_subjects() {
     assert_eq!(it_list[0]["subject"], "New starter");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn satisfaction_surveys_suppress_small_groups_and_never_expose_individual_scores() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin", "dept=it"]);
+    let requester = w.who("mo", "acme", &[]);
+    let stranger = w.who("sam", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "fault", "name": "Fault", "department": "it"}),
+    )
+    .await;
+
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        let made = w
+            .ok(
+                &requester,
+                "/api/requests",
+                json!({"catalogue_key": "fault", "subject": format!("Issue {i}")}),
+            )
+            .await;
+        let id = made["id"].as_str().unwrap().to_owned();
+        if i == 0 {
+            // Open case cannot be rated yet.
+            assert_eq!(
+                w.post(
+                    &requester,
+                    &format!("/api/cases/{id}/satisfaction"),
+                    json!({"rating": 5})
+                )
+                .await
+                .0,
+                422
+            );
+        }
+        let moved = w
+            .server
+            .patch(&format!("/api/cases/{id}"))
+            .add_header("authorization", &admin)
+            .json(&json!({"status": "resolved"}))
+            .await;
+        assert_eq!(moved.status_code(), 200);
+        ids.push(id);
+    }
+
+    let first = format!("/api/cases/{}/satisfaction", ids[0]);
+    assert_eq!(w.post(&stranger, &first, json!({"rating": 5})).await.0, 404);
+    assert_eq!(w.post(&admin, &first, json!({"rating": 5})).await.0, 403);
+    assert_eq!(
+        w.post(&requester, &first, json!({"rating": 6})).await.0,
+        422
+    );
+
+    // First 4 ratings: department summary suppresses count and average as null.
+    for (id, rating) in ids[..4].iter().zip([5, 4, 5, 3]) {
+        assert_eq!(
+            w.post(
+                &requester,
+                &format!("/api/cases/{id}/satisfaction"),
+                json!({"rating": rating})
+            )
+            .await,
+            (200, json!({}))
+        );
+    }
+    assert_eq!(
+        w.post(&requester, &first, json!({"rating": 1})).await.0,
+        422
+    );
+    assert_eq!(
+        w.get(&requester, &format!("/api/cases/{}", ids[0])).await.1["satisfaction_rated"],
+        true
+    );
+    assert!(
+        w.get(&admin, &format!("/api/cases/{}", ids[0]))
+            .await
+            .1
+            .get("satisfaction_rated")
+            .is_none()
+    );
+    let (_, suppressed) = w.get(&admin, "/api/analytics/summary").await;
+    assert_eq!(
+        suppressed["departments"][0]["satisfaction_responses"],
+        Value::Null
+    );
+    assert_eq!(
+        suppressed["departments"][0]["satisfaction_average"],
+        Value::Null
+    );
+
+    // 5th rating reaches the threshold (5) and reveals the aggregate average (21 / 5 = 4.2).
+    assert_eq!(
+        w.post(
+            &requester,
+            &format!("/api/cases/{}/satisfaction", ids[4]),
+            json!({"rating": 4})
+        )
+        .await,
+        (200, json!({}))
+    );
+    let (_, summary) = w.get(&admin, "/api/analytics/summary").await;
+    assert_eq!(summary["departments"][0]["satisfaction_responses"], 5);
+    assert_eq!(summary["departments"][0]["satisfaction_average"], 4.2);
+
+    // Audit records the event without individual rating scores.
+    let log = w.get(&admin, "/api/audit").await.1;
+    let recorded: Vec<_> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "case.satisfaction_recorded")
+        .collect();
+    assert_eq!(recorded.len(), 5);
+    assert!(recorded.iter().all(|e| e["detail"] == json!({})));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
