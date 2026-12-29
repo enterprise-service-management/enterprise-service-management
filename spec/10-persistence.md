@@ -32,3 +32,8 @@ Database triggers, not only code, make the audit log append-only, published work
 request's content fixed. The migration creates the role `esm_app` and grants it to the migrating user; a service that
 connects as a different user needs `GRANT esm_app TO <user>`. The `tenants` table is not row-secured: it holds only
 ids and case counters.
+
+Planned persistence upgrades (keeping forced tenant RLS intact): PostgreSQL `tsvector` generated indexes for
+fast bilingual full-text search across catalogue items, knowledge articles and visible cases, optional
+`pgvector` embeddings for local semantic duplicate detection, and optional `sqlx` offline compile-time query
+verification.

@@ -35,3 +35,6 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | Site/building hierarchy, maintenance windows & access clearances on assets | facilities & field operations | Planned |
 | Shared-services & statutory templates (HR SML, Facilities & Estates, FOI/complaints) | public-sector shared services | Planned |
 | Sovereign deployment kits & procurement packs (DPIA, ISO 27001, Cyber Essentials Plus) | public-sector procurement | Planned |
+| Keyboard-first agent console (`Cmd+K` palette, inline triage) & SSE live queue / collision presence | SvelteKit + Lily + Postgres SSE | Planned |
+| PostgreSQL `tsvector` bilingual search & optional `pgvector` local duplicate detection | PostgreSQL native search | Planned |
+| Built-in Microsoft Graph / IMAP+SMTP mail worker & Entra ID / LDAP department/manager sync | zero-friction shared-services onboarding | Planned |

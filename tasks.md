@@ -153,3 +153,26 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 - [ ] Sovereign deployment kits: published container images, Helm chart and Podman Quadlet / on-premises single-command deployment bundles.
 - [ ] Pre-completed procurement & assurance pack in-repo: draft DPIA template, ISO 27001 / Cyber Essentials Plus control mapping, and API security architecture pack.
 - [ ] Collaborative public-good governance docs (roadmap co-ownership, support/integration SLA model, keeping zero per-agent licensing friction under the existing multi-licence).
+
+## Shared-services IT wedge & architecture enhancements
+
+Concrete 90-day MVP focus for a central shared-services IT desk, building on ESM's existing
+SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architecture.md) and
+[§10](spec/10-persistence.md)).
+
+### Keyboard-first agent console & live updates (no WebSockets / no Redis)
+- [ ] `Cmd+K` / `Ctrl+K` command palette (using Lily's `Command` component) for instant jump to cases, queues, catalogue items and actions.
+- [ ] Inline case triage on `/cases` (quick assign, priority and status actions without leaving the queue).
+- [ ] Server-Sent Events (SSE) endpoint through the BFF for live queue updates and privacy-safe agent collision warnings ("Agent X is viewing/replying", sending only opaque presence after `load()` visibility checks — never restricted case content).
+- [ ] Split-pane catalogue and bilingual KB editor with live form preview and "translation stale" flags.
+
+### PostgreSQL-native search, deduplication & query safety
+- [ ] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).
+- [ ] Optional `pgvector` local semantic duplicate-ticket detection (tenant-isolated, opt-in, no external API call).
+- [ ] Evaluate `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the existing live PostgreSQL integration tests.
+
+### Zero-friction directory, email & federated queue operations
+- [ ] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact).
+- [ ] Built-in Microsoft Graph API and IMAP/SMTP mail worker reusing `domain/src/email.rs` (eliminating the need for a separate external mail gateway).
+- [ ] Native Entra ID / LDAP directory sync mapping departments, locations, managers and language flags automatically (extending SCIM 2.0).
+- [ ] Evaluate embedding the BFF or shipping a 15-minute single-command Podman/Compose quickstart for sovereign on-prem VMs (never exposing bearer tokens to the browser).

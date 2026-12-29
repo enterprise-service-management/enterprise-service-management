@@ -16,3 +16,9 @@ identity provider → SCIM
   and removes expired rate counters and retry records. Events are written in the same transaction
   as the change.
 - **8.4** AI is a later, replaceable component: today's assistant is lexical and runs with no model or external call.
+- **8.5 Deployment & live updates.** The current deployment is a tight two-container Podman Compose unit
+  (Rust Axum service + SvelteKit BFF, backed by PostgreSQL 19) so access tokens never reach the browser.
+  Planned enhancements keep PostgreSQL as the only shared backing store: Server-Sent Events (SSE) backed
+  by PostgreSQL `LISTEN/NOTIFY` or short leases for live queue updates and privacy-safe agent collision
+  warnings (no WebSocket/Redis infrastructure required), and optional built-in Microsoft Graph / IMAP+SMTP
+  mail workers reusing the existing MIME threading core.
