@@ -11,7 +11,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | Low-code workflow builder | Built for steps, named approvals with absence cover, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
 | Cross-departmental orchestration | Built |
 | Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. Holiday dates set manually. In-app alerts for agents. No holiday feeds |
-| Pre-built enterprise integrations | Not built: signed webhooks and the API only. No SAP, ServiceNow, CRM or HCM connector |
+| Pre-built enterprise integrations | Signed webhooks and an API with a tested [OpenAPI document](09-api-surface.md). No SAP, ServiceNow, CRM or HCM connector |
 | SSO, provisioning, RBAC | Partly: magic-link and OpenID Connect sign-on, token attributes and SCIM users. No SAML; no SCIM groups; direct OIDC sessions are held in one UI process |
 | Audit trails and compliance | Case retention, holds, erasure and audit verification, within §12's limits |
 | High availability and multi-tenancy | Partly: multi-tenant and stateless. No deployment manifests, backups, failover or disaster recovery |

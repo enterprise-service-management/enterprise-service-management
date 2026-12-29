@@ -33,6 +33,9 @@ Added opt-in case retention by department, legal holds and confirmed case erasur
 chain keeps actor ids. No subject-wide erasure, backup deletion or live gateway testing. Browser
 tests use stand-ins.
 
+Published the OpenAPI 3.1 document in the repository and at authenticated GET /api/openapi.json.
+Tests compare it with the service route table. No generated SDKs or exhaustive payload validation.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

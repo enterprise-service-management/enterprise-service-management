@@ -1631,3 +1631,49 @@ async fn retention_is_opt_in_and_waits_for_final_status_and_recent_comments() {
     assert_eq!(w.get(&root, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn openapi_is_guarded_and_its_examples_open_a_case() {
+    let w = world().await;
+    let path = "/api/openapi.json";
+    w.server.get(path).await.assert_status_unauthorized();
+    let reader = w.who("reader", "acme", &[]);
+    let response = w
+        .server
+        .get(path)
+        .add_header("authorization", reader.clone())
+        .await;
+    response
+        .assert_status_ok()
+        .assert_header("content-type", "application/json");
+    assert_eq!(response.text(), include_str!("../openapi.json"));
+    let doc: Value = response.json();
+    let example = |path: &str, method: &str| {
+        doc["paths"][path][method]["requestBody"]["content"]["application/json"]["example"].clone()
+    };
+    let owner = w.who("owner", "acme", &["access=admin", "dept=ops"]);
+    for path in ["/api/departments", "/api/workflows", "/api/catalogue"] {
+        w.ok(&owner, path, example(path, "post")).await;
+    }
+    let request = "/api/requests";
+    let made = w.ok(&reader, request, example(request, "post")).await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    w.ok(
+        &reader,
+        &format!("{case}/comments"),
+        example("/api/cases/{id}/comments", "post"),
+    )
+    .await;
+    w.ok(
+        &owner,
+        &format!("{case}/tasks/approve"),
+        example("/api/cases/{id}/tasks/{key}", "post"),
+    )
+    .await;
+    let (status, detail) = w.get(&reader, &case).await;
+    assert_eq!(status, 200);
+    assert_eq!(detail["status"], "resolved");
+    assert_eq!(detail["comments"].as_array().unwrap().len(), 1);
+    w.database.close().await;
+}

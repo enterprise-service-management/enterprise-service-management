@@ -24,6 +24,19 @@ also needs one of those: see [its README](enterprise-service-management-ui-with-
 The API is published on port 1241; set `ESM_PORT` if that is taken, and point `ESM_API_URL` at it for the seed
 script and the UI. The person who raises a request cannot approve it, so a second HR user approves.
 
+## API reference
+
+The [OpenAPI document](enterprise-service-management-service-with-rust/openapi.json) covers the HTTP service.
+To save the copy served by the demo above, use its development token. On another instance, use any
+valid bearer token for that service.
+
+```sh
+curl -fsS -H "Authorization: Bearer $ADMIN" http://127.0.0.1:1241/api/openapi.json -o esm-api.json
+```
+
+Update the document with each API change. The service tests compare it with the mounted routes,
+including health probes and SCIM. See [the API spec](spec/09-api-surface.md) for access and usage details.
+
 ## Notifications
 
 Open **Notifications** in the top bar to see case updates, public comments and work waiting for your team.

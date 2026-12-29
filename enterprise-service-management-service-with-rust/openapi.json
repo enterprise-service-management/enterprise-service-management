@@ -1,0 +1,2641 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Enterprise Service Management",
+    "version": "0.1.0",
+    "description": "Use the service origin as the base URL. A bearer token identifies one tenant. Changes require write access. Administrative changes also require administrator access. Department membership controls case visibility. Requests are limited to 2 MB."
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/_health/live": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "live",
+        "summary": "Check that the process responds",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/_health/ready": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "ready",
+        "summary": "Check readiness to serve requests",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/Problem" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/_health/startup": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "startup",
+        "summary": "Check that startup has finished",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Health" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/Problem" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": ["Service"],
+        "operationId": "getOpenApi",
+        "summary": "Download the OpenAPI 3.1 document",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["openapi", "info", "paths"],
+                  "properties": {
+                    "openapi": { "type": "string" },
+                    "info": { "type": "object" },
+                    "paths": { "type": "object" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": ["Service"],
+        "operationId": "getIdentity",
+        "summary": "Read your tenant, roles and unread count",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Identity" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": ["Inbox"],
+        "operationId": "listNotifications",
+        "summary": "List your inbox, newest first",
+        "parameters": [
+          { "$ref": "#/components/parameters/InboxLimit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Notification" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "tags": ["Inbox"],
+        "operationId": "readNotification",
+        "summary": "Mark one visible notification as read for yourself",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/departments": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listDepartments",
+        "summary": "List tenant departments",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Department" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "addDepartment",
+        "summary": "Create a department",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DepartmentInput" },
+              "example": {
+                "key": "ops",
+                "name": "Operations",
+                "restricted": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Identifier" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/retention": {
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "setRetention",
+        "summary": "Set or disable automatic case erasure",
+        "description": "Administrators in the department only. An enabled policy also applies to existing eligible cases.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Retention" },
+              "example": { "department": "ops", "retention_days": 0 }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/workflows": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listWorkflows",
+        "summary": "List published workflow versions",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Workflow" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "publishWorkflow",
+        "summary": "Publish a new workflow version",
+        "description": "Administrator access required. Existing cases keep their steps.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowInput" },
+              "example": {
+                "key": "review",
+                "name": "Review",
+                "steps": [
+                  {
+                    "key": "approve",
+                    "title": "Review request",
+                    "department": "ops",
+                    "kind": "approval"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Published" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/catalogue": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listCatalogue",
+        "summary": "List active catalogue items",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Administrators can include inactive items."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CatalogueItem" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "saveCatalogueItem",
+        "summary": "Create or replace a catalogue item",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CatalogueInput" },
+              "example": {
+                "key": "equipment",
+                "name": "Equipment request",
+                "department": "ops",
+                "workflow_key": "review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["key"],
+                  "properties": { "key": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/sla-policies": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listPolicies",
+        "summary": "List service level policies",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Policy" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "savePolicy",
+        "summary": "Set department targets for one priority",
+        "description": "Administrator access required. Omitting the calendar uses clock time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PolicyInput" },
+              "example": {
+                "department": "ops",
+                "priority": "normal",
+                "response_minutes": 60,
+                "resolve_minutes": 480
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/assets": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listAssets",
+        "summary": "List assets by tag",
+        "description": "Staff access required.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CatalogueLimit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Asset" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "addAsset",
+        "summary": "Register an asset with a unique tag",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AssetInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Identifier" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/webhooks": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listWebhooks",
+        "summary": "List webhook subscriptions without secrets",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Webhook" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "addWebhook",
+        "summary": "Register a webhook and return its secret once",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WebhookInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookCreated" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/webhooks/{id}": {
+      "delete": {
+        "tags": ["Administration"],
+        "operationId": "removeWebhook",
+        "summary": "Remove a webhook and its pending deliveries",
+        "description": "Administrator access required.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/requests": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "submitRequest",
+        "summary": "Open a case from an active catalogue item",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Request" },
+              "example": {
+                "catalogue_key": "equipment",
+                "subject": "Request a monitor",
+                "form": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseCreated" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "listCases",
+        "summary": "List visible case headings by priority and target",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": { "$ref": "#/components/schemas/Status" }
+          },
+          {
+            "name": "queue",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Only cases you requested."
+          },
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CaseHeading" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "getCase",
+        "summary": "Read a visible case and its tasks",
+        "description": "A requester cannot see internal comments. An unseen case returns 404.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseDetail" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "tags": ["Cases"],
+        "operationId": "changeCase",
+        "summary": "Change case status, assignment or priority",
+        "description": "The owning team manages assignments and priority. Requesters can cancel their own open case, or reopen or close a resolved case. At least one field must change.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CaseChange" },
+              "example": { "status": "in_progress" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/comments": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "addComment",
+        "summary": "Add a public comment or internal note",
+        "description": "Requesters can add public comments. Only owning agents can add internal notes or queue a public email reply.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CommentInput" },
+              "example": { "body": "Please confirm the delivery date." }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/links": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "linkCases",
+        "summary": "Link a case to another visible case",
+        "description": "Owning agents only.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LinkInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/assets": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "attachAsset",
+        "summary": "Attach an asset by tag",
+        "description": "Owning agents only.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tag"],
+                "properties": { "tag": { "type": "string" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/legal-hold": {
+      "put": {
+        "tags": ["Cases"],
+        "operationId": "setLegalHold",
+        "summary": "Place or release a hold on a case",
+        "description": "Only administrators in the owning department may do this. A hold prevents erasure of this case and directly linked cases.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["legal_hold"],
+                "properties": { "legal_hold": { "type": "boolean" } },
+                "additionalProperties": false
+              },
+              "example": { "legal_hold": true }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/erase": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "eraseCase",
+        "summary": "Permanently erase an eligible case",
+        "description": "Only administrators in the owning department may do this. Confirm the case number. The case must be closed, cancelled or rejected. Holds and pending replies block erasure. Audit entries remain.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["number"],
+                "properties": { "number": { "type": "integer" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": ["Tasks"],
+        "operationId": "listTasks",
+        "summary": "List ready tasks for your departments",
+        "description": "Named approvals are limited to eligible decision makers.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Task" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/tasks/{key}": {
+      "post": {
+        "tags": ["Tasks"],
+        "operationId": "completeTask",
+        "summary": "Complete work or decide an approval",
+        "description": "The task must be ready and belong to your department. The requester cannot decide. A named approval requires the named agent or their current deputy.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Workflow step key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Completion" },
+              "example": { "decision": "approve" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/approval-cover": {
+      "get": {
+        "tags": ["Tasks"],
+        "operationId": "listCover",
+        "summary": "List your current and future approval cover",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Cover" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Tasks"],
+        "operationId": "saveCover",
+        "summary": "Arrange or replace a direct deputy in one department",
+        "description": "You must work in this department. Replacement takes effect immediately and returns a new id.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CoverInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Identifier" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/approval-cover/{id}/revoke": {
+      "post": {
+        "tags": ["Tasks"],
+        "operationId": "revokeCover",
+        "summary": "Revoke your approval cover by id",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/knowledge": {
+      "get": {
+        "tags": ["Knowledge"],
+        "operationId": "listArticles",
+        "summary": "List published articles by title",
+        "parameters": [
+          { "$ref": "#/components/parameters/CatalogueLimit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Article" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "addArticle",
+        "summary": "Publish a knowledge article",
+        "description": "Department staff or administrators only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArticleInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Identifier" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/assist": {
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "suggest",
+        "summary": "Find related articles and catalogue items",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["message"],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Up to 2000 UTF-8 bytes."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "example": { "message": "How do I request a monitor?" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Suggestions" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/assist/{id}/feedback": {
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "giveFeedback",
+        "summary": "Record whether your suggestions helped",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["helped"],
+                "properties": { "helped": { "type": "boolean" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/documents/extract": {
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "extractDocument",
+        "summary": "Extract fields with source line numbers",
+        "description": "Staff only. The document text is discarded.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 100000,
+                    "description": "Up to 100000 UTF-8 bytes."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Extracted" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/analytics/summary": {
+      "get": {
+        "tags": ["Analytics"],
+        "operationId": "summarise",
+        "summary": "Read case statistics and tenant assistant outcomes",
+        "description": "Staff see their own departments. Administrators also see unrestricted departments.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Summary" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/analytics/process": {
+      "get": {
+        "tags": ["Analytics"],
+        "operationId": "processMap",
+        "summary": "List status transitions by median time spent",
+        "description": "Staff see their own departments. Administrators also see unrestricted departments.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Transition" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/audit": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "listAudit",
+        "summary": "Read up to 200 audit entries",
+        "description": "Administrators only.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64", "default": 0 },
+            "description": "Return entries after this sequence number."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/AuditEntry" }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/audit/verify": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "verifyAudit",
+        "summary": "Verify the tenant audit chain",
+        "description": "Administrators only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Verification" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/channels/email": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "receiveParsedMail",
+        "summary": "Create an independent case from parsed mail",
+        "description": "Machine peers only. This endpoint does not thread replies.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ParsedMail" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseCreated" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/channels/email/raw": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "receiveRawMail",
+        "summary": "Open a case or append a threaded requester reply",
+        "description": "Machine peers only. Include a Message-ID and exactly one matching active SCIM sender. Replaying a receipt returns the existing case. Unknown, conflicting or erased threads return 404.",
+        "parameters": [
+          {
+            "name": "catalogue_key",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "X-ESM-Sender",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "format": "email" },
+            "description": "Gateway-verified bare sender address."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "message/rfc822": {
+              "schema": { "type": "string", "format": "binary" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseCreated" }
+              }
+            }
+          },
+          "204": { "description": "Automated message ignored" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/channels/email/replies/claim": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "claimReply",
+        "summary": "Claim the next queued email reply for five minutes",
+        "description": "Only the originating gateway can claim a reply. Keep its Message-ID on retries.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Reply" }
+              }
+            }
+          },
+          "204": { "description": "No reply available" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/channels/email/replies/{id}/delivered": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "acknowledgeReply",
+        "summary": "Acknowledge delivery of a claimed reply",
+        "description": "Only the originating gateway can acknowledge the id.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/channels/slack/command": {
+      "post": {
+        "tags": ["Channels"],
+        "operationId": "slackCommand",
+        "summary": "Suggest articles and requests privately to the Slack user",
+        "description": "Requires a configured workspace signing secret and tenant. Returns 404 when disabled.",
+        "security": [{ "slackSignature": [] }],
+        "parameters": [
+          {
+            "name": "X-Slack-Request-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "integer" },
+            "description": "Unix time in seconds within five minutes of server time."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": { "$ref": "#/components/schemas/SlackCommand" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SlackAnswer" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/scim/v2/Users": {
+      "get": {
+        "tags": ["SCIM"],
+        "operationId": "listUsers",
+        "summary": "List up to 500 provisioned users",
+        "description": "Administrators only.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Only userName eq \"value\" is supported."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Users" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["SCIM"],
+        "operationId": "provisionUser",
+        "summary": "Provision a user",
+        "description": "Administrators only. The first email address is stored. Users are active by default.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NewUser" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/User" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/scim/v2/Users/{id}": {
+      "get": {
+        "tags": ["SCIM"],
+        "operationId": "getUser",
+        "summary": "Read a provisioned user",
+        "description": "Administrators only.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/User" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "tags": ["SCIM"],
+        "operationId": "changeUser",
+        "summary": "Replace the active flag",
+        "description": "Administrators only.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ScimPatch" },
+              "example": {
+                "Operations": [
+                  { "op": "replace", "path": "active", "value": false }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/User" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "tags": ["SCIM"],
+        "operationId": "deactivateUser",
+        "summary": "Deactivate a user and retain the audit trail",
+        "description": "Administrators only.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "PASETO v4.public or an access token from a configured OpenID Connect provider."
+      },
+      "slackSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Slack-Signature",
+        "description": "Slack v0 request signature over the timestamp and raw command body."
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" },
+        "description": "Resource identifier."
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 200
+        }
+      },
+      "InboxLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      },
+      "CatalogueLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 500
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0
+        },
+        "description": "Number of visible rows to skip."
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "Request failed. Invalid input can return 422. An unseen resource returns 404. A missing or refused token returns 401 or 403.",
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          },
+          "text/plain": { "schema": { "type": "string" } }
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "required": ["title", "status"],
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "instance": { "type": "string" },
+          "code": { "type": "string" }
+        }
+      },
+      "Empty": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "Identifier": {
+        "type": "object",
+        "required": ["id"],
+        "properties": { "id": { "type": "string", "format": "uuid" } }
+      },
+      "CaseCreated": {
+        "type": "object",
+        "required": ["id", "number"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "number": { "type": "integer" }
+        }
+      },
+      "Priority": {
+        "type": "string",
+        "enum": ["low", "normal", "high", "urgent"]
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "new",
+          "in_progress",
+          "waiting",
+          "resolved",
+          "closed",
+          "rejected",
+          "cancelled"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "failed": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "Identity": {
+        "type": "object",
+        "required": [
+          "sub",
+          "tenant",
+          "departments",
+          "admin",
+          "unread_notifications"
+        ],
+        "properties": {
+          "sub": { "type": "string" },
+          "tenant": { "type": "string" },
+          "departments": { "type": "array", "items": { "type": "string" } },
+          "admin": { "type": "boolean" },
+          "unread_notifications": { "type": "integer" }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "case_number",
+          "kind",
+          "state",
+          "created_at",
+          "read"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "case_id": { "type": "string", "format": "uuid" },
+          "case_number": { "type": "integer" },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "case.created",
+              "case.assigned",
+              "case.status_changed",
+              "case.priority_changed",
+              "case.commented",
+              "task.ready",
+              "approval.ready",
+              "sla.warning",
+              "sla.breach"
+            ]
+          },
+          "state": { "type": ["string", "null"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "read": { "type": "boolean" }
+        }
+      },
+      "DepartmentInput": {
+        "type": "object",
+        "required": ["key", "name"],
+        "properties": {
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "restricted": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      },
+      "Department": {
+        "type": "object",
+        "required": ["id", "key", "name", "restricted", "retention_days"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "restricted": { "type": "boolean" },
+          "retention_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500
+          }
+        }
+      },
+      "Retention": {
+        "type": "object",
+        "required": ["department", "retention_days"],
+        "properties": {
+          "department": { "type": "string" },
+          "retention_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36500,
+            "description": "Full days after the final status or latest comment. Zero disables the policy."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Condition": {
+        "type": "object",
+        "required": ["field", "op", "value"],
+        "properties": {
+          "field": { "type": "string" },
+          "op": {
+            "type": "string",
+            "enum": ["eq", "ne", "gt", "lt", "contains"]
+          },
+          "value": {}
+        },
+        "additionalProperties": false
+      },
+      "Field": {
+        "type": "object",
+        "required": ["key", "label", "kind"],
+        "properties": {
+          "key": { "type": "string" },
+          "label": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "textarea",
+              "number",
+              "date",
+              "boolean",
+              "select",
+              "email"
+            ]
+          },
+          "required": { "type": "boolean" },
+          "options": { "type": "array", "items": { "type": "string" } },
+          "when": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Condition" }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoutingRule": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Condition" }
+          },
+          "queue": { "type": ["string", "null"] },
+          "priority": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/Priority" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Step": {
+        "type": "object",
+        "required": ["key", "title", "department"],
+        "properties": {
+          "key": { "type": "string" },
+          "title": { "type": "string" },
+          "department": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["work", "approval"],
+            "default": "work"
+          },
+          "approver": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Optional subject id for an approval step only."
+          },
+          "depends_on": { "type": "array", "items": { "type": "string" } },
+          "when": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Condition" }
+          },
+          "due_hours": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkflowInput": {
+        "type": "object",
+        "required": ["key", "name", "steps"],
+        "properties": {
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Step" },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "Workflow": {
+        "type": "object",
+        "required": ["id", "version", "key", "name", "steps"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "version": { "type": "integer" },
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "steps": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Step" },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        }
+      },
+      "Published": {
+        "type": "object",
+        "required": ["key", "version"],
+        "properties": {
+          "key": { "type": "string" },
+          "version": { "type": "integer" }
+        }
+      },
+      "CatalogueInput": {
+        "type": "object",
+        "required": ["key", "name", "department"],
+        "properties": {
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "department": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["request", "incident", "problem", "change"],
+            "default": "request"
+          },
+          "description": { "type": "string" },
+          "form": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Field" }
+          },
+          "routing": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RoutingRule" }
+          },
+          "workflow_key": { "type": ["string", "null"] },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "active": { "type": "boolean", "default": true }
+        },
+        "additionalProperties": false
+      },
+      "CatalogueItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "department",
+          "kind",
+          "description",
+          "form",
+          "routing",
+          "workflow_key",
+          "priority",
+          "active",
+          "department_id",
+          "department_name"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "department": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": ["request", "incident", "problem", "change"],
+            "default": "request"
+          },
+          "description": { "type": "string" },
+          "form": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Field" }
+          },
+          "routing": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RoutingRule" }
+          },
+          "workflow_key": { "type": ["string", "null"] },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "active": { "type": "boolean", "default": true },
+          "department_id": { "type": "string", "format": "uuid" },
+          "department_name": { "type": "string" }
+        }
+      },
+      "Calendar": {
+        "type": "object",
+        "required": ["time_zone", "start_hour", "end_hour"],
+        "properties": {
+          "time_zone": {
+            "type": "string",
+            "description": "IANA time zone name."
+          },
+          "start_hour": { "type": "integer", "minimum": 0, "maximum": 23 },
+          "end_hour": { "type": "integer", "minimum": 1, "maximum": 23 },
+          "holidays": {
+            "type": "array",
+            "items": { "type": "string", "format": "date" }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyInput": {
+        "type": "object",
+        "required": [
+          "department",
+          "priority",
+          "response_minutes",
+          "resolve_minutes"
+        ],
+        "properties": {
+          "department": { "type": "string" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "response_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "resolve_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "warn_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 80
+          },
+          "calendar": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/Calendar" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Policy": {
+        "type": "object",
+        "required": [
+          "department",
+          "priority",
+          "response_minutes",
+          "resolve_minutes",
+          "warn_percent",
+          "calendar",
+          "department_id"
+        ],
+        "properties": {
+          "department": { "type": "string" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "response_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "resolve_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 525600
+          },
+          "warn_percent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 80
+          },
+          "calendar": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/Calendar" },
+              { "type": "null" }
+            ]
+          },
+          "department_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "AssetInput": {
+        "type": "object",
+        "required": ["tag", "name", "kind"],
+        "properties": {
+          "tag": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "type": "string" },
+          "owner": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "Asset": {
+        "type": "object",
+        "required": ["id", "tag", "name", "kind", "owner"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "tag": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "type": "string" },
+          "owner": { "type": ["string", "null"] }
+        }
+      },
+      "WebhookInput": {
+        "type": "object",
+        "required": ["url", "events"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "HTTPS is required in production."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "case.created",
+                "case.status_changed",
+                "task.completed",
+                "sla.escalated",
+                "approval.decided"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "Webhook": {
+        "type": "object",
+        "required": ["id", "url", "events"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "HTTPS is required in production."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "case.created",
+                "case.status_changed",
+                "task.completed",
+                "sla.escalated",
+                "approval.decided"
+              ]
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "WebhookCreated": {
+        "type": "object",
+        "required": ["id", "secret"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "secret": {
+            "type": "string",
+            "description": "Signing secret returned only on creation."
+          }
+        }
+      },
+      "Request": {
+        "type": "object",
+        "required": ["catalogue_key"],
+        "properties": {
+          "catalogue_key": { "type": "string" },
+          "subject": { "type": "string" },
+          "description": { "type": "string" },
+          "form": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Answers keyed by active catalogue form fields."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CaseChange": {
+        "type": "object",
+        "properties": {
+          "status": { "$ref": "#/components/schemas/Status" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "assignee": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Subject id, or an empty string to clear the assignment."
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "CommentInput": {
+        "type": "object",
+        "required": ["body"],
+        "properties": {
+          "body": { "type": "string" },
+          "internal": { "type": "boolean", "default": false },
+          "email_reply": {
+            "type": "boolean",
+            "default": false,
+            "description": "Queue a public response to the originating mail gateway."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Comment": {
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "author",
+          "body",
+          "internal",
+          "created_at"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "case_id": { "type": "string", "format": "uuid" },
+          "author": { "type": "string" },
+          "body": { "type": "string" },
+          "internal": { "type": "boolean" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Relation": {
+        "type": "string",
+        "enum": ["relates_to", "caused_by", "duplicate_of", "resolved_by"]
+      },
+      "LinkInput": {
+        "type": "object",
+        "required": ["to", "relation"],
+        "properties": {
+          "to": { "type": "string", "format": "uuid" },
+          "relation": { "$ref": "#/components/schemas/Relation" }
+        },
+        "additionalProperties": false
+      },
+      "Link": {
+        "type": "object",
+        "required": [
+          "from_case",
+          "to_case",
+          "relation",
+          "from_number",
+          "to_number"
+        ],
+        "properties": {
+          "from_case": { "type": "string", "format": "uuid" },
+          "to_case": { "type": "string", "format": "uuid" },
+          "relation": { "$ref": "#/components/schemas/Relation" },
+          "from_number": { "type": "integer" },
+          "to_number": { "type": "integer" }
+        }
+      },
+      "Completion": {
+        "type": "object",
+        "required": ["decision"],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": ["done", "approve", "reject"]
+          },
+          "note": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Task": {
+        "type": "object",
+        "required": [
+          "id",
+          "case_id",
+          "key",
+          "title",
+          "department",
+          "kind",
+          "state",
+          "paused"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "case_id": { "type": "string", "format": "uuid" },
+          "case_number": { "type": "integer" },
+          "key": { "type": "string" },
+          "position": { "type": "integer" },
+          "title": { "type": "string" },
+          "department_id": { "type": "string", "format": "uuid" },
+          "department": { "type": "string" },
+          "kind": { "type": "string", "enum": ["work", "approval"] },
+          "state": {
+            "type": "string",
+            "enum": ["pending", "ready", "done", "rejected", "skipped"]
+          },
+          "approver": { "type": ["string", "null"] },
+          "can_decide": { "type": "boolean" },
+          "depends_on": { "type": "array", "items": { "type": "string" } },
+          "due_hours": { "type": ["integer", "null"] },
+          "due_at": { "type": ["string", "null"], "format": "date-time" },
+          "paused": { "type": "boolean" },
+          "completed_at": { "type": ["string", "null"], "format": "date-time" },
+          "completed_by": { "type": ["string", "null"] },
+          "note": { "type": ["string", "null"] }
+        }
+      },
+      "CaseHeading": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "priority",
+          "department",
+          "subject",
+          "kind",
+          "queue",
+          "assignee",
+          "created_at",
+          "response_due",
+          "resolve_due"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "number": { "type": "integer" },
+          "status": { "$ref": "#/components/schemas/Status" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "department": { "type": "string" },
+          "subject": { "type": "string" },
+          "kind": { "type": "string" },
+          "queue": { "type": "string" },
+          "assignee": { "type": ["string", "null"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "response_due": { "type": ["string", "null"], "format": "date-time" },
+          "resolve_due": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "CaseDetail": {
+        "description": "Restricted cases viewed through another department’s task contain only the heading and that department’s tasks. Only owning administrators receive legal_hold.",
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "priority",
+          "department",
+          "subject",
+          "restricted",
+          "tasks",
+          "comments",
+          "links",
+          "assets",
+          "can_work"
+        ],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "number": { "type": "integer" },
+          "status": { "$ref": "#/components/schemas/Status" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "department": { "type": "string" },
+          "subject": { "type": "string" },
+          "kind": { "type": "string" },
+          "queue": { "type": "string" },
+          "assignee": { "type": ["string", "null"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "response_due": { "type": ["string", "null"], "format": "date-time" },
+          "resolve_due": { "type": ["string", "null"], "format": "date-time" },
+          "restricted": { "type": "boolean" },
+          "catalogue_item_id": { "type": "string", "format": "uuid" },
+          "catalogue_name": { "type": "string" },
+          "department_id": { "type": "string", "format": "uuid" },
+          "requester": { "type": "string" },
+          "description": { "type": "string" },
+          "form_data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Answers keyed by active catalogue form fields."
+          },
+          "channel": {
+            "type": "string",
+            "enum": ["portal", "email", "chat", "slack", "api"]
+          },
+          "first_response_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "resolved_at": { "type": ["string", "null"], "format": "date-time" },
+          "waiting_since": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "paused_minutes": { "type": "integer" },
+          "paused_seconds": { "type": "integer" },
+          "task_departments": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "tasks": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Task" }
+          },
+          "comments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Comment" }
+          },
+          "links": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Link" }
+          },
+          "assets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Asset" }
+          },
+          "can_work": { "type": "boolean" },
+          "can_email": { "type": "boolean" },
+          "legal_hold": { "type": "boolean" }
+        }
+      },
+      "CoverInput": {
+        "type": "object",
+        "required": ["department", "deputy", "ends_at"],
+        "properties": {
+          "department": { "type": "string" },
+          "deputy": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "starts_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Defaults to now. The start is inclusive."
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exclusive end, after the start and in the future."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Cover": {
+        "type": "object",
+        "required": ["id", "department", "deputy", "starts_at", "ends_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "department": { "type": "string" },
+          "deputy": { "type": "string" },
+          "starts_at": { "type": "string", "format": "date-time" },
+          "ends_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArticleInput": {
+        "type": "object",
+        "required": ["department", "title", "body"],
+        "properties": {
+          "department": { "type": "string" },
+          "title": { "type": "string" },
+          "body": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Article": {
+        "type": "object",
+        "required": ["id", "department_id", "title", "body", "published"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "department_id": { "type": ["string", "null"], "format": "uuid" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "published": { "type": "boolean" }
+        }
+      },
+      "Suggestions": {
+        "type": "object",
+        "required": ["id", "articles", "catalogue"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "articles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title", "body", "score"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "title": { "type": "string" },
+                "body": { "type": "string" },
+                "score": { "type": "number" }
+              }
+            }
+          },
+          "catalogue": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "name", "description", "score"],
+              "properties": {
+                "key": { "type": "string" },
+                "name": { "type": "string" },
+                "description": { "type": "string" },
+                "score": { "type": "number" }
+              }
+            }
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "required": ["departments", "assistant"],
+        "properties": {
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "department",
+                "total",
+                "open",
+                "breached",
+                "with_targets",
+                "median_resolve_seconds",
+                "p90_resolve_seconds"
+              ],
+              "properties": {
+                "department": { "type": "string" },
+                "total": { "type": "integer" },
+                "open": { "type": "integer" },
+                "breached": { "type": "integer" },
+                "with_targets": { "type": "integer" },
+                "median_resolve_seconds": { "type": ["integer", "null"] },
+                "p90_resolve_seconds": { "type": ["integer", "null"] }
+              }
+            }
+          },
+          "assistant": {
+            "type": "object",
+            "required": ["asked", "helped", "not_helped"],
+            "properties": {
+              "asked": { "type": "integer" },
+              "helped": { "type": "integer" },
+              "not_helped": { "type": "integer" }
+            }
+          }
+        }
+      },
+      "Transition": {
+        "type": "object",
+        "required": ["from", "to", "count", "median_seconds"],
+        "properties": {
+          "from": { "$ref": "#/components/schemas/Status" },
+          "to": { "$ref": "#/components/schemas/Status" },
+          "count": { "type": "integer" },
+          "median_seconds": { "type": "integer" }
+        }
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": [
+          "seq",
+          "at_micros",
+          "actor",
+          "action",
+          "subject",
+          "detail",
+          "prev_hash",
+          "hash"
+        ],
+        "properties": {
+          "seq": { "type": "integer" },
+          "at_micros": { "type": "integer" },
+          "actor": { "type": "string" },
+          "action": { "type": "string" },
+          "subject": { "type": "string" },
+          "detail": { "type": "object" },
+          "prev_hash": { "type": "string" },
+          "hash": { "type": "string" }
+        }
+      },
+      "Verification": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["intact", "entries"],
+            "properties": {
+              "intact": { "const": true },
+              "entries": { "type": "integer" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["intact", "first_bad_seq"],
+            "properties": {
+              "intact": { "const": false },
+              "first_bad_seq": { "type": "integer" }
+            }
+          }
+        ]
+      },
+      "Extracted": {
+        "type": "object",
+        "required": ["fields"],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["field", "value", "line"],
+              "properties": {
+                "field": { "type": "string" },
+                "value": { "type": "string" },
+                "line": { "type": "integer" }
+              }
+            }
+          }
+        }
+      },
+      "ParsedMail": {
+        "type": "object",
+        "required": ["from", "subject", "body", "catalogue_key"],
+        "properties": {
+          "from": { "type": "string" },
+          "subject": { "type": "string" },
+          "body": { "type": "string" },
+          "catalogue_key": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Reply": {
+        "type": "object",
+        "required": ["id", "to", "body", "message_id", "in_reply_to"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "to": { "type": "string" },
+          "body": { "type": "string" },
+          "message_id": { "type": "string" },
+          "in_reply_to": { "type": "string" }
+        }
+      },
+      "SlackCommand": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } }
+      },
+      "SlackAnswer": {
+        "type": "object",
+        "required": ["response_type", "text"],
+        "properties": {
+          "response_type": { "const": "ephemeral" },
+          "text": { "type": "string" }
+        }
+      },
+      "NewUser": {
+        "type": "object",
+        "required": ["userName"],
+        "properties": {
+          "userName": { "type": "string" },
+          "externalId": { "type": ["string", "null"] },
+          "displayName": { "type": "string" },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["value"],
+              "properties": {
+                "value": { "type": "string" },
+                "primary": { "type": "boolean" }
+              }
+            }
+          },
+          "active": { "type": "boolean" }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": [
+          "schemas",
+          "id",
+          "userName",
+          "externalId",
+          "displayName",
+          "emails",
+          "active"
+        ],
+        "properties": {
+          "schemas": { "type": "array", "items": { "type": "string" } },
+          "id": { "type": "string", "format": "uuid" },
+          "userName": { "type": "string" },
+          "externalId": { "type": ["string", "null"] },
+          "displayName": { "type": "string" },
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["value"],
+              "properties": {
+                "value": { "type": "string" },
+                "primary": { "type": "boolean" }
+              }
+            }
+          },
+          "active": { "type": "boolean" }
+        }
+      },
+      "Users": {
+        "type": "object",
+        "required": ["schemas", "totalResults", "Resources"],
+        "properties": {
+          "schemas": { "type": "array", "items": { "type": "string" } },
+          "totalResults": { "type": "integer" },
+          "Resources": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/User" }
+          }
+        }
+      },
+      "ScimPatch": {
+        "type": "object",
+        "required": ["Operations"],
+        "properties": {
+          "Operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["op", "value"],
+              "properties": {
+                "op": { "type": "string", "description": "Use replace." },
+                "path": {
+                  "type": "string",
+                  "description": "Use active, or omit and provide an object with an active field."
+                },
+                "value": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        { "type": "boolean" },
+                        { "type": "string", "enum": ["true", "false"] }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "required": ["active"],
+                      "properties": {
+                        "active": {
+                          "oneOf": [
+                            { "type": "boolean" },
+                            { "type": "string", "enum": ["true", "false"] }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}

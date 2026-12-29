@@ -1,6 +1,10 @@
 //! The HTTP API (spec §9).
 
-use axa::{Error, error::ErrorDetail, routes::Routes};
+use axa::{
+    Error,
+    error::ErrorDetail,
+    routes::{AppRoutes, Routes},
+};
 use axum::http::StatusCode;
 
 mod admin;
@@ -31,10 +35,26 @@ impl Page {
     }
 }
 
+/// All handlers, including the framework health probes, for both serving and contract tests.
+#[must_use]
+pub fn table() -> AppRoutes {
+    all()
+        .into_iter()
+        .fold(AppRoutes::with_default_routes(), AppRoutes::add_route)
+}
+
+async fn openapi(_caller: crate::auth::Caller) -> impl axum::response::IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        include_str!("../../openapi.json"),
+    )
+}
+
 /// Every route group.
 #[must_use]
 pub fn all() -> Vec<Routes> {
     vec![
+        Routes::new().add("/api/openapi.json", axum::routing::get(openapi)),
         admin::routes(),
         cases::routes(),
         cases::retention::routes(),

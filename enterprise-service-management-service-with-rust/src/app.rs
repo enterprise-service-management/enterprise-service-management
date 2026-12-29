@@ -5,7 +5,6 @@ use axa::{
     cli::{Cli, Command, DbCommand},
     config::{Defaults, MB},
     health::Checks,
-    routes::AppRoutes,
     server,
 };
 use axum::{Router, middleware::from_fn_with_state};
@@ -30,11 +29,7 @@ fn defaults() -> Defaults {
 /// When a route table is invalid.
 pub fn router(ctx: &AppContext, sign_on: impl Into<auth::Auth>) -> Result<Router> {
     let gate = auth::gate(sign_on.into());
-    let mut table = AppRoutes::with_default_routes();
-    for group in routes::all() {
-        table = table.add_route(group);
-    }
-    table.into_app_with(ctx.clone(), |router| {
+    routes::table().into_app_with(ctx.clone(), |router| {
         Ok(router.layer(from_fn_with_state(gate, auth::middleware)))
     })
 }

@@ -2,6 +2,11 @@
 
 JSON over HTTP; errors are RFC 9457 problems. `/_health/live`, `/_health/ready` and `/_health/startup` are open.
 
+The [OpenAPI 3.1 document](../enterprise-service-management-service-with-rust/openapi.json) describes
+the service, including health probes, SCIM, signed Slack commands and mail gateway operations.
+`GET /api/openapi.json` returns the same JSON file to an authenticated caller. It contains no
+tenant-specific data. Use the service origin as the base URL.
+
 Cases and ready tasks take `limit` (1–200, default 200) and `offset` (default 0). Assets and published
 articles use the same parameters with a default and maximum of 500. Offsets count only visible rows.
 For the audit log, pass the last sequence number as `after` for up to 200 further entries.
@@ -11,6 +16,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 
 | Method and path | Who |
 | --- | --- |
+| GET /api/openapi.json | any authenticated caller |
 | GET /api/me | any, includes `unread_notifications` |
 | GET /api/notifications | caller's inbox, newest first, `limit` 1–200 (default 50) and `offset` (default 0) |
 | POST /api/notifications/{id}/read | recipient with write access, 404 if unseen |
@@ -42,7 +48,8 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/replies/claim | originating gateway |
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature |
-| /scim/v2/Users, /scim/v2/Users/{id} | admin |
+| GET, POST /scim/v2/Users | admin |
+| GET, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
 
 ### Case retention
 

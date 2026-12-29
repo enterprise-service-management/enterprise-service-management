@@ -14,6 +14,7 @@ Open work, in suggested order. Tick with what was not built.
   No subject-wide erasure or deletion of backups and external copies.
 - [x] T-6 Public holidays by date. No automatic imports. Case and task targets pause while waiting (§6.6).
 - [x] T-7 Paging of cases, audit log, knowledge, assets and ready tasks. No snapshot across pages.
-- [ ] T-8 Published OpenAPI document checked in tests.
+- [x] T-8 Published OpenAPI 3.1 document checked against the service routes (§9). No generated
+  clients or exhaustive runtime validation of payloads.
 - [ ] T-9 Rate limits and idempotency keys.
 - [ ] T-10 Backup, restore drill and a high-availability deployment guide.
