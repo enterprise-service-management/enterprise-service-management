@@ -38,6 +38,12 @@
   the token's subject or email.
 - **7.4 Availability.** The service keeps no state outside PostgreSQL, so replicas may be added. Jobs are safe to run
   on every replica. Delivery of events is at least once.
+- **7.4a Recovery.** Back up a whole service database, including every tenant, the migration
+  history, grants and durable retry records. Omit transient rate counts. Publish a checksum
+  on success, refuse to overwrite an archive and restore only to a newly created database.
+  Check the archive before creating the target. Keep recovered data isolated from jobs and
+  traffic until access, erasures, holds and pending deliveries have been reconciled.
+  See the [operator guide](../RECOVERY.md). Recovery objectives remain open (§16).
 - **7.5 Security.** Webhook delivery refuses private, loopback and metadata addresses. Request bodies are at most 2 MB.
 - **7.5a Rate limits.** Within a provisioned tenant, each authenticated subject shares one
   read allowance and one write allowance across service replicas. Each 60-second window begins

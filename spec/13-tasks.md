@@ -18,4 +18,5 @@ Open work, in suggested order. Tick with what was not built.
   clients or exhaustive runtime validation of payloads.
 - [x] T-9 Shared read and write rate limits and idempotency keys for case intake, updates, comments
   and decisions (§9). No anonymous traffic limits or general replay of administrative writes.
-- [ ] T-10 Backup, restore drill and a high-availability deployment guide.
+- [x] T-10 Logical backup, two-tenant restore drill and [high-availability guide](../RECOVERY.md).
+  No managed backups, automatic failover or production recovery test.

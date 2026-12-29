@@ -14,5 +14,11 @@
   authentication service and an OpenID Connect provider.
 - By hand, 2026-12-28: magic link against the real authentication service, and direct sign-in against Keycloak
   26.8. Not automated.
-- Not tested: load, failover, restore, a real Slack workspace or mail gateway, Microsoft Entra ID, the federated
-  single sign-on link.
+- The recovery drill archives two synthetic tenants with PostgreSQL 19 and restores to a
+  separate database. It checks refusal of overwrites and corruption, restored audit chains,
+  tenant isolation, retry receipts, empty rate windows and new writes through the service.
+- By hand, 2026-12-29: restored an empty migrated database to a fresh PostgreSQL 19 cluster
+  in a local Podman container. Checked refusal without the application role, restored migration
+  history and switching from a separate runtime login to `esm_app`.
+- Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,
+  Microsoft Entra ID, the federated single sign-on link.

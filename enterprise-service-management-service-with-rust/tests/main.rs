@@ -1896,3 +1896,134 @@ async fn retries_share_one_committed_case_and_recheck_permissions() {
     assert_eq!(w.get(&agent, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL and PostgreSQL 19 clients (make test-recovery)"]
+async fn recovery_drill() {
+    struct Snapshot {
+        requester: String,
+        admin: String,
+        body: Value,
+        made: Value,
+        case: String,
+        history: Value,
+    }
+    let mut w = world().await;
+    let mut snapshots = Vec::new();
+    for tenant in ["north", "south"] {
+        w.set_up(tenant).await;
+        let requester = w.who("requester", tenant, &[]);
+        let admin = w.who("admin", tenant, &["access=admin", "dept=hr"]);
+        let body = json!({"catalogue_key":"new-starter","form":{"name":tenant}});
+        let made = w
+            .server
+            .post("/api/requests")
+            .add_header("authorization", &requester)
+            .add_header("idempotency-key", "drill")
+            .json(&body)
+            .await;
+        assert_eq!(made.status_code(), 200);
+        let made = made.json::<Value>();
+        let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+        let hold = w
+            .server
+            .put(&format!("{case}/legal-hold"))
+            .add_header("authorization", &admin)
+            .json(&json!({"legal_hold":true}))
+            .await;
+        assert_eq!(hold.status_code(), 200);
+        let (status, history) = w.get(&admin, "/api/audit").await;
+        assert_eq!(status, 200);
+        assert!(!history.as_array().unwrap().is_empty());
+        snapshots.push(Snapshot {
+            requester,
+            admin,
+            body,
+            made,
+            case,
+            history,
+        });
+    }
+
+    // The script requires a fresh target. Only drop our generated database after success.
+    let target = format!("esm_drill_{}", uuid::Uuid::new_v4().simple());
+    assert!(
+        std::process::Command::new("../scripts/test-recovery")
+            .args([w.database.name(), &target])
+            .status()
+            .unwrap()
+            .success()
+    );
+    w.context.db = sqlx::PgPool::connect_with(w.database.options.clone().database(&target))
+        .await
+        .unwrap();
+    let verifier = w.keys.verifier("authentication-service", "main-x-service");
+    w.server = TestServer::new(app::router(&w.context, verifier).unwrap());
+
+    // Check the restored schema before running any migrations or background jobs.
+    assert!(
+        axa::postgres_sqlx::pending(&w.context.db, &MIGRATOR)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let mut tx = db::begin(&w.context.db, "north").await.unwrap();
+    let windows: i64 = sqlx::query_scalar("SELECT count(*) FROM request_windows")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(windows, 0);
+    tx.commit().await.unwrap();
+    let isolated: bool = sqlx::query_scalar(
+        "SELECT bool_and(c.relrowsecurity AND c.relforcerowsecurity)
+         FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND a.attname = 'tenant'",
+    ).fetch_one(&w.context.db).await.unwrap();
+    assert!(isolated);
+    for (
+        index,
+        Snapshot {
+            requester,
+            admin,
+            body,
+            made,
+            case,
+            history,
+        },
+    ) in snapshots.iter().enumerate()
+    {
+        assert_eq!(w.get(admin, "/api/audit").await, (200, history.clone()));
+        assert_eq!(
+            w.get(admin, "/api/audit/verify").await,
+            (
+                200,
+                json!({"intact":true,"entries":history.as_array().unwrap().len()})
+            )
+        );
+        assert_eq!(w.get(requester, &snapshots[1 - index].case).await.0, 404);
+        let (status, restored) = w.get(admin, case).await;
+        assert_eq!(status, 200);
+        assert_eq!(restored["form_data"], body["form"]);
+        assert_eq!(restored["legal_hold"], true);
+        assert_eq!(restored["tasks"].as_array().unwrap().len(), 3);
+        let retry = w
+            .server
+            .post("/api/requests")
+            .add_header("authorization", requester)
+            .add_header("idempotency-key", "drill")
+            .json(body)
+            .await;
+        assert!(retry.headers().contains_key("idempotent-replayed"));
+        assert_eq!(retry.json::<Value>(), *made);
+        let next = w.ok(requester, "/api/requests", body.clone()).await;
+        assert_eq!(next["number"], 2);
+        assert_eq!(w.get(admin, "/api/audit/verify").await.1["intact"], true);
+    }
+    w.context.db.close().await;
+    // Identifiers cannot be bound. The suffix above is generated UUID hex only.
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {target}")))
+        .execute(&w.database.pool)
+        .await
+        .unwrap();
+    w.database.close().await;
+}

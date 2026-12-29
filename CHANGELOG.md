@@ -41,6 +41,11 @@ keys for case submissions, parsed mail, updates, comments and task decisions. Br
 reuse keys while the page stays open. No anonymous traffic limits, administrative write replay
 or production load testing.
 
+Added PostgreSQL logical backup and restore commands, a two-tenant drill and a
+[high-availability guide](RECOVERY.md). Tested synthetic data on one local cluster and
+an empty schema across two clusters. No built-in encryption, scheduling, automatic
+failover or production recovery test.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Used by the Rust recovery drill. Run the same commands with PostgreSQL 19 tools
+# in the test container, beside the CI service, or on the developer's PATH.
+set -eu
+cd "$(dirname "$0")/.."
+drill=$(cat <<'DRILL'
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/esm-db"
+archive=$work/backup
+sh "$work/esm-db" backup "$1" "$archive"
+[ "$(stat -c %a "$archive" 2>/dev/null || stat -f %Lp "$archive")" = 700 ]
+if sh "$work/esm-db" backup "$1" "$archive" 2>"$work/error"; then
+    echo "Accepted an existing backup directory" >&2
+    exit 1
+fi
+if sh "$work/esm-db" restore "$1" "$archive" 2>"$work/error"; then
+    echo "Accepted an existing database" >&2
+    exit 1
+fi
+cp -R "$archive" "$work/bad"
+echo broken >> "$work/bad/esm.dump"
+if sh "$work/esm-db" restore "$2" "$work/bad" 2>"$work/error"; then
+    echo "Accepted a corrupt archive" >&2
+    exit 1
+fi
+grep -q 'checksum mismatch' "$work/error"
+sh "$work/esm-db" restore "$2" "$archive"
+DRILL
+)
+set -- sh -c "$drill" drill "$@"
+case "${ESM_DRILL_CLIENT:-native}" in
+    compose)
+        set -- podman compose -f compose.test.yaml exec -T -e PGUSER=postgres postgres "$@" ;;
+    ci)
+        set -- podman run --rm -i --network=host -e PGUSER=postgres -e PGPASSWORD=postgres \
+            -e PGHOST=127.0.0.1 docker.io/library/postgres:19-alpine "$@" ;;
+    native)
+        : ;;
+    *) exit 2 ;;
+esac
+
+exec "$@" < scripts/esm-db

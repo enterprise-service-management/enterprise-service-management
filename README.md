@@ -63,11 +63,22 @@ On an email case, an agent can select **Email this comment to the requester** wh
 The gateway must be running for delivery. Cases created through the older parsed-mail endpoint have no
 email thread. See the [gateway API](spec/09-api-surface.md#email-gateway) for the request and delivery contract.
 
+## Backup and recovery
+
+Run `make test-recovery` for a two-tenant PostgreSQL restore drill with synthetic data.
+The [operator guide](RECOVERY.md) covers `scripts/esm-db backup`, isolated restore,
+high availability and failover. Keep all archives outside the repository on encrypted storage.
+
 ## Test
 
 ```sh
 make test
 ```
+
+The service tests include the restore drill. The Makefile uses PostgreSQL 19 clients inside
+the Podman test container. When running Cargo directly with `--include-ignored`, put the
+same client tools on PATH and configure libpq (`PGHOST`, `PGPORT`, `PGUSER` and a password
+file) for the same test server as `AXA_TEST_DB_URL`.
 
 ## Layout
 

@@ -1,0 +1,63 @@
+#!/bin/sh
+# Logical backups of one ESM database. See RECOVERY.md for roles and isolation.
+set -eu
+umask 077
+export LC_ALL=C
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+[ "$#" = 3 ] || fail "Usage: scripts/esm-db backup|restore DATABASE DIRECTORY"
+database=$2
+directory=$3
+# Never let libpq interpret a name as a connection string or truncate it.
+case "$database" in
+    ''|*[!a-z0-9_]*) fail "Use a database name with lowercase letters, digits and underscores only" ;;
+esac
+[ "${#database}" -le 63 ] || fail "Database name too long"
+case "$directory" in
+    /*) ;;
+    *) fail "Use an absolute archive directory" ;;
+esac
+
+checksum() {
+    if command -v sha256sum >/dev/null; then
+        sha256sum < "$directory/esm.dump"
+    else
+        shasum -a 256 < "$directory/esm.dump"
+    fi
+}
+
+case "$1" in
+    backup)
+        # Fail before creating an archive if pointed at a standby or the wrong database.
+        ready=$(psql -X -w -At -v ON_ERROR_STOP=1 -d "$database" -c "
+            SELECT NOT pg_is_in_recovery()
+               AND to_regclass('public.audit_log') IS NOT NULL
+               AND to_regclass('public.cases') IS NOT NULL
+               AND (SELECT bool_and(success) FROM public._sqlx_migrations)")
+        [ "$ready" = t ] || fail "Expected a migrated ESM database on the primary"
+        mkdir "$directory"
+        pg_dump -w --format=custom --exclude-table-data=public.request_windows \
+            --file="$directory/esm.dump" --dbname="$database"
+        pg_restore --list "$directory/esm.dump" >/dev/null
+        checksum > "$directory/checksum.tmp"
+        mv "$directory/checksum.tmp" "$directory/SHA256"
+        ;;
+    restore)
+        expected=$(cat "$directory/SHA256")
+        actual=$(checksum)
+        [ "$actual" = "$expected" ] || fail "Archive checksum mismatch"
+        pg_restore --list "$directory/esm.dump" >/dev/null
+        role=$(psql -X -w -At -v ON_ERROR_STOP=1 -d postgres -c "
+            SELECT NOT (rolsuper OR rolbypassrls OR rolcanlogin)
+            FROM pg_roles WHERE rolname = 'esm_app'")
+        [ "$role" = t ] || fail "Provision esm_app as NOLOGIN NOSUPERUSER NOBYPASSRLS first"
+        # createdb fails on any existing target. Never clean or drop a database.
+        createdb -w --maintenance-db=postgres --template=template0 "$database"
+        pg_restore -w --single-transaction --no-owner --dbname="$database" "$directory/esm.dump"
+        ;;
+    *) fail "Expected backup or restore" ;;
+esac

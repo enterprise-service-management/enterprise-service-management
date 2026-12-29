@@ -32,6 +32,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace -- --include-ignored
         env:
+          ESM_DRILL_CLIENT: ci
           AXA_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/postgres
   ui:
     runs-on: ubuntu-latest

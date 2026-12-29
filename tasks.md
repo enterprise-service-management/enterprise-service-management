@@ -26,7 +26,8 @@ Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/
 - [ ] Sign-on with Microsoft Entra ID, and the SSO link federated by the authentication service.
 - [ ] Token refresh and signing-key rotation against a real provider.
 - [ ] Browsers other than Chromium, and narrow screens.
-- [ ] Load, failover and restore.
+- [x] Local PostgreSQL backup and restore drill with synthetic data ([guide](RECOVERY.md)).
+- [ ] Load, failover and restore from protected backups in a production-like environment.
 
 ## Small gaps
 
