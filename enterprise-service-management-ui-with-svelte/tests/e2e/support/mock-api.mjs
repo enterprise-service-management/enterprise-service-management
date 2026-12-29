@@ -264,6 +264,7 @@ const gets = {
       title: "Reset your password",
       body: "Use the portal.",
       department_id: "d1",
+      published: true,
     },
   ],
   "/api/analytics/summary": {
@@ -436,6 +437,19 @@ http
         const key = url.pathname.slice("/api/catalogue/".length);
         const index = adminExtras.findIndex((item) => item.key === key);
         if (index !== -1) adminExtras.splice(index, 1);
+        return send(200, {});
+      }
+      if (req.method === "PUT" && url.pathname.startsWith("/api/knowledge/")) {
+        const articleId = url.pathname.slice("/api/knowledge/".length);
+        const article = gets["/api/knowledge"].find((a) => a.id === articleId);
+        if (!article) return send(404, { detail: "not found" });
+        const dept = departments.find((d) => d.key === body.department);
+        Object.assign(article, {
+          title: body.title,
+          body: body.body,
+          department_id: dept?.id ?? article.department_id,
+          published: body.published ?? article.published,
+        });
         return send(200, {});
       }
       if (req.method === "PUT" && url.pathname.startsWith("/api/webhooks/")) {

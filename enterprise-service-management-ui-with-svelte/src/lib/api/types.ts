@@ -231,6 +231,7 @@ export interface Article {
   title: string;
   body: string;
   department_id: string | null;
+  published?: boolean;
 }
 
 export interface Assistance {

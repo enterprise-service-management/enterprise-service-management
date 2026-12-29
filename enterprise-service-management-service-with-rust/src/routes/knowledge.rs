@@ -16,20 +16,43 @@ pub(super) fn routes() -> Routes {
     Routes::new()
         .prefix("/api")
         .add("/knowledge", get(articles).post(add))
+        .add("/knowledge/{id}", put(edit))
         .add("/assist", post(assist))
         .add("/assist/{id}/feedback", post(feedback))
+}
+
+#[derive(Deserialize)]
+struct ArticleFilter {
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    all: bool,
 }
 
 async fn articles(
     State(ctx): State<AppContext>,
     caller: Caller,
-    Query(page): Query<super::Page>,
+    Query(filter): Query<ArticleFilter>,
 ) -> Result<Response> {
-    let (limit, offset) = page.bounds(500)?;
+    if filter.all && caller.departments.is_empty() && !caller.admin {
+        return forbidden("staff only");
+    }
+    let (limit, offset) = super::Page {
+        limit: filter.limit,
+        offset: filter.offset,
+    }
+    .bounds(500)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(a) - 'tenant' FROM knowledge_articles a WHERE published ORDER BY title, id LIMIT $1 OFFSET $2",
+        "SELECT to_jsonb(a) - 'tenant' FROM knowledge_articles a \
+         LEFT JOIN departments d ON d.id = a.department_id \
+         WHERE a.published OR ($1 AND ($2 OR (d.key IS NOT NULL AND $3::jsonb ? d.key))) \
+         ORDER BY a.title, a.id LIMIT $4 OFFSET $5",
     )
+    .bind(filter.all)
+    .bind(caller.admin)
+    .bind(caller.departments_json())
     .bind(limit)
     .bind(offset)
     .fetch_all(&mut *tx)
@@ -75,6 +98,89 @@ async fn add(
     .await?;
     tx.commit().await?;
     format::json(json!({"id": id}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArticleUpdate {
+    title: String,
+    body: String,
+    department: String,
+    published: Option<bool>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExistingArticle {
+    department_id: Option<uuid::Uuid>,
+    department_key: Option<String>,
+    title: String,
+    body: String,
+    published: bool,
+}
+
+/// Edits, unpublishes or republishes an existing article.
+async fn edit(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(a): Json<ArticleUpdate>,
+) -> Result<Response> {
+    let id = parse_id(&id)?;
+    let (title, body) = (a.title.trim(), a.body.trim());
+    if title.is_empty() || body.is_empty() {
+        return invalid("title and body are required");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let existing: Option<ExistingArticle> = sqlx::query_as(
+        "SELECT a.department_id, d.key AS department_key, a.title, a.body, a.published \
+         FROM knowledge_articles a LEFT JOIN departments d ON d.id = a.department_id \
+         WHERE a.id = $1 FOR UPDATE OF a",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(existing) = existing else {
+        return Err(Error::NotFound);
+    };
+    let can_edit_old = caller.admin
+        || existing
+            .department_key
+            .as_deref()
+            .is_some_and(|d| caller.works_in(d));
+    let can_edit_new = caller.admin || caller.works_in(&a.department);
+    if !can_edit_old || !can_edit_new {
+        return forbidden("only the department's staff write its articles");
+    }
+    let department = department_id(&mut tx, &a.department).await?;
+    let published = a.published.unwrap_or(existing.published);
+    if (
+        existing.department_id,
+        existing.title.as_str(),
+        existing.body.as_str(),
+        existing.published,
+    ) != (Some(department), title, body, published)
+    {
+        sqlx::query(
+            "UPDATE knowledge_articles SET department_id = $2, title = $3, body = $4, published = $5 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(department)
+        .bind(title)
+        .bind(body)
+        .bind(published)
+        .execute(&mut *tx)
+        .await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "article.updated",
+            &id.to_string(),
+            json!({"department": a.department, "published": published}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    format::empty_json()
 }
 
 /// Articles and catalogue items that may answer `question`.

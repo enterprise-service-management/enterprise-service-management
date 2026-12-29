@@ -702,6 +702,21 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   await expect(page.getByRole("link", { name: "Laptop please" })).toBeVisible();
   await page.goto("/insight");
   await expect(page.getByRole("cell", { name: "4.2 / 5 (5)" })).toBeVisible();
+  await page.goto("/knowledge");
+  await page.getByText("Reset your password (Information technology)").click();
+  await page.getByRole("button", { name: "Edit Reset your password" }).click();
+  await page
+    .getByLabel("Published (visible to everyone and self-service)")
+    .uncheck();
+  await page.getByRole("button", { name: "Save article" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    'Article "Reset your password" saved.',
+  );
+  await expect(
+    page.getByText(
+      "Reset your password (Information technology) — unpublished",
+    ),
+  ).toBeVisible();
   await page.goto("/audit");
   await expect(
     page.getByRole("cell", { name: "department.created" }),

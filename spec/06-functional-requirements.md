@@ -81,7 +81,10 @@ Delivery state is in [§14](14-implementation-status.md).
   can inspect the visibility rules in effect on a case (owning department, requester, restricted
   status, task departments and their scope, and active approval cover for named approvals).
   Inspecting a restricted case is audited as a read.
-- **6.12 Knowledge.** A department's staff write its articles; everyone in the tenant may read them.
+- **6.12 Knowledge.** A department's staff (or an administrator) write, edit, unpublish and
+  republish its articles; everyone in the tenant may read published articles. Unpublished articles
+  are omitted from self-service suggestions and visible only when staff or administrators request
+  `all=true`.
 - **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time,
   and requester satisfaction averages (1–5 rating submitted once by the requester on a resolved or closed case,
   suppressed as null whenever a department has fewer than 5 responses, and never exposed individually);

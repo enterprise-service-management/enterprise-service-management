@@ -45,7 +45,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/approval-cover | caller's current and future arrangements |
 | PUT /api/approval-cover | set or replace own cover in one department |
 | POST /api/approval-cover/{id}/revoke | revoke own cover, 404 for unknown, replaced or another agent's id |
-| GET, POST /api/knowledge | any; department staff or admin |
+| GET, POST /api/knowledge; PUT /api/knowledge/{id} | any (`GET ?all=true` includes own-department/admin unpublished drafts: staff); department staff or admin |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |
 | GET /api/analytics/summary, /process | staff, own and (admin) unrestricted departments |

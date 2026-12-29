@@ -2964,3 +2964,99 @@ async fn satisfaction_surveys_suppress_small_groups_and_never_expose_individual_
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn knowledge_articles_can_be_edited_unpublished_and_republished_by_department_staff() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    let made = w
+        .ok(
+            &hr,
+            "/api/knowledge",
+            json!({"department": "hr", "title": "Leave policy", "body": "Request via HR portal."}),
+        )
+        .await;
+    let id = made["id"].as_str().unwrap();
+    let path = format!("/api/knowledge/{id}");
+
+    let edit = async |who: &str, body: Value| {
+        answer(
+            &w.server
+                .put(&path)
+                .add_header("authorization", who)
+                .json(&body)
+                .await,
+        )
+    };
+    let draft = json!({
+        "department": "hr",
+        "title": "Updated leave policy",
+        "body": "Request at least two weeks ahead.",
+        "published": false
+    });
+    assert_eq!(edit(&it, draft.clone()).await.0, 403);
+    assert_eq!(edit(&employee, draft.clone()).await.0, 403);
+    assert_eq!(edit(&other, draft.clone()).await.0, 404);
+    assert_eq!(
+        edit(&hr, json!({"department": "hr", "title": "  ", "body": "x"}))
+            .await
+            .0,
+        422
+    );
+
+    // Unpublish and edit; repeat unchanged without adding another audit entry.
+    assert_eq!(edit(&hr, draft.clone()).await, (200, json!({})));
+    assert_eq!(edit(&hr, draft).await, (200, json!({})));
+
+    // Unpublished article is hidden from public list and self-service assistant, and ?all=true is staff-only.
+    assert_eq!(w.get(&employee, "/api/knowledge").await.1, json!([]));
+    assert_eq!(w.get(&employee, "/api/knowledge?all=true").await.0, 403);
+    // IT does not own the unpublished HR draft, so ?all=true does not show it to IT.
+    assert_eq!(w.get(&it, "/api/knowledge?all=true").await.1, json!([]));
+    // HR and admins see the unpublished draft with ?all=true.
+    assert_eq!(
+        w.get(&hr, "/api/knowledge?all=true").await.1[0]["title"],
+        "Updated leave policy"
+    );
+    assert_eq!(
+        w.get(&admin, "/api/knowledge?all=true").await.1[0]["published"],
+        false
+    );
+    let assist = w
+        .ok(&employee, "/api/assist", json!({"message": "leave policy"}))
+        .await;
+    assert_eq!(assist["articles"], json!([]));
+
+    // Republish via admin and verify it appears again.
+    let republished = json!({
+        "department": "hr",
+        "title": "Updated leave policy",
+        "body": "Request at least two weeks ahead.",
+        "published": true
+    });
+    assert_eq!(edit(&admin, republished).await, (200, json!({})));
+    assert_eq!(
+        w.get(&employee, "/api/knowledge").await.1[0]["title"],
+        "Updated leave policy"
+    );
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    let updates: Vec<_> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] == "article.updated" && e["subject"] == id)
+        .collect();
+    assert_eq!(updates.len(), 2);
+    assert!(!log.to_string().contains("two weeks ahead"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

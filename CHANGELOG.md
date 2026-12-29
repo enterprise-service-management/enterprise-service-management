@@ -85,6 +85,10 @@ department averages in `/api/analytics/summary` and `/insight` are suppressed be
 Apply migration `20261229000005_case_satisfaction.sql` before rollout. Browser tests used
 stand-ins and a production upgrade was not tested.
 
+Department staff and administrators can edit, unpublish and republish knowledge articles
+(`PUT /api/knowledge/{id}` and `GET /api/knowledge?all=true`). Unpublished articles are hidden
+from self-service suggestions. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

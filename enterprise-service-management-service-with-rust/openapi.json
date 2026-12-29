@@ -1287,7 +1287,7 @@
             "in": "query",
             "required": false,
             "schema": { "type": "boolean", "default": false },
-            "description": "Administrators can include retired assets."
+            "description": "Staff and administrators can include unpublished drafts of departments they manage."
           },
           { "$ref": "#/components/parameters/CatalogueLimit" },
           { "$ref": "#/components/parameters/Offset" }
@@ -1330,6 +1330,38 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/knowledge/{id}": {
+      "put": {
+        "tags": ["Knowledge"],
+        "operationId": "editArticle",
+        "summary": "Edit, unpublish or republish a knowledge article",
+        "description": "Department staff or administrator access required.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArticleUpdate" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
@@ -2815,6 +2847,17 @@
           "department": { "type": "string" },
           "title": { "type": "string" },
           "body": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "ArticleUpdate": {
+        "type": "object",
+        "required": ["department", "title", "body"],
+        "properties": {
+          "department": { "type": "string" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "published": { "type": "boolean" }
         },
         "additionalProperties": false
       },
