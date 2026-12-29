@@ -56,7 +56,9 @@ Delivery state is in [§14](14-implementation-status.md).
   and reverse links intact. Administrators register and edit assets by tenant-unique tag, name,
   kind and optional owner. Editing preserves the asset id and existing case attachments. Owning
   agents attach by tag. Only administrators in that department may detach by id. Detaching leaves
-  the asset and its other attachments intact. Retiring assets is not built. A legal hold protects
+  the asset and its other attachments intact. Administrators may retire and reactivate assets;
+  retired assets cannot be attached to new cases, while existing attachments remain, and
+  administrators may list retired assets with `all=true`. A legal hold protects
   all links and asset attachments
   on the held case (§6.15). Audit each addition and removal once, recording both ids and,
   for links, the relation.

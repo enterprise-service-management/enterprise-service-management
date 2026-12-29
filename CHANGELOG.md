@@ -58,6 +58,11 @@ Administrators can edit webhook URLs and subscribed events (`PUT /api/webhooks/{
 signing secret stays unchanged and is not shown again; undelivered events for unsubscribed
 kinds are dropped. Browser tests used stand-ins and live webhook delivery was not tested.
 
+Administrators can retire and reactivate assets (`PUT /api/assets/{id}` with `retired`, and
+`GET /api/assets?all=true`). Retired assets cannot be attached to new cases while existing
+attachments remain. Apply migration `20261229000004_asset_retirement.sql` before rollout.
+Browser tests used stand-ins and a production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

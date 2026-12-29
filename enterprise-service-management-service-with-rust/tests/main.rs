@@ -2343,6 +2343,75 @@ async fn editing_an_asset_preserves_its_id_attachments_and_tenant_isolation() {
     assert_eq!(globex_assets[0]["tag"], "LT-1");
     assert_eq!(globex_assets[0]["name"], "Foreign laptop");
 
+    // Retiring hides the asset from default lists and blocks new attachments, while keeping existing ones.
+    let retired = json!({
+        "tag": "LT-1A",
+        "name": "Workstation 1",
+        "kind": "desktop",
+        "owner": null,
+        "retired": true
+    });
+    assert_eq!(
+        edit(&admin, first_id, retired.clone()).await,
+        (200, json!({}))
+    );
+    assert_eq!(edit(&admin, first_id, retired).await, (200, json!({})));
+    let (_, active_only) = w.get(&admin, "/api/assets").await;
+    assert!(
+        !active_only
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == first_id)
+    );
+    assert_eq!(w.get(&staff, "/api/assets?all=true").await.0, 403);
+    let (_, with_retired) = w.get(&admin, "/api/assets?all=true").await;
+    assert!(
+        with_retired
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == first_id && a["retired"] == true)
+    );
+    let second_case = w
+        .ok(
+            &admin,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": "Bea"}}),
+        )
+        .await;
+    let second_case_path = format!("/api/cases/{}", second_case["id"].as_str().unwrap());
+    assert_eq!(
+        w.post(
+            &admin,
+            &format!("{second_case_path}/assets"),
+            json!({"tag": "LT-1A"})
+        )
+        .await
+        .0,
+        422
+    );
+    // Existing attachment on the held case remains intact.
+    let (_, held_seen) = w.get(&admin, &case_path).await;
+    assert_eq!(held_seen["assets"][0]["id"], first_id);
+    assert_eq!(held_seen["assets"][0]["retired"], true);
+
+    // Reactivating allows attaching again.
+    let reactivated = json!({
+        "tag": "LT-1A",
+        "name": "Workstation 1",
+        "kind": "desktop",
+        "owner": null,
+        "retired": false
+    });
+    assert_eq!(edit(&admin, first_id, reactivated).await, (200, json!({})));
+    w.ok(
+        &admin,
+        &format!("{second_case_path}/assets"),
+        json!({"tag": "LT-1A"}),
+    )
+    .await;
+
     let log = w.get(&admin, "/api/audit").await.1;
     assert_eq!(
         log.as_array()
@@ -2350,7 +2419,17 @@ async fn editing_an_asset_preserves_its_id_attachments_and_tenant_isolation() {
             .iter()
             .filter(|e| e["action"] == "asset.updated"
                 && e["subject"] == first_id
-                && e["detail"] == json!({"tag": "LT-1A"}))
+                && e["detail"] == json!({"tag": "LT-1A", "retired": false}))
+            .count(),
+        2
+    );
+    assert_eq!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == "asset.updated"
+                && e["subject"] == first_id
+                && e["detail"] == json!({"tag": "LT-1A", "retired": true}))
             .count(),
         1
     );

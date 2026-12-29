@@ -151,13 +151,17 @@ async fn change_asset(
     }
     let (asset, action) = match edit {
         AssetEdit::Attach(tag) => {
-            let asset: Option<Uuid> = sqlx::query_scalar("SELECT id FROM assets WHERE tag = $1")
-                .bind(&tag)
-                .fetch_optional(&mut *tx)
-                .await?;
-            let Some(asset) = asset else {
+            let asset: Option<(Uuid, bool)> =
+                sqlx::query_as("SELECT id, retired FROM assets WHERE tag = $1")
+                    .bind(&tag)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let Some((asset, retired)) = asset else {
                 return invalid(format!("no asset '{tag}'"));
             };
+            if retired {
+                return invalid(format!("asset '{tag}' is retired"));
+            }
             let added = sqlx::query("INSERT INTO case_assets (case_id, asset_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
                 .bind(case).bind(asset).execute(&mut *tx).await?;
             if added.rows_affected() == 0 {

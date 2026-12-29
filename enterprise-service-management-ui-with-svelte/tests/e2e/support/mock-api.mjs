@@ -76,7 +76,13 @@ const task = {
   completed_by: null,
   note: null,
 };
-const laptop = { id: "as1", tag: "LT-1", name: "Laptop 1", kind: "laptop" };
+const laptop = {
+  id: "as1",
+  tag: "LT-1",
+  name: "Laptop 1",
+  kind: "laptop",
+  retired: false,
+};
 const full = {
   legal_hold: false,
   id,

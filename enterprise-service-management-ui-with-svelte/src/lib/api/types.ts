@@ -162,6 +162,7 @@ export interface Asset {
   name: string;
   kind: string;
   owner?: string | null;
+  retired?: boolean;
 }
 
 export interface Webhook {

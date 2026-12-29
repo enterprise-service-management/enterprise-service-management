@@ -13,6 +13,7 @@
   let name = $state("");
   let kind = $state("");
   let owner = $state("");
+  let retired = $state(false);
   let problem = $state<string | null>(null);
   let saved = $state("");
   let busy = $state(false);
@@ -23,6 +24,7 @@
     name = asset.name;
     kind = asset.kind;
     owner = asset.owner ?? "";
+    retired = Boolean(asset.retired);
     problem = null;
     saved = "";
   }
@@ -30,6 +32,7 @@
   function reset() {
     editing = null;
     tag = name = kind = owner = "";
+    retired = false;
     problem = null;
   }
 
@@ -47,7 +50,10 @@
     };
     try {
       if (editing) {
-        await api(`/assets/${editing}`, { method: "PUT", body });
+        await api(`/assets/${editing}`, {
+          method: "PUT",
+          body: { ...body, retired },
+        });
         saved = `Asset "${trimmedTag}" saved.`;
       } else {
         await api("/assets", { method: "POST", body });
@@ -71,7 +77,11 @@
       <tr>
         <th scope="col">Tag</th><th scope="col">Name</th><th scope="col">
           Kind
-        </th><th scope="col">Owner</th><th scope="col">Action</th>
+        </th><th scope="col">Owner</th><th scope="col">Status</th><th
+          scope="col"
+        >
+          Action
+        </th>
       </tr>
     </thead>
     <tbody>
@@ -80,6 +90,8 @@
           <th scope="row">{asset.tag}</th><td>{asset.name}</td><td>
             {asset.kind}
           </td><td>{asset.owner ?? ""}</td><td>
+            {asset.retired ? "Retired" : "Active"}
+          </td><td>
             <button
               type="button"
               class="button"
@@ -92,7 +104,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="5">No assets yet.</td></tr>
+        <tr><td colspan="6">No assets yet.</td></tr>
       {/each}
     </tbody>
   </table>
@@ -114,6 +126,12 @@
   <label class="field">
     Owner (user id, optional) <input bind:value={owner} />
   </label>
+  {#if editing}
+    <label>
+      <input type="checkbox" bind:checked={retired} /> Retired (cannot be attached
+      to new cases)
+    </label>
+  {/if}
   <div class="row">
     <button type="submit" class="button primary" disabled={busy}>
       {editing ? "Save asset" : "Add asset"}

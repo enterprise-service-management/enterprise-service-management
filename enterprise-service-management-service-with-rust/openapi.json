@@ -428,6 +428,13 @@
         "summary": "List assets by tag",
         "description": "Staff access required.",
         "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Administrators can include retired assets."
+          },
           { "$ref": "#/components/parameters/CatalogueLimit" },
           { "$ref": "#/components/parameters/Offset" }
         ],
@@ -478,14 +485,14 @@
       "put": {
         "tags": ["Administration"],
         "operationId": "editAsset",
-        "summary": "Edit an asset while keeping its id and case attachments",
+        "summary": "Edit, retire or reactivate an asset while keeping its id and case attachments",
         "description": "Administrator access required. Tag must stay unique within the tenant.",
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/AssetInput" }
+              "schema": { "$ref": "#/components/schemas/AssetUpdate" }
             }
           }
         },
@@ -1131,6 +1138,13 @@
         "operationId": "listArticles",
         "summary": "List published articles by title",
         "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Administrators can include retired assets."
+          },
           { "$ref": "#/components/parameters/CatalogueLimit" },
           { "$ref": "#/components/parameters/Offset" }
         ],
@@ -2217,15 +2231,28 @@
         },
         "additionalProperties": false
       },
+      "AssetUpdate": {
+        "type": "object",
+        "required": ["tag", "name", "kind"],
+        "properties": {
+          "tag": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "type": "string" },
+          "owner": { "type": ["string", "null"] },
+          "retired": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
       "Asset": {
         "type": "object",
-        "required": ["id", "tag", "name", "kind", "owner"],
+        "required": ["id", "tag", "name", "kind", "owner", "retired"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "tag": { "type": "string" },
           "name": { "type": "string" },
           "kind": { "type": "string" },
-          "owner": { "type": ["string", "null"] }
+          "owner": { "type": ["string", "null"] },
+          "retired": { "type": "boolean" }
         }
       },
       "WebhookInput": {

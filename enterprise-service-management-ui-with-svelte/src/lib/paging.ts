@@ -8,5 +8,6 @@ export function pageNumber(value: string | null): number {
 export function pagePath(path: string, page: number): string {
   const query = new URLSearchParams({ limit: String(PAGE_SIZE + 1) });
   if (page > 1) query.set("offset", String((page - 1) * PAGE_SIZE));
-  return `${path}?${query}`;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}${query}`;
 }

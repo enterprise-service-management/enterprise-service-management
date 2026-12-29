@@ -423,9 +423,11 @@ test("an administrator registers and edits an asset", async ({
   await page.getByLabel("Name").fill("Workstation 1");
   await page.getByLabel("Kind").fill("desktop");
   await page.getByLabel("Owner (user id, optional)").fill("ada");
+  await page.getByLabel("Retired (cannot be attached to new cases)").check();
   await page.getByRole("button", { name: "Save asset" }).click();
   await expect(page.getByRole("status")).toContainText('Asset "LT-1A" saved.');
   await expect(page.getByRole("rowheader", { name: "LT-1A" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Retired" })).toBeVisible();
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(
     seen.findLast((s: { path: string }) => s.path === "/api/assets")?.body,
@@ -440,6 +442,7 @@ test("an administrator registers and edits an asset", async ({
     name: "Workstation 1",
     kind: "desktop",
     owner: "ada",
+    retired: true,
   });
 });
 

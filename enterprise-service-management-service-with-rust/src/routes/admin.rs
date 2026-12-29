@@ -334,20 +334,36 @@ async fn put_policy(
     format::empty_json()
 }
 
-/// Assets are visible to department staff and administrators.
+#[derive(Deserialize)]
+struct AssetFilter {
+    limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    all: bool,
+}
+
+/// Active assets are visible to department staff and administrators; with `all`, administrators see retired ones too.
 async fn assets(
     State(ctx): State<AppContext>,
     caller: Caller,
-    Query(page): Query<super::Page>,
+    Query(filter): Query<AssetFilter>,
 ) -> Result<Response> {
-    if caller.departments.is_empty() && !caller.admin {
+    if filter.all {
+        caller.require_admin()?;
+    } else if caller.departments.is_empty() && !caller.admin {
         return crate::auth::forbidden("staff only");
     }
-    let (limit, offset) = page.bounds(500)?;
+    let (limit, offset) = super::Page {
+        limit: filter.limit,
+        offset: filter.offset,
+    }
+    .bounds(500)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(a) - 'tenant' FROM assets a ORDER BY tag LIMIT $1 OFFSET $2",
+        "SELECT to_jsonb(a) - 'tenant' FROM assets a WHERE NOT a.retired OR $1 ORDER BY tag LIMIT $2 OFFSET $3",
     )
+    .bind(filter.all)
     .bind(limit)
     .bind(offset)
     .fetch_all(&mut *tx)
@@ -401,11 +417,21 @@ async fn add_asset(
     format::json(json!({"id": id}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetUpdate {
+    tag: String,
+    name: String,
+    kind: String,
+    owner: Option<String>,
+    retired: Option<bool>,
+}
+
 async fn edit_asset(
     State(ctx): State<AppContext>,
     caller: Caller,
     Path(id): Path<String>,
-    Json(a): Json<AssetInput>,
+    Json(a): Json<AssetUpdate>,
 ) -> Result<Response> {
     caller.require_admin()?;
     let id = parse_id(&id)?;
@@ -415,29 +441,33 @@ async fn edit_asset(
     }
     let owner = a.owner.as_deref().map(str::trim).filter(|o| !o.is_empty());
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let existing: Option<(String, String, String, Option<String>)> =
-        sqlx::query_as("SELECT tag, name, kind, owner FROM assets WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some((old_tag, old_name, old_kind, old_owner)) = existing else {
+    let existing: Option<(String, String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT tag, name, kind, owner, retired FROM assets WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((old_tag, old_name, old_kind, old_owner, old_retired)) = existing else {
         return Err(Error::NotFound);
     };
+    let retired = a.retired.unwrap_or(old_retired);
     if (
         old_tag.as_str(),
         old_name.as_str(),
         old_kind.as_str(),
         old_owner.as_deref(),
-    ) != (tag, name, kind, owner)
+        old_retired,
+    ) != (tag, name, kind, owner, retired)
     {
         let updated = sqlx::query(
-            "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5 WHERE id = $1",
+            "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5, retired = $6 WHERE id = $1",
         )
         .bind(id)
         .bind(tag)
         .bind(name)
         .bind(kind)
         .bind(owner)
+        .bind(retired)
         .execute(&mut *tx)
         .await;
         match updated {
@@ -452,7 +482,7 @@ async fn edit_asset(
             &caller.sub,
             "asset.updated",
             &id.to_string(),
-            json!({"tag": tag}),
+            json!({"tag": tag, "retired": retired}),
         )
         .await?;
     }
