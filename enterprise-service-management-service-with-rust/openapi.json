@@ -474,6 +474,38 @@
         }
       }
     },
+    "/api/assets/{id}": {
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "editAsset",
+        "summary": "Edit an asset while keeping its id and case attachments",
+        "description": "Administrator access required. Tag must stay unique within the tenant.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AssetInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/webhooks": {
       "get": {
         "tags": ["Administration"],

@@ -27,7 +27,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/workflows | any; admin |
 | GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
 | GET, PUT /api/sla-policies | any; admin |
-| GET, POST /api/assets | staff; admin |
+| GET, POST /api/assets; PUT /api/assets/{id} | staff; admin |
 | GET, POST /api/webhooks; DELETE /api/webhooks/{id} | admin |
 | POST /api/requests | any |
 | GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
@@ -75,6 +75,11 @@ The service checks holds separately. Both DELETE operations take no body
 and return 200 with an empty object after removal. Unseen cases return 404, insufficient
 permissions return 403, and missing or protected associations return 422 without identifying
 a held case. Repeated additions succeed without another audit entry.
+
+Editing an asset (`PUT /api/assets/{id}`) requires administrator access and accepts the same
+fields as registration. It preserves the asset id and existing case attachments, refuses
+duplicate tags with 422, returns 404 for an unknown id, and returns 200 with an empty object
+without another audit entry when nothing changes.
 
 ### Case retention
 

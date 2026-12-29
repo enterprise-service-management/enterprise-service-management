@@ -52,7 +52,7 @@ sign-on review and deployment checks below are still open.
 ## Small gaps
 
 - [x] Administrators in the owning department can remove outgoing links and detach assets.
-- [ ] Edit assets in the register.
+- [x] Edit assets in the register.
 - [ ] Edit webhook settings.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
 - [x] Task due times pause while a case waits.

@@ -2211,3 +2211,149 @@ async fn removing_a_case_association_preserves_holds_other_relations_and_the_reg
     assert_eq!(w.get(&owner, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn editing_an_asset_preserves_its_id_attachments_and_tenant_isolation() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin", "dept=hr", "dept=it"]);
+    let staff = w.who("sam", "acme", &["dept=it"]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    let first = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "LT-1", "name": "Laptop 1", "kind": "laptop", "owner": "ada"}),
+        )
+        .await;
+    let second = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "LT-2", "name": "Laptop 2", "kind": "laptop"}),
+        )
+        .await;
+    let foreign = w
+        .ok(
+            &other,
+            "/api/assets",
+            json!({"tag": "LT-1", "name": "Foreign laptop", "kind": "laptop"}),
+        )
+        .await;
+    let first_id = first["id"].as_str().unwrap();
+    let second_id = second["id"].as_str().unwrap();
+    let foreign_id = foreign["id"].as_str().unwrap();
+
+    // Attach to a held case to confirm editing the register entry keeps the attachment intact.
+    let case = w
+        .ok(
+            &admin,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": "Al"}}),
+        )
+        .await;
+    let case_path = format!("/api/cases/{}", case["id"].as_str().unwrap());
+    w.ok(
+        &admin,
+        &format!("{case_path}/assets"),
+        json!({"tag": "LT-1"}),
+    )
+    .await;
+    let hold = w
+        .server
+        .put(&format!("{case_path}/legal-hold"))
+        .add_header("authorization", &admin)
+        .json(&json!({"legal_hold": true}))
+        .await;
+    assert_eq!(hold.status_code(), 200);
+
+    let edit = async |who: &str, id: &str, body: Value| {
+        answer(
+            &w.server
+                .put(&format!("/api/assets/{id}"))
+                .add_header("authorization", who)
+                .json(&body)
+                .await,
+        )
+    };
+    let updated = json!({
+        "tag": " LT-1A ",
+        "name": " Workstation 1 ",
+        "kind": " desktop ",
+        "owner": "  "
+    });
+    assert_eq!(edit(&staff, first_id, updated.clone()).await.0, 403);
+    assert_eq!(edit(&other, first_id, updated.clone()).await.0, 404);
+    assert_eq!(edit(&admin, foreign_id, updated.clone()).await.0, 404);
+    assert_eq!(edit(&admin, "not-a-uuid", updated.clone()).await.0, 404);
+    assert_eq!(
+        edit(
+            &admin,
+            first_id,
+            json!({"tag": "  ", "name": "Laptop", "kind": "laptop"})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        edit(
+            &admin,
+            first_id,
+            json!({"tag": "LT-2", "name": "Laptop", "kind": "laptop"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Edit tag, name, kind and clear owner; repeating unchanged values does not add another audit entry.
+    assert_eq!(
+        edit(&admin, first_id, updated.clone()).await,
+        (200, json!({}))
+    );
+    assert_eq!(edit(&admin, first_id, updated).await, (200, json!({})));
+
+    let (_, acme_assets) = w.get(&admin, "/api/assets").await;
+    let edited = acme_assets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == first_id)
+        .unwrap();
+    assert_eq!(edited["tag"], "LT-1A");
+    assert_eq!(edited["name"], "Workstation 1");
+    assert_eq!(edited["kind"], "desktop");
+    assert_eq!(edited["owner"], Value::Null);
+    assert_ne!(first_id, second_id);
+
+    // Case attachment still points to the same asset id with its updated metadata.
+    let (_, seen) = w.get(&admin, &case_path).await;
+    assert_eq!(seen["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(seen["assets"][0]["id"], first_id);
+    assert_eq!(seen["assets"][0]["tag"], "LT-1A");
+    assert_eq!(seen["assets"][0]["name"], "Workstation 1");
+
+    // The other tenant's asset is untouched.
+    let (_, globex_assets) = w.get(&other, "/api/assets").await;
+    assert_eq!(globex_assets[0]["id"], foreign_id);
+    assert_eq!(globex_assets[0]["tag"], "LT-1");
+    assert_eq!(globex_assets[0]["name"], "Foreign laptop");
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert_eq!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == "asset.updated"
+                && e["subject"] == first_id
+                && e["detail"] == json!({"tag": "LT-1A"}))
+            .count(),
+        1
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

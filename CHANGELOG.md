@@ -50,6 +50,10 @@ Administrators in the owning department can remove outgoing links and detach ass
 from a case. Legal holds protect both. Repeating an addition leaves the audit log unchanged.
 Asset and webhook editing remain open. Browser tests used stand-ins.
 
+Administrators can edit assets in the register (`PUT /api/assets/{id}`), including changing
+tags while keeping asset ids and existing case attachments. Retiring assets is not built.
+Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

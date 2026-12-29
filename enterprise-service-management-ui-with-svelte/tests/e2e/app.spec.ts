@@ -406,7 +406,10 @@ test("a hold blocks erasure and the administrator confirms the case number", asy
   await expect(page).toHaveURL(/\/cases$/);
 });
 
-test("an administrator registers an asset", async ({ page, request }) => {
+test("an administrator registers and edits an asset", async ({
+  page,
+  request,
+}) => {
   await signIn(page);
   await page.goto("/admin/assets");
   await expect(page.getByRole("rowheader", { name: "LT-1" })).toBeVisible();
@@ -415,10 +418,29 @@ test("an administrator registers an asset", async ({ page, request }) => {
   await page.getByLabel("Kind").fill("laptop");
   await page.getByRole("button", { name: "Add asset" }).click();
   await expect(page.getByRole("status")).toContainText('Asset "LT-2" added.');
+  await page.getByRole("button", { name: "Edit LT-1" }).click();
+  await page.getByLabel("Tag").fill("LT-1A");
+  await page.getByLabel("Name").fill("Workstation 1");
+  await page.getByLabel("Kind").fill("desktop");
+  await page.getByLabel("Owner (user id, optional)").fill("ada");
+  await page.getByRole("button", { name: "Save asset" }).click();
+  await expect(page.getByRole("status")).toContainText('Asset "LT-1A" saved.');
+  await expect(page.getByRole("rowheader", { name: "LT-1A" })).toBeVisible();
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(
     seen.findLast((s: { path: string }) => s.path === "/api/assets")?.body,
   ).toEqual({ tag: "LT-2", name: "Laptop 2", kind: "laptop", owner: null });
+  expect(
+    seen.findLast(
+      (s: { method: string; path: string }) =>
+        s.method === "PUT" && s.path === "/api/assets/as1",
+    )?.body,
+  ).toEqual({
+    tag: "LT-1A",
+    name: "Workstation 1",
+    kind: "desktop",
+    owner: "ada",
+  });
 });
 
 test("an inactive catalogue item can be seen and reactivated", async ({

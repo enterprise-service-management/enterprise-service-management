@@ -16,9 +16,9 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | Audit trails and compliance | Case retention, holds, erasure and audit verification, within §12's limits |
 | High availability and multi-tenancy | Tenant isolation, shared request limits, case retry records, logical backup and a [tested local restore drill](../RECOVERY.md). No HA deployment manifests, automatic failover or production recovery test |
 | Real-time analytics and process mining | Partly: figures computed on request and a status-transition map. No live dashboard |
-| Request, incident, problem, change and assets | Partly: case kinds, adding and removing links, attaching and detaching assets. No change calendar, CAB, or CMDB relationships |
+| Request, incident, problem, change and assets | Partly: case kinds, adding and removing links, registering, editing, attaching and detaching assets. No change calendar, CAB, or CMDB relationships |
 
-The web UI does not yet support choosing assignees by name, editing or retiring assets,
+The web UI does not yet support choosing assignees by name, retiring assets,
 editing webhooks or deleting catalogue items.
 The UI's browser tests use stand-ins for every backend; sign-on was run by hand against the real authentication
 service and Keycloak (§11). One manual run against the real service (sign-in, request, approval, the main

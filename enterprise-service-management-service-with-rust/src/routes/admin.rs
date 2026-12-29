@@ -24,6 +24,7 @@ pub(super) fn routes() -> Routes {
         .add("/catalogue", get(catalogue).post(put_item))
         .add("/sla-policies", get(policies).put(put_policy))
         .add("/assets", get(assets).post(add_asset))
+        .add("/assets/{id}", put(edit_asset))
         .add("/webhooks", get(webhooks).post(add_webhook))
         .add("/webhooks/{id}", delete(remove_webhook))
 }
@@ -356,7 +357,7 @@ async fn assets(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewAsset {
+struct AssetInput {
     tag: String,
     name: String,
     kind: String,
@@ -366,7 +367,7 @@ struct NewAsset {
 async fn add_asset(
     State(ctx): State<AppContext>,
     caller: Caller,
-    Json(a): Json<NewAsset>,
+    Json(a): Json<AssetInput>,
 ) -> Result<Response> {
     caller.require_admin()?;
     let (tag, name, kind) = (a.tag.trim(), a.name.trim(), a.kind.trim());
@@ -398,6 +399,65 @@ async fn add_asset(
     .await?;
     tx.commit().await?;
     format::json(json!({"id": id}))
+}
+
+async fn edit_asset(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(a): Json<AssetInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let id = parse_id(&id)?;
+    let (tag, name, kind) = (a.tag.trim(), a.name.trim(), a.kind.trim());
+    if tag.is_empty() || name.is_empty() || kind.is_empty() {
+        return invalid("tag, name and kind are required");
+    }
+    let owner = a.owner.as_deref().map(str::trim).filter(|o| !o.is_empty());
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let existing: Option<(String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT tag, name, kind, owner FROM assets WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((old_tag, old_name, old_kind, old_owner)) = existing else {
+        return Err(Error::NotFound);
+    };
+    if (
+        old_tag.as_str(),
+        old_name.as_str(),
+        old_kind.as_str(),
+        old_owner.as_deref(),
+    ) != (tag, name, kind, owner)
+    {
+        let updated = sqlx::query(
+            "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(tag)
+        .bind(name)
+        .bind(kind)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await;
+        match updated {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
+                return invalid(format!("there is already an asset '{tag}'"));
+            }
+            Err(err) => return Err(err.into()),
+        }
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "asset.updated",
+            &id.to_string(),
+            json!({"tag": tag}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    format::empty_json()
 }
 
 async fn webhooks(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {

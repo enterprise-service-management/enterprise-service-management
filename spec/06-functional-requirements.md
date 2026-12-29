@@ -53,10 +53,11 @@ Delivery state is in [§14](14-implementation-status.md).
   or resolved_by. Only people who can see both cases see the link and both numbers. Agents
   of the originating department may add an outgoing link with more than task-only access
   to its target. Removing it also requires administrator access and leaves other relations
-  and reverse links intact. Administrators register assets by tenant-unique tag, name, kind
-  and optional owner. Owning agents attach by tag. Only administrators in that department
-  may detach by id. Detaching leaves the asset and its other attachments intact. Editing
-  and retiring assets are not built. A legal hold protects all links and asset attachments
+  and reverse links intact. Administrators register and edit assets by tenant-unique tag, name,
+  kind and optional owner. Editing preserves the asset id and existing case attachments. Owning
+  agents attach by tag. Only administrators in that department may detach by id. Detaching leaves
+  the asset and its other attachments intact. Retiring assets is not built. A legal hold protects
+  all links and asset attachments
   on the held case (§6.15). Audit each addition and removal once, recording both ids and,
   for links, the relation.
 - **6.8 Integrations.** An administrator adds and removes webhooks; the signing secret is shown once, and removal

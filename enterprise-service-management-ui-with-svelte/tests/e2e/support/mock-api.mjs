@@ -374,6 +374,10 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "PUT" && url.pathname === `/api/assets/${laptop.id}`) {
+        Object.assign(laptop, body);
+        return send(200, {});
+      }
       if (url.pathname === "/api/webhooks")
         return send(200, { id: "w2", secret: "whsec_dGVzdA==" });
       if (url.pathname === "/api/requests") {
