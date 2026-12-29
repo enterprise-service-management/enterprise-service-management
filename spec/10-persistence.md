@@ -14,6 +14,8 @@ Case erasure uses the same database checks and cleanup for explicit and schedule
 lock the case and serialize with policy and hold changes within a tenant. The sweep skips locked
 cases and takes at most 50 per tenant per run. A tenant-secured table retains only fingerprints
 of erased Message-IDs to prevent retries from recreating erased conversations.
+Changes to case links and asset attachments serialize with erasure and holds. Deletion triggers
+preserve links at both ends of a hold and the held case's asset attachments.
 
 Tasks snapshot the optional approver. The tenant-secured `approval_cover` table has one row per
 department and delegator. Expiry is evaluated at statement time, without a scheduled job.

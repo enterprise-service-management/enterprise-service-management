@@ -76,6 +76,7 @@ const task = {
   completed_by: null,
   note: null,
 };
+const laptop = { id: "as1", tag: "LT-1", name: "Laptop 1", kind: "laptop" };
 const full = {
   legal_hold: false,
   id,
@@ -100,9 +101,18 @@ const full = {
       from_number: 1,
       to_number: 2,
       relation: "caused_by",
+      can_unlink: false,
+    },
+    {
+      from_case: id,
+      to_case: archived,
+      from_number: 1,
+      to_number: 3,
+      relation: "duplicate_of",
+      can_unlink: true,
     },
   ],
-  assets: [],
+  assets: [laptop],
   can_work: true,
   comments: [
     {
@@ -203,7 +213,7 @@ const gets = {
   "/api/webhooks": [
     { id: "w1", url: "https://erp.example.org/in", events: ["case.created"] },
   ],
-  "/api/assets": [{ id: "as1", tag: "LT-1", name: "Laptop 1", kind: "laptop" }],
+  "/api/assets": [laptop],
   [`/api/cases/${id}`]: full,
   [`/api/cases/${restricted}`]: tasksOnly,
   "/api/tasks": [{ ...task, case_number: 1, approver: "lead" }],
@@ -271,6 +281,20 @@ http
       const body = text ? JSON.parse(text) : null;
       if (req.method !== "GET")
         seen.push({ method: req.method, path: url.pathname, body });
+      if (
+        req.method === "DELETE" &&
+        url.pathname === `/api/cases/${id}/assets/${laptop.id}`
+      ) {
+        full.assets = [];
+        return send(200, {});
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname === `/api/cases/${id}/links/${archived}/duplicate_of`
+      ) {
+        full.links = full.links.filter((link) => link.to_case !== archived);
+        return send(200, {});
+      }
       if (url.pathname === "/api/retention" && req.method === "PUT") {
         departments.find((d) => d.key === body.department).retention_days =
           body.retention_days;

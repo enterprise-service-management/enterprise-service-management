@@ -47,6 +47,13 @@ When creating a request or posting a comment, generate one random `Idempotency-K
 Reuse it for unchanged retries within 24 hours, including after losing a response. The portal does
 this while the form stays open. See [supported operations](spec/09-api-surface.md#traffic-and-retries).
 
+## Correct a case link or attachment
+
+An administrator in the owning department can select **Remove link** on the originating
+case or **Detach** beside an asset and confirm the change. Removing a link requires access
+to the other case beyond its tasks. A hold on either case protects the link. A hold also
+protects that case's attachments. Both cases and the asset register remain intact.
+
 ## Notifications
 
 Open **Notifications** in the top bar to see case updates, public comments and work waiting for your team.

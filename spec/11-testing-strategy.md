@@ -9,6 +9,9 @@
   documented examples from department setup through request approval.
 - Traffic tests use two routers sharing PostgreSQL, simultaneous request retries, expired key
   reuse during cleanup, changed permissions and case erasure. Chromium simulates a lost response.
+- Case association tests exercise both ends of a link, asset registration, ownership, holds,
+  simultaneous removals, duplicate additions and the audit chain. Browser tests check confirmation
+  and the controls shown to agents and administrators.
 - Email tests submit MIME through the router and simulate gateway delivery, lease expiry and acknowledgement.
 - UI: vitest for pure logic and the sign-on code; Playwright with axe against stand-ins for the service, the
   authentication service and an OpenID Connect provider.

@@ -761,6 +761,34 @@
         }
       }
     },
+    "/api/cases/{id}/links/{to}/{relation}": {
+      "delete": {
+        "tags": ["Cases"],
+        "operationId": "unlinkCases",
+        "summary": "Remove one outgoing link",
+        "description": "Administrators in the owning department with more than task-only access to the target. A missing link or a hold on either case returns 422.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "to", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "relation", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Relation" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Association removed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/assets": {
       "post": {
         "tags": ["Cases"],
@@ -790,6 +818,33 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/assets/{asset}": {
+      "delete": {
+        "tags": ["Cases"],
+        "operationId": "detachAsset",
+        "summary": "Detach an asset without deleting its registration",
+        "description": "Administrators in the owning department only. A missing attachment or a hold on this case returns 422.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "asset", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Association removed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
@@ -2256,14 +2311,19 @@
           "to_case",
           "relation",
           "from_number",
-          "to_number"
+          "to_number",
+          "can_unlink"
         ],
         "properties": {
           "from_case": { "type": "string", "format": "uuid" },
           "to_case": { "type": "string", "format": "uuid" },
           "relation": { "$ref": "#/components/schemas/Relation" },
           "from_number": { "type": "integer" },
-          "to_number": { "type": "integer" }
+          "to_number": { "type": "integer" },
+          "can_unlink": {
+            "type": "boolean",
+            "description": "Access to remove this outgoing link from the current case. Holds are checked on removal."
+          }
         }
       },
       "Completion": {

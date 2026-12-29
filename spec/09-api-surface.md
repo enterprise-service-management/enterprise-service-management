@@ -33,6 +33,8 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
 | GET, PATCH /api/cases/{id} | §7.2 |
 | POST /api/cases/{id}/comments, /links, /assets | §7.2 |
+| DELETE /api/cases/{id}/links/{to}/{relation} | remove this outgoing link under the access rules in §6.7 |
+| DELETE /api/cases/{id}/assets/{asset} | detach one asset by UUID, administrator in the owning department |
 | POST /api/cases/{id}/tasks/{key} | the task's department |
 | GET /api/tasks | ready tasks of the caller's departments, named approvals limited to eligible decision makers |
 | GET /api/approval-cover | caller's current and future arrangements |
@@ -64,6 +66,15 @@ the original success with `Idempotent-Replayed: true`. Object field order is imm
 The service checks access again. An erased case returns 404 until expiry. Different input or
 a different operation with that key returns 409. Invalid keys return 400. Other operations
 provide no key-based replay guarantee.
+
+### Case links and assets
+
+Both removals require an administrator in the owning department. Use the ids and relation
+returned by the case detail. Each link's `can_unlink` reports access from this end only.
+The service checks holds separately. Both DELETE operations take no body
+and return 200 with an empty object after removal. Unseen cases return 404, insufficient
+permissions return 403, and missing or protected associations return 422 without identifying
+a held case. Repeated additions succeed without another audit entry.
 
 ### Case retention
 

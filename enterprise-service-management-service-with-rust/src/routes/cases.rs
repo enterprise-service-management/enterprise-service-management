@@ -1,5 +1,6 @@
 //! Requests, cases, tasks and approvals (spec §6.3 to §6.6).
 
+mod associations;
 pub(super) mod retention;
 
 use std::collections::BTreeMap;
@@ -35,8 +36,16 @@ pub(super) fn routes() -> Routes {
         .add("/cases", get(list))
         .add("/cases/{id}", get(show).patch(change))
         .add("/cases/{id}/comments", post(comment))
-        .add("/cases/{id}/links", post(link))
-        .add("/cases/{id}/assets", post(attach_asset))
+        .add("/cases/{id}/links", post(associations::link))
+        .add(
+            "/cases/{id}/links/{to}/{relation}",
+            delete(associations::unlink),
+        )
+        .add("/cases/{id}/assets", post(associations::attach_asset))
+        .add(
+            "/cases/{id}/assets/{asset}",
+            delete(associations::detach_asset),
+        )
         .add("/cases/{id}/tasks/{key}", post(complete))
         .add("/tasks", get(my_tasks))
 }
@@ -546,18 +555,22 @@ async fn show(
             WHERE l.from_case = $1::uuid OR l.to_case = $1::uuid ORDER BY f.number, t.number, l.relation", &[&text]).await?;
         // A link to a case the caller may not see would say that it exists.
         let mut visible = Vec::with_capacity(links.len());
-        for link in links {
+        for mut link in links {
             let other = ["from_case", "to_case"]
                 .iter()
                 .filter_map(|k| link[*k].as_str())
                 .find(|id| *id != text);
             let Some(other) = other else { continue };
-            if load(&mut tx, &caller, parse_id(other)?, false)
-                .await
-                .is_ok()
-            {
-                visible.push(link);
-            }
+            let other_access = match load(&mut tx, &caller, parse_id(other)?, false).await {
+                Ok((_, role)) => role,
+                Err(Error::NotFound) => continue,
+                Err(error) => return Err(error),
+            };
+            link["can_unlink"] = (caller.admin
+                && link["from_case"] == text
+                && associations::may_link(access, other_access))
+            .into();
+            visible.push(link);
         }
         links = visible;
         assets = db::rows(&mut tx, "SELECT to_jsonb(a) - 'tenant' FROM assets a JOIN case_assets ca ON ca.asset_id = a.id WHERE ca.case_id = $1::uuid ORDER BY a.tag", &[&text]).await?;
@@ -851,94 +864,6 @@ pub(super) async fn mail_case(
         .await?;
     }
     found["number"].as_i64().ok_or(Error::NotFound)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Link {
-    to: uuid::Uuid,
-    relation: String,
-}
-
-/// Links two cases, such as an incident to the problem that caused it.
-async fn link(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Path(case): Path<String>,
-    Json(new): Json<Link>,
-) -> Result<Response> {
-    let case = parse_id(&case)?;
-    if !["relates_to", "caused_by", "duplicate_of", "resolved_by"].contains(&new.relation.as_str())
-        || new.to == case
-    {
-        return invalid("not a valid link");
-    }
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let (_, from) = load(&mut tx, &caller, case, false).await?;
-    let (_, to) = load(&mut tx, &caller, new.to, false).await?;
-    if from != Access::Agent || to == Access::Tasks {
-        return forbidden("only the owning department may link this case");
-    }
-    sqlx::query("INSERT INTO case_links (from_case, to_case, relation) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
-        .bind(case)
-        .bind(new.to)
-        .bind(&new.relation)
-        .execute(&mut *tx)
-        .await?;
-    audit::record(
-        &mut tx,
-        &caller.sub,
-        "case.linked",
-        &case.to_string(),
-        json!({"to": new.to, "relation": new.relation}),
-    )
-    .await?;
-    tx.commit().await?;
-    format::empty_json()
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AssetTag {
-    tag: String,
-}
-
-async fn attach_asset(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Path(case): Path<String>,
-    Json(new): Json<AssetTag>,
-) -> Result<Response> {
-    let case = parse_id(&case)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let (_, access) = load(&mut tx, &caller, case, false).await?;
-    if access != Access::Agent {
-        return forbidden("only the owning department may add assets");
-    }
-    let asset: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM assets WHERE tag = $1")
-        .bind(&new.tag)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some(asset) = asset else {
-        return invalid(format!("no asset '{}'", new.tag));
-    };
-    sqlx::query(
-        "INSERT INTO case_assets (case_id, asset_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(case)
-    .bind(asset)
-    .execute(&mut *tx)
-    .await?;
-    audit::record(
-        &mut tx,
-        &caller.sub,
-        "case.asset_added",
-        &case.to_string(),
-        json!({"tag": new.tag}),
-    )
-    .await?;
-    tx.commit().await?;
-    format::empty_json()
 }
 
 /// Ready tasks of the caller's departments.

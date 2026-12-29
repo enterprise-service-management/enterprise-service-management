@@ -89,6 +89,10 @@ export function linkView(link: CaseDetail["links"][number], id: string) {
   return {
     before: forward ? `This case ${RELATIONS[link.relation]}` : "",
     other: forward ? link.to_case : link.from_case,
+    removePath:
+      forward && link.can_unlink
+        ? `/links/${link.to_case}/${link.relation}`
+        : null,
     label: `Case ${forward ? link.to_number : link.from_number}`,
     after: forward ? "" : `${RELATIONS[link.relation]} this case`,
   };

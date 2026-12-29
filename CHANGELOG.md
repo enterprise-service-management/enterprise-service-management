@@ -46,6 +46,10 @@ Added PostgreSQL logical backup and restore commands, a two-tenant drill and a
 an empty schema across two clusters. No built-in encryption, scheduling, automatic
 failover or production recovery test.
 
+Administrators in the owning department can remove outgoing links and detach assets
+from a case. Legal holds protect both. Repeating an addition leaves the audit log unchanged.
+Asset and webhook editing remain open. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

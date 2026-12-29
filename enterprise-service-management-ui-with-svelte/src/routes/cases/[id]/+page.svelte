@@ -47,7 +47,7 @@
   async function send(
     path: string,
     method: string,
-    payload: unknown,
+    payload?: unknown,
   ): Promise<boolean> {
     busy = true;
     problem = null;
@@ -125,6 +125,15 @@
   async function attach(event: SubmitEvent) {
     event.preventDefault();
     if (await send("/assets", "POST", { tag: tag.trim() })) tag = "";
+  }
+
+  const canRemove = $derived(
+    me?.admin && found.can_work && found.legal_hold === false,
+  );
+
+  async function remove(path: string | null, question: string) {
+    if (path && canRemove && !busy && confirm(question))
+      await send(path, "DELETE");
   }
 
   async function comment(event: SubmitEvent) {
@@ -264,7 +273,8 @@
   <h2>Case retention</h2>
   {#if found.legal_hold}
     <p role="status">
-      A legal hold protects this case and its links from erasure.
+      A legal hold protects this case, its links and its attached assets from
+      removal.
     </p>
     <button
       class="button"
@@ -363,6 +373,21 @@
   <ul>
     {#each found.assets as asset (asset.id)}<li>
         {asset.tag}: {asset.name} ({asset.kind})
+        {#if canRemove}
+          <button
+            type="button"
+            class="button"
+            disabled={busy}
+            aria-label={`Detach ${asset.tag}`}
+            onclick={() =>
+              remove(
+                `/assets/${asset.id}`,
+                `Detach ${asset.tag} from case ${found.number}? It will remain in the asset register.`,
+              )}
+          >
+            Detach
+          </button>
+        {/if}
       </li>{:else}<li>No assets attached.</li>{/each}
   </ul>
 {/if}
@@ -390,6 +415,21 @@
         {view.before}
         <a href="/cases/{view.other}">{view.label}</a>
         {view.after}
+        {#if canRemove && view.removePath}
+          <button
+            type="button"
+            class="button"
+            disabled={busy}
+            aria-label={`Remove link to ${view.label} (${RELATIONS[entry.relation]})`}
+            onclick={() =>
+              remove(
+                view.removePath,
+                `Remove the link “Case ${found.number} ${RELATIONS[entry.relation]} ${view.label}”? Both cases will remain.`,
+              )}
+          >
+            Remove link
+          </button>
+        {/if}
       </li>
     {:else}
       <li>No linked cases.</li>

@@ -123,19 +123,26 @@ describe("links", () => {
     to_case: "b",
     from_number: 1,
     to_number: 2,
+    can_unlink: true,
     relation: "duplicate_of" as const,
   };
+
+  it("keeps links to a target with task-only access read-only", () => {
+    expect(linkView({ ...link, can_unlink: false }, "a").removePath).toBeNull();
+  });
 
   it("reads the right way round from either end", () => {
     expect(linkView(link, "a")).toEqual({
       before: "This case is a duplicate of",
       other: "b",
+      removePath: "/links/b/duplicate_of",
       label: "Case 2",
       after: "",
     });
     expect(linkView(link, "b")).toEqual({
       before: "",
       other: "a",
+      removePath: null,
       label: "Case 1",
       after: "is a duplicate of this case",
     });

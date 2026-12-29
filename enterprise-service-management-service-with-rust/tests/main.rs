@@ -2027,3 +2027,187 @@ async fn recovery_drill() {
         .unwrap();
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn removing_a_case_association_preserves_holds_other_relations_and_the_register() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let owner = w.who("owner", "acme", &["access=admin", "dept=hr", "dept=it"]);
+    let it = w.who("it", "acme", &["access=admin", "dept=it"]);
+    let staff = w.who("staff", "acme", &["dept=it", "dept=hr"]);
+    let outside = w.who("outside", "acme", &["access=admin"]);
+    let requester = w.who("asker", "acme", &[]);
+    let other = w.who(
+        "owner",
+        "elsewhere",
+        &["access=admin", "dept=hr", "dept=it"],
+    );
+    for (key, department) in [("fault", "it"), ("private", "hr")] {
+        w.ok(
+            &owner,
+            "/api/catalogue",
+            json!({"key":key, "name":key, "department":department}),
+        )
+        .await;
+    }
+    let request = async |key: &str| {
+        let form = if key == "new-starter" {
+            json!({"name":"Private"})
+        } else {
+            json!({})
+        };
+        let made = w
+            .ok(
+                &requester,
+                "/api/requests",
+                json!({"catalogue_key":key,"form": form}),
+            )
+            .await;
+        made["id"].as_str().unwrap().to_owned()
+    };
+    let origin = request("fault").await;
+    let target = request("new-starter").await;
+    let hidden = request("private").await;
+    let case = format!("/api/cases/{origin}");
+    let second = format!("/api/cases/{target}");
+    let asset = w
+        .ok(
+            &owner,
+            "/api/assets",
+            json!({"tag":"LT-1","name":"Laptop","kind":"computer"}),
+        )
+        .await;
+    let attachment = format!("{case}/assets/{}", asset["id"].as_str().unwrap());
+    let link = format!("{case}/links/{target}/caused_by");
+    let remove = async |who: &str, path: &str| {
+        w.server
+            .delete(path)
+            .add_header("authorization", who)
+            .await
+            .status_code()
+            .as_u16()
+    };
+    let hold = async |path: &str, on: bool| {
+        let response = w
+            .server
+            .put(&format!("{path}/legal-hold"))
+            .add_header("authorization", &owner)
+            .json(&json!({"legal_hold":on}))
+            .await;
+        assert_eq!(response.status_code(), 200);
+    };
+
+    for _ in 0..2 {
+        w.ok(
+            &staff,
+            &format!("{case}/links"),
+            json!({"to":target,"relation":"caused_by"}),
+        )
+        .await;
+        w.ok(&staff, &format!("{case}/assets"), json!({"tag":"LT-1"}))
+            .await;
+    }
+    w.ok(&owner, &format!("{second}/assets"), json!({"tag":"LT-1"}))
+        .await;
+    assert_eq!(w.get(&owner, &case).await.1["links"][0]["can_unlink"], true);
+    assert_eq!(
+        w.get(&owner, &second).await.1["links"][0]["can_unlink"],
+        false
+    );
+    assert_eq!(w.get(&it, &case).await.1["links"][0]["can_unlink"], false);
+    for path in [&link, &attachment] {
+        assert_eq!(remove(&staff, path).await, 403);
+        assert_eq!(remove(&requester, path).await, 403);
+        assert_eq!(remove(&other, path).await, 404);
+    }
+    assert_eq!(remove(&outside, &attachment).await, 403);
+    assert_eq!(
+        w.get(&staff, &case).await.1["links"][0]["can_unlink"],
+        false
+    );
+    assert_eq!(remove(&it, &link).await, 403); // task-only access to the target
+    assert_eq!(
+        remove(&it, &format!("{case}/links/{hidden}/caused_by")).await,
+        404
+    );
+    hold(&case, true).await;
+    assert_eq!(remove(&it, &attachment).await, 422);
+    assert_eq!(remove(&owner, &link).await, 422);
+    // The triggers protect associations independently of the HTTP checks.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    for statement in [
+        "DELETE FROM case_links WHERE from_case = $1::uuid",
+        "DELETE FROM case_assets WHERE case_id = $1::uuid",
+    ] {
+        let deleted = sqlx::query(statement)
+            .bind(&origin)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(deleted.rows_affected(), 0);
+    }
+    tx.rollback().await.unwrap();
+    hold(&case, false).await;
+    hold(&second, true).await;
+    assert_eq!(remove(&owner, &link).await, 422);
+    hold(&second, false).await;
+
+    w.ok(
+        &owner,
+        &format!("{case}/links"),
+        json!({"to":target,"relation":"relates_to"}),
+    )
+    .await;
+    w.ok(
+        &owner,
+        &format!("{second}/links"),
+        json!({"to":origin,"relation":"caused_by"}),
+    )
+    .await;
+    for (who, path) in [(&owner, &link), (&it, &attachment)] {
+        let (a, b) = tokio::join!(remove(who, path), remove(who, path));
+        assert_eq!((a.min(b), a.max(b)), (200, 422));
+    }
+    let found = w.get(&owner, &case).await.1;
+    assert_eq!(found["assets"], json!([]));
+    let links = found["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(
+        links
+            .iter()
+            .any(|l| l["from_case"] == origin && l["relation"] == "relates_to")
+    );
+    assert!(
+        links
+            .iter()
+            .any(|l| l["from_case"] == target && l["relation"] == "caused_by")
+    );
+    assert_eq!(
+        w.get(&owner, &second).await.1["assets"][0]["id"],
+        asset["id"]
+    );
+    assert_eq!(w.get(&owner, "/api/assets").await.1[0]["id"], asset["id"]);
+
+    let log = w.get(&owner, "/api/audit").await.1;
+    for (action, detail) in [
+        ("case.linked", json!({"to":target,"relation":"caused_by"})),
+        ("case.unlinked", json!({"to":target,"relation":"caused_by"})),
+        ("case.asset_added", json!({"asset_id":asset["id"]})),
+        ("case.asset_removed", json!({"asset_id":asset["id"]})),
+    ] {
+        assert_eq!(
+            log.as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["action"] == action
+                    && e["subject"] == origin
+                    && e["detail"] == detail)
+                .count(),
+            1,
+            "{action}"
+        );
+    }
+    assert_eq!(w.get(&owner, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

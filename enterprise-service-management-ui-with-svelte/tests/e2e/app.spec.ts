@@ -293,6 +293,58 @@ test("an agent links a case and attaches an asset", async ({
     .toEqual([{ to: RESTRICTED, relation: "relates_to" }, { tag: "LT-1" }]);
 });
 
+test("an agent can add associations but cannot remove them", async ({
+  page,
+}) => {
+  await signIn(page, "sam@example.org");
+  await page.goto(`/cases/${CASE}`);
+  await expect(
+    page.getByRole("button", { name: "Attach asset" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Link case" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(Detach|Remove link)/ }),
+  ).toHaveCount(0);
+});
+
+test("an owning administrator confirms removal of an outgoing link and an attachment", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  const remove = page.getByRole("button", {
+    name: "Remove link to Case 3 (is a duplicate of)",
+  });
+  await expect(
+    page.getByRole("button", { name: /Remove link to Case 2/ }),
+  ).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await remove.click();
+  await expect(page.getByRole("link", { name: "Case 3" })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await remove.click();
+  await expect(page.getByRole("link", { name: "Case 3" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Case 2" })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Detach LT-1" }).click();
+  await expect(page.getByText("No assets attached.")).toBeVisible();
+  const seen = await (await request.get(`${API}/__seen`)).json();
+  expect(
+    seen.filter(
+      (s: { path: string; method: string }) =>
+        s.method === "DELETE" && s.path.startsWith(`/api/cases/${CASE}/`),
+    ),
+  ).toEqual([
+    {
+      method: "DELETE",
+      path: `/api/cases/${CASE}/links/33333333-3333-3333-3333-333333333333/duplicate_of`,
+      body: null,
+    },
+    { method: "DELETE", path: `/api/cases/${CASE}/assets/as1`, body: null },
+  ]);
+});
+
 test("retention requires confirmation and only lists managed departments", async ({
   page,
 }) => {
@@ -333,8 +385,12 @@ test("a hold blocks erasure and the administrator confirms the case number", asy
     page.getByText("A legal hold protects", { exact: false }),
   ).toBeVisible();
   await expect(erase).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Detach LT-1" })).toHaveCount(
+    0,
+  );
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Release legal hold" }).click();
+  await expect(page.getByRole("button", { name: "Detach LT-1" })).toBeVisible();
   await erase.click();
   const number = page.getByLabel("Type 3 to confirm erasure");
   const submit = page.getByRole("button", { name: "Permanently erase case 3" });

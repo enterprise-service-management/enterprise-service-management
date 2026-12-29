@@ -197,6 +197,7 @@ export interface CaseDetail {
     to_case: string;
     from_number: number;
     to_number: number;
+    can_unlink: boolean;
     relation: Relation;
   }[];
   assets: { id: string; tag: string; name: string; kind: string }[];
