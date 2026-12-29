@@ -127,6 +127,11 @@ fn security_and_request_formats_match_the_service() {
                 _ => json!([{"bearerAuth":[]}]),
             };
             assert_eq!(security, &expected, "{method} {path}");
+            assert_eq!(
+                operation["responses"]["429"].is_object(),
+                security == &doc["security"],
+                "{method} {path}"
+            );
             let body = operation.get("requestBody");
             if matches!(method.as_str(), "get" | "delete")
                 || matches!(

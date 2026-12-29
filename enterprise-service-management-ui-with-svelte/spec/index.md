@@ -1,5 +1,9 @@
 # Web UI specification
 
+The request and case forms reuse the same idempotency key on unchanged retries of submissions,
+updates, comments and task decisions. Keys are held only in the current page. The proxy relays
+Retry-After and Idempotent-Replayed.
+
 ## Built
 
 | Route | What it does |

@@ -1677,3 +1677,222 @@ async fn openapi_is_guarded_and_its_examples_open_a_case() {
     assert_eq!(detail["comments"].as_array().unwrap().len(), 1);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn read_and_write_windows_are_atomic_and_scoped_to_one_tenant_and_subject() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("second").await;
+    let token = w.who("reader", "acme", &[]);
+    let replica = TestServer::new(
+        app::router(
+            &w.context(),
+            w.keys.verifier("authentication-service", "main-x-service"),
+        )
+        .unwrap(),
+    );
+    // Put this actor one read away from the default limit and at the write limit.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("INSERT INTO request_windows (subject,bucket,resets_at,hits) VALUES \
+        ('reader','read',now()+interval '60 seconds',599), ('reader','write',now()+interval '60 seconds',120)")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let get = async |server: &TestServer| {
+        server
+            .get("/api/me")
+            .add_header("authorization", token.clone())
+            .await
+    };
+    let (a, b) = tokio::join!(get(&w.server), get(&replica));
+    let mut codes = [a.status_code().as_u16(), b.status_code().as_u16()];
+    codes.sort_unstable();
+    assert_eq!(codes, [200, 429]);
+    let blocked = get(&replica).await;
+    assert_eq!(blocked.status_code(), 429);
+    assert_eq!(blocked.json::<Value>()["code"], "rate_limited");
+    let delay = blocked.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    assert!((1..=60).contains(&delay));
+    let make = json!({"catalogue_key":"new-starter","form":{"name":"Starter"}});
+    assert_eq!(w.post(&token, "/api/requests", make.clone()).await.0, 429);
+    assert_eq!(w.get(&w.who("other", "acme", &[]), "/api/me").await.0, 200);
+    assert_eq!(
+        w.get(&w.who("reader", "second", &[]), "/api/me").await.0,
+        200
+    );
+    assert_eq!(w.server.get("/_health/live").await.status_code(), 200);
+    let admin = w.who("admin", "acme", &["access=admin"]);
+    let records = w.get(&admin, "/api/audit").await.1;
+    assert_eq!(
+        records
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["action"] == "rate.limited")
+            .count(),
+        2
+    );
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE request_windows SET resets_at=now() WHERE subject='reader'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(get(&replica).await.status_code(), 200);
+    jobs::expire_requests(&w.database.pool, "acme")
+        .await
+        .unwrap();
+    assert_eq!(w.ok(&token, "/api/requests", make).await["number"], 1);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn retries_share_one_committed_case_and_recheck_permissions() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("elsewhere").await;
+    let ask = w.who("asker", "acme", &[]);
+    let agent = w.who("agent", "acme", &["access=admin", "dept=hr"]);
+    let post = async |who: &str, path: &str, key: &str, body: &Value| {
+        w.server
+            .post(path)
+            .add_header("authorization", who)
+            .add_header("idempotency-key", key)
+            .json(body)
+            .await
+    };
+    let replay =
+        |response: &axum_test::TestResponse| response.headers().contains_key("idempotent-replayed");
+    let submission = json!({"catalogue_key":"new-starter","form":{"name":"Private input"}});
+    let path = "/api/requests";
+    let key = "unique-attempt";
+    for invalid in ["bad key", &"x".repeat(129)] {
+        assert_eq!(
+            post(&ask, path, invalid, &submission).await.status_code(),
+            400
+        );
+    }
+    let duplicate = w
+        .server
+        .post(path)
+        .add_header("authorization", ask.clone())
+        .add_header("idempotency-key", "first")
+        .add_header("idempotency-key", "second")
+        .json(&submission)
+        .await;
+    assert_eq!(duplicate.status_code(), 400);
+    let invalid = json!({"catalogue_key":"new-starter","form":{}});
+    assert_eq!(post(&ask, path, key, &invalid).await.status_code(), 422);
+    let (a, b) = tokio::join!(
+        post(&ask, path, key, &submission),
+        post(&ask, path, key, &submission)
+    );
+    assert_eq!(a.status_code(), 200, "{}", a.text());
+    assert_eq!(answer(&a), answer(&b));
+    assert_ne!(replay(&a), replay(&b));
+    let made = a.json::<Value>();
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let equivalent =
+        json!({"catalogue_key":"new-starter","subject":"","form":{"name":"Private input"}});
+    assert!(replay(&post(&ask, path, key, &equivalent).await));
+    assert_eq!(post(&ask, path, key, &invalid).await.status_code(), 409);
+    let comment = format!("{case}/comments");
+    let body = json!({"body":"Private text"});
+    assert_eq!(post(&ask, &comment, key, &body).await.status_code(), 409);
+    let first = post(&ask, &comment, "note", &body).await;
+    assert_eq!(first.status_code(), 200);
+    assert!(replay(&post(&ask, &comment, "note", &body).await));
+    let seen = w.get(&ask, &case).await.1;
+    assert_eq!(seen["comments"].as_array().unwrap().len(), 1);
+    let assign = async || {
+        w.server
+            .patch(&case)
+            .add_header("authorization", agent.clone())
+            .add_header("idempotency-key", "patch")
+            .json(&json!({"assignee":"agent"}))
+            .await
+    };
+    assert_eq!(assign().await.status_code(), 200);
+    assert!(replay(&assign().await));
+    let approve = format!("{case}/tasks/approve");
+    let decision = json!({"decision":"reject"});
+    assert_eq!(
+        post(&agent, &approve, "decide", &decision)
+            .await
+            .status_code(),
+        200
+    );
+    assert!(replay(&post(&agent, &approve, "decide", &decision).await));
+    let former = w.who("agent", "acme", &["dept=it"]);
+    assert_eq!(
+        post(&former, &approve, "decide", &decision)
+            .await
+            .status_code(),
+        403
+    );
+    let log = w.get(&agent, "/api/audit").await.1;
+    for action in [
+        "case.created",
+        "case.commented",
+        "case.assigned",
+        "approval.decided",
+    ] {
+        assert_eq!(
+            log.as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["action"] == action)
+                .count(),
+            1
+        );
+    }
+    assert!(!log.to_string().contains("Private"));
+    assert!(!log.to_string().contains(key));
+    for token in [
+        w.who("other", "acme", &[]),
+        w.who("asker", "elsewhere", &[]),
+    ] {
+        let another = post(&token, path, key, &submission).await;
+        assert_eq!(another.status_code(), 200);
+        assert_ne!(another.json::<Value>()["id"], made["id"]);
+    }
+    w.ok(
+        &agent,
+        &format!("{case}/erase"),
+        json!({"number":made["number"]}),
+    )
+    .await;
+    assert_eq!(post(&ask, path, key, &submission).await.status_code(), 404);
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE request_receipts SET expires_at=now()-interval '1 second'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The worker and the requester may reach the expired key at the same time.
+    let (fresh, cleanup) = tokio::join!(
+        post(&ask, path, key, &submission),
+        jobs::expire_requests(&w.database.pool, "acme")
+    );
+    cleanup.unwrap();
+    assert_eq!(fresh.status_code(), 200);
+    assert!(!replay(&fresh));
+    assert!(replay(&post(&ask, path, key, &submission).await));
+
+    let gateway = w.who("mail", "acme", &["svc=true"]);
+    let email = json!({"catalogue_key":"new-starter","from":"inbox@example.org","subject":"Help","body":"Question"});
+    let origin = "/api/channels/email";
+    let first = post(&gateway, origin, key, &email).await;
+    assert_eq!(first.status_code(), 200);
+    assert_eq!(
+        answer(&post(&gateway, origin, key, &email).await),
+        answer(&first)
+    );
+    assert_eq!(w.get(&agent, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

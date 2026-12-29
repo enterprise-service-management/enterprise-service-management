@@ -25,6 +25,10 @@ Delivery state is in [§14](14-implementation-status.md).
   An owning agent may explicitly queue a public comment as a reply on such a case. Only the original gateway
   can collect it, addressed to the original mailbox while still uniquely mapped to the active requester.
   Send just the comment. Never send an internal note or follow Reply-To. Delivery is at least once.
+- **6.3b Safe retries.** Portal submissions, parsed mail, case updates, comments and task
+  decisions accept a caller-supplied idempotency key (§9). Concurrent copies have a single
+  committed outcome. Retries do not repeat audit events, notifications, replies or webhooks.
+  A failed write leaves the key available. Raw mail continues to use Message-ID.
 - **6.4 Workflows.** Publishing makes a new immutable version; open cases keep the tasks they started with. A workflow
   has at most 100 steps and no cycles.
 - **6.5 Approvals.** An approval is decided by an agent of the step's department who is not the requester. Rejection

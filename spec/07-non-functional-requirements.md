@@ -39,4 +39,10 @@
 - **7.4 Availability.** The service keeps no state outside PostgreSQL, so replicas may be added. Jobs are safe to run
   on every replica. Delivery of events is at least once.
 - **7.5 Security.** Webhook delivery refuses private, loopback and metadata addresses. Request bodies are at most 2 MB.
+- **7.5a Rate limits.** Within a provisioned tenant, each authenticated subject shares one
+  read allowance and one write allowance across service replicas. Each 60-second window begins
+  with the first request of its kind. Defaults are 600 reads and 120 writes. GET and HEAD count
+  as reads. Replays and requests rejected by handlers count. Health probes, Slack commands,
+  failed authentication and tenant bootstrap are outside these limits. A refusal returns 429
+  and a Retry-After delay in seconds. Audit the first refusal per window.
 - **7.6 Accessibility.** The UI targets WCAG 2.2 AA; see its spec for what is checked.

@@ -29,8 +29,11 @@ fn defaults() -> Defaults {
 /// When a route table is invalid.
 pub fn router(ctx: &AppContext, sign_on: impl Into<auth::Auth>) -> Result<Router> {
     let gate = auth::gate(sign_on.into());
+    let limits = crate::limits::Limits::from_env()?;
     routes::table().into_app_with(ctx.clone(), |router| {
-        Ok(router.layer(from_fn_with_state(gate, auth::middleware)))
+        Ok(router
+            .layer(axum::Extension(limits))
+            .layer(from_fn_with_state(gate, auth::middleware)))
     })
 }
 

@@ -7,6 +7,8 @@
   check local references, parameters, authentication and response definitions, and exercise
   delivery of the checked-in JSON through the guarded service. A PostgreSQL test runs the
   documented examples from department setup through request approval.
+- Traffic tests use two routers sharing PostgreSQL, simultaneous request retries, expired key
+  reuse during cleanup, changed permissions and case erasure. Chromium simulates a lost response.
 - Email tests submit MIME through the router and simulate gateway delivery, lease expiry and acknowledgement.
 - UI: vitest for pure logic and the sign-on code; Playwright with axe against stand-ins for the service, the
   authentication service and an OpenID Connect provider.

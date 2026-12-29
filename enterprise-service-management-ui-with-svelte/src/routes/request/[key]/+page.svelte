@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { ErrorSummary } from "@lilydesignsystem/svelte-headless";
-  import { api, ApiError, messageOf } from "#lib/api/client.js";
+  import { api, ApiError, messageOf, submissionKeys } from "#lib/api/client.js";
   import {
     evaluate,
     fieldProblems,
@@ -19,25 +19,30 @@
   let byField = $state<Record<string, string>>({});
   let other = $state<string[]>([]);
   let busy = $state(false);
+  const keys = submissionKeys();
 
   const shown = $derived(evaluate(data.item.form, values));
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (busy) return;
     busy = true;
     byField = {};
     other = [];
     try {
+      const body = {
+        catalogue_key: data.item.key,
+        subject,
+        description,
+        form: shown.data,
+      };
       const made = await api<{ id: string }>("/requests", {
         method: "POST",
-        body: {
-          catalogue_key: data.item.key,
-          subject,
-          description,
-          form: shown.data,
-        },
+        body,
+        idempotencyKey: keys.forBody("/requests", body),
       });
       await goto(`/cases/${made.id}`);
+      keys.finish("/requests");
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
         ({ byField, other } = fieldProblems(e.message, data.item.form));

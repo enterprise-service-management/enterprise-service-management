@@ -2,6 +2,14 @@
 
 PostgreSQL 19; migrations in the service's `migrations/`, run by sqlx. Never edit a released one.
 
+The tenant-scoped rate counters and retry records have forced row security. PostgreSQL counts
+admitted requests atomically in transient windows. These operational counts expire without
+generating audit entries for ordinary reads. The counter table is unlogged, so a database crash
+or failover may reset allowances. Retry records are durable and contain a fingerprint of the subject
+and key, a fingerprint of the operation and input, a case id and an expiry. They commit with the
+audited change and remain until expiry even after case erasure. No keys, request bodies or
+response bodies are cached. The background worker removes expired rows.
+
 Case erasure uses the same database checks and cleanup for explicit and scheduled removal. Both
 lock the case and serialize with policy and hold changes within a tenant. The sweep skips locked
 cases and takes at most 50 per tenant per run. A tenant-secured table retains only fingerprints

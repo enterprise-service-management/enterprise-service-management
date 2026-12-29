@@ -11,14 +11,46 @@ export class ApiError extends Error {
 
 type Fetch = typeof fetch;
 
+/** One pending submission per action on the current page. Keep the key across
+ * transport and refresh failures, and discard it when the caller finishes. */
+export function submissionKeys() {
+  const pending = new Map<string, { body: string; key: string }>();
+  return {
+    forBody(action: string, value: unknown): string {
+      const body = JSON.stringify(value);
+      const last = pending.get(action);
+      if (last && last.body === body) return last.key;
+      const key = Array.from(
+        crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, "0"),
+      ).join("");
+      pending.set(action, { body, key });
+      return key;
+    },
+    finish(action: string) {
+      pending.delete(action);
+    },
+  };
+}
+
 export async function api<T>(
   path: string,
-  options: { method?: string; body?: unknown; fetch?: Fetch } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    fetch?: Fetch;
+    idempotencyKey?: string;
+  } = {},
 ): Promise<T> {
   const { method = "GET", body } = options;
   const response = await (options.fetch ?? fetch)(`/api/proxy/api${path}`, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: {
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(options.idempotencyKey
+        ? { "idempotency-key": options.idempotencyKey }
+        : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

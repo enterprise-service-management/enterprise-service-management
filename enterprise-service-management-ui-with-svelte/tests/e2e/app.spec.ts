@@ -154,6 +154,45 @@ test("a request form hides fields, does not send them, and shows 422 problems", 
   ).toEqual({ drives: false, start: "2027-02-01" });
 });
 
+test("the portal reuses the submission key when the first response is lost", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "New starter" }).click();
+  await page.getByLabel("Start date").fill("2027-02-01");
+  const submit = page.getByRole("button", { name: "Submit request" });
+  const endpoint = "**/api/proxy/api/requests";
+  await page.route(
+    endpoint,
+    async (route) => {
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(200);
+      await route.fulfill({ status: 502, json: { detail: "Lost response" } });
+    },
+    { times: 1 },
+  );
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("Lost response");
+  const next = page.waitForResponse(endpoint);
+  await submit.click();
+  expect((await next).headers()["idempotent-replayed"]).toBe("true");
+  await expect(page).toHaveURL(new RegExp(`/cases/${CASE}$`));
+});
+
+test("a rate refusal reaches the request form with its retry delay", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("link", { name: "New starter" }).click();
+  await page.getByLabel("Summary (optional)").fill("Rate limited");
+  const sent = page.waitForResponse("**/api/proxy/api/requests");
+  await page.getByRole("button", { name: "Submit request" }).click();
+  expect((await sent).headers()["retry-after"]).toBe("15");
+  await expect(page.getByRole("alert")).toContainText(
+    "Try again in 15 seconds.",
+  );
+});
+
 test("a case offers its actions; a tasks-only restricted case does not", async ({
   page,
 }) => {

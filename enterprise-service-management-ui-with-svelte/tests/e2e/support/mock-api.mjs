@@ -248,6 +248,7 @@ const gets = {
 let seen = [];
 const covers = new Map();
 const readBy = new Set();
+const acceptedRequests = new Set();
 
 http
   .createServer((req, res) => {
@@ -352,6 +353,16 @@ http
       if (url.pathname === "/api/webhooks")
         return send(200, { id: "w2", secret: "whsec_dGVzdA==" });
       if (url.pathname === "/api/requests") {
+        if (body.subject === "Rate limited") {
+          res.setHeader("Retry-After", "15");
+          return send(429, { detail: "Try again in 15 seconds." });
+        }
+        const key = req.headers["idempotency-key"];
+        if (key && body.form.start) {
+          if (acceptedRequests.has(key))
+            res.setHeader("Idempotent-Replayed", "true");
+          acceptedRequests.add(key);
+        }
         return body.form.start
           ? send(200, { id, number: 1 })
           : send(422, {

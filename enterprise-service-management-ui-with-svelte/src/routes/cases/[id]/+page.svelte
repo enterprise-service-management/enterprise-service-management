@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto, invalidateAll } from "$app/navigation";
-  import { api, messageOf } from "#lib/api/client.js";
+  import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type { Priority, Relation, Status, Task } from "#lib/api/types.js";
   import {
     assignmentChange,
@@ -42,6 +42,8 @@
   let problem = $state<string | null>(null);
   let busy = $state(false);
 
+  const keys = submissionKeys();
+
   async function send(
     path: string,
     method: string,
@@ -50,8 +52,18 @@
     busy = true;
     problem = null;
     try {
-      await api(`/cases/${found.id}${path}`, { method, body: payload });
+      const url = `/cases/${found.id}${path}`;
+      const keyed =
+        method === "PATCH" ||
+        path === "/comments" ||
+        path.startsWith("/tasks/");
+      await api(url, {
+        method,
+        body: payload,
+        ...(keyed ? { idempotencyKey: keys.forBody(url, payload) } : {}),
+      });
       await invalidateAll();
+      keys.finish(url);
       return true;
     } catch (e) {
       problem = messageOf(e);

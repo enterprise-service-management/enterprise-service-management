@@ -75,8 +75,10 @@ const proxy: RequestHandler = async ({
     return problem(502, "the service could not be reached");
   }
   const relayed = new Headers({ "cache-control": "no-store" });
-  const type = upstream.headers.get("content-type");
-  if (type) relayed.set("content-type", type);
+  for (const name of ["content-type", "retry-after", "idempotent-replayed"]) {
+    const value = upstream.headers.get(name);
+    if (value) relayed.set(name, value);
+  }
   return new Response(upstream.body, {
     status: upstream.status,
     headers: relayed,

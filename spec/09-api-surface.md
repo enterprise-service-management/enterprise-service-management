@@ -51,6 +51,20 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /scim/v2/Users | admin |
 | GET, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
 
+### Traffic and retries
+
+Set `ESM_READS_PER_MINUTE` and `ESM_WRITES_PER_MINUTE` to positive integers on every replica
+to override the limits (§7.5a). On 429, wait at least the number of seconds in `Retry-After`.
+
+Send one optional `Idempotency-Key` header (1–128 visible ASCII characters without spaces)
+on POST /api/requests, POST /api/channels/email, PATCH /api/cases/{id}, or POST to a case's
+comments or tasks/{key}. Use a fresh random key per intended write. For 24 hours after success,
+the same tenant and subject can retry the same operation, target and decoded JSON input to receive
+the original success with `Idempotent-Replayed: true`. Object field order is immaterial.
+The service checks access again. An erased case returns 404 until expiry. Different input or
+a different operation with that key returns 409. Invalid keys return 400. Other operations
+provide no key-based replay guarantee.
+
 ### Case retention
 
 Send `department` (key) and `retention_days` (1–36500, or 0 to disable). GET /api/departments

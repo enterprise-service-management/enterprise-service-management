@@ -7,6 +7,7 @@ pub mod audit;
 pub mod auth;
 pub mod db;
 pub mod jobs;
+mod limits;
 pub mod oidc;
 pub mod routes;
 

@@ -16,5 +16,6 @@ Open work, in suggested order. Tick with what was not built.
 - [x] T-7 Paging of cases, audit log, knowledge, assets and ready tasks. No snapshot across pages.
 - [x] T-8 Published OpenAPI 3.1 document checked against the service routes (§9). No generated
   clients or exhaustive runtime validation of payloads.
-- [ ] T-9 Rate limits and idempotency keys.
+- [x] T-9 Shared read and write rate limits and idempotency keys for case intake, updates, comments
+  and decisions (§9). No anonymous traffic limits or general replay of administrative writes.
 - [ ] T-10 Backup, restore drill and a high-availability deployment guide.

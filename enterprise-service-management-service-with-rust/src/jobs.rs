@@ -33,6 +33,9 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
                 if let Err(error) = escalate(&pool, &tenant, Timestamp::now()).await {
                     tracing::warn!(%tenant, %error, "sla sweep failed");
                 }
+                if let Err(error) = expire_requests(&pool, &tenant).await {
+                    tracing::warn!(%tenant, %error, "request cleanup failed");
+                }
                 if let Err(error) = expire_cases(&pool, &tenant).await {
                     tracing::warn!(%tenant, %error, "case retention sweep failed");
                 }
@@ -176,6 +179,35 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
             Err(error) => tracing::warn!(event = %id, %error, "webhook not delivered"),
         }
     }
+    Ok(())
+}
+
+/// Remove expired admission counters and retry receipts. Expiration is also
+/// checked on access, so a delayed worker never extends the retry interval.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn expire_requests(pool: &PgPool, tenant: &str) -> Result<()> {
+    let mut tx = db::begin(pool, tenant).await?;
+    sqlx::query("DELETE FROM request_windows WHERE resets_at <= statement_timestamp()")
+        .execute(&mut *tx)
+        .await?;
+    let removed =
+        sqlx::query("DELETE FROM request_receipts WHERE expires_at <= statement_timestamp()")
+            .execute(&mut *tx)
+            .await?;
+    if removed.rows_affected() > 0 {
+        audit::record(
+            &mut tx,
+            "system",
+            "request_receipts.expired",
+            tenant,
+            json!({}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

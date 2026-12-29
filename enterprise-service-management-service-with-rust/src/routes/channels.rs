@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, json};
 use sha2::Sha256;
 
-use super::{cases, knowledge};
+use super::{cases, idempotency::Retry, knowledge};
 use crate::{
     auth::{Caller, forbidden},
     db,
@@ -23,7 +23,7 @@ pub(super) fn routes() -> Routes {
         .add("/slack/command", post(slack))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Email {
     from: String,
@@ -37,12 +37,14 @@ struct Email {
 async fn email(
     State(ctx): State<AppContext>,
     caller: Caller,
+    headers: HeaderMap,
     Json(mail): Json<Email>,
 ) -> Result<Response> {
     if !caller.service {
         return forbidden("mail gateways only");
     }
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let retry = Retry::check(&mut tx, &caller, &headers, ("email", &mail)).await?;
     let user: Option<String> = sqlx::query_scalar(
         "SELECT user_name FROM users WHERE lower(email) = lower($1) AND active LIMIT 1",
     )
@@ -56,9 +58,7 @@ async fn email(
         description: mail.body,
         form: Map::new(),
     };
-    let (id, number) = cases::create(&mut tx, &requester, &caller.sub, "email", request).await?;
-    tx.commit().await?;
-    format::json(json!({"id": id, "number": number}))
+    cases::intake(tx, &caller, &requester, "email", request, retry).await
 }
 
 /// Whether `signature` is Slack's `v0` signature of `body` at `timestamp`, and fresh.

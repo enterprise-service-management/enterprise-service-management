@@ -5,6 +5,7 @@ pub(super) mod retention;
 use std::collections::BTreeMap;
 
 use axa::prelude::*;
+use axum::http::HeaderMap;
 use enterprise_service_management_domain::{
     case::{Priority, Status},
     form::{self, Field},
@@ -13,10 +14,14 @@ use enterprise_service_management_domain::{
     workflow::{self, Step, StepState},
 };
 use jiff::Timestamp;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{id as parse_id, invalid};
+use super::{
+    id as parse_id,
+    idempotency::{Retry, replay},
+    invalid,
+};
 use crate::{
     audit,
     auth::{Caller, forbidden},
@@ -37,7 +42,7 @@ pub(super) fn routes() -> Routes {
 }
 
 /// What a request is made of, whichever channel it arrives by.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
     pub catalogue_key: String,
@@ -393,12 +398,41 @@ async fn load(
 async fn submit(
     State(ctx): State<AppContext>,
     caller: Caller,
+    headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Result<Response> {
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let (case, number) = create(&mut tx, &caller.sub, &caller.sub, "portal", request).await?;
+    let retry = Retry::check(&mut tx, &caller, &headers, ("portal", &request)).await?;
+    intake(tx, &caller, &caller.sub, "portal", request, retry).await
+}
+
+/// Portal and parsed mail share a receipt format. A replay goes through the
+/// original requester’s access check even when the actor is a gateway.
+pub(super) async fn intake(
+    mut tx: db::Tx,
+    actor: &Caller,
+    requester: &str,
+    channel: &'static str,
+    request: Request,
+    retry: Retry,
+) -> Result<Response> {
+    if let Retry::Replay(case) = retry {
+        let reader = Caller {
+            sub: requester.to_owned(),
+            tenant: actor.tenant.clone(),
+            departments: std::collections::BTreeSet::new(),
+            admin: false,
+            service: false,
+        };
+        let (found, _) = load(&mut tx, &reader, case, false).await?;
+        return Ok(replay(format::json(
+            json!({"id":case,"number":found["number"]}),
+        )?));
+    }
+    let (case, number) = create(&mut tx, requester, &actor.sub, channel, request).await?;
+    retry.save(&mut tx, case).await?;
     tx.commit().await?;
-    format::json(json!({"id": case, "number": number}))
+    format::json(json!({"id":case,"number":number}))
 }
 
 #[derive(Deserialize)]
@@ -559,7 +593,7 @@ async fn show(
     format::json(found)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Change {
     status: Option<Status>,
@@ -588,10 +622,34 @@ fn acceptable(change: &Change, current: Status) -> Result<()> {
     Ok(())
 }
 
+/// Check the caller's current role on every attempt. A successful transition
+/// has already moved the case out of its original status on a replay.
+fn require_change_access(
+    access: Access,
+    change: &Change,
+    current: Status,
+    repeated: bool,
+) -> Result<()> {
+    let own = access == Access::Requester
+        && change.assignee.is_none()
+        && change.priority.is_none()
+        && match change.status {
+            Some(Status::Cancelled) => true,
+            Some(Status::InProgress | Status::Closed) => repeated || current == Status::Resolved,
+            _ => false,
+        };
+    if access == Access::Agent || own {
+        Ok(())
+    } else {
+        forbidden("only the owning department may change this case")
+    }
+}
+
 async fn change(
     State(ctx): State<AppContext>,
     caller: Caller,
     Path(case): Path<String>,
+    headers: HeaderMap,
     Json(mut change): Json<Change>,
 ) -> Result<Response> {
     let case = parse_id(&case)?;
@@ -599,21 +657,13 @@ async fn change(
     let (found, access) = load(&mut tx, &caller, case, true).await?;
     let current: Status = serde_json::from_value(found["status"].clone())?;
     let agent = access == Access::Agent;
-    acceptable(&change, current)?;
-    if !agent {
-        // A requester may withdraw, reopen or close their own case, and nothing else.
-        let own = access == Access::Requester
-            && change.assignee.is_none()
-            && change.priority.is_none()
-            && matches!(
-                (change.status, current),
-                (Some(Status::Cancelled), _)
-                    | (Some(Status::InProgress | Status::Closed), Status::Resolved)
-            );
-        if !own {
-            return forbidden("only the owning department may change this case");
-        }
+    let retry = Retry::check(&mut tx, &caller, &headers, ("change", case, &change)).await?;
+    let repeated = matches!(retry, Retry::Replay(_));
+    require_change_access(access, &change, current, repeated)?;
+    if repeated {
+        return Ok(replay(format::empty_json()?));
     }
+    acceptable(&change, current)?;
     // Ignore repeated values only after checking permissions for every requested field.
     change.status = change.status.filter(|s| *s != current);
     change.priority = change.priority.filter(|p| found["priority"] != p.as_str());
@@ -692,6 +742,7 @@ async fn change(
     if agent {
         responded(&mut tx, case).await?;
     }
+    retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()
 }
@@ -706,7 +757,7 @@ async fn responded(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Comment {
     body: String,
@@ -720,6 +771,7 @@ async fn comment(
     State(ctx): State<AppContext>,
     caller: Caller,
     Path(case): Path<String>,
+    headers: HeaderMap,
     Json(new): Json<Comment>,
 ) -> Result<Response> {
     let case = parse_id(&case)?;
@@ -732,6 +784,10 @@ async fn comment(
     }
     if new.email_reply && (new.internal || access != Access::Agent) {
         return forbidden("only a public comment by the owning department can be emailed");
+    }
+    let retry = Retry::check(&mut tx, &caller, &headers, ("comment", case, &new)).await?;
+    if let Retry::Replay(_) = retry {
+        return Ok(replay(format::empty_json()?));
     }
     let id = add_comment(&mut tx, case, &caller.sub, &new.body, new.internal).await?;
     if access == Access::Agent && !new.internal {
@@ -748,6 +804,7 @@ async fn comment(
     if new.email_reply {
         super::email::queue(&mut tx, case, id, &caller.sub).await?;
     }
+    retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()
 }
@@ -909,7 +966,7 @@ async fn my_tasks(
     format::json(rows)
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Decision {
     Done,
@@ -917,12 +974,27 @@ enum Decision {
     Reject,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Completion {
     decision: Decision,
     #[serde(default)]
     note: String,
+}
+
+async fn replay_task(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    key: &str,
+    caller: &Caller,
+) -> Result<Response> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT approval_allowed(department_id, approver, $3) FROM tasks WHERE case_id = $1 AND key = $2"
+    ).bind(case).bind(key).bind(&caller.sub).fetch_one(&mut **tx).await?;
+    if !allowed {
+        return forbidden("only the named approver or their current deputy can decide");
+    }
+    Ok(replay(format::empty_json()?))
 }
 
 /// Completes work, or decides an approval. Releases what waited on it, and finishes the case when
@@ -931,6 +1003,7 @@ async fn complete(
     State(ctx): State<AppContext>,
     caller: Caller,
     Path((case, key)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(done): Json<Completion>,
 ) -> Result<Response> {
     let case = parse_id(&case)?;
@@ -953,6 +1026,10 @@ async fn complete(
         .is_some_and(|d| caller.works_in(d))
     {
         return forbidden("the task belongs to another department");
+    }
+    let retry = Retry::check(&mut tx, &caller, &headers, ("complete", case, &key, &done)).await?;
+    if let Retry::Replay(_) = retry {
+        return replay_task(&mut tx, case, &key, &caller).await;
     }
     if task["state"] != "ready" {
         return invalid("the task is not ready");
@@ -1026,6 +1103,7 @@ async fn complete(
             set_status(&mut tx, case, Status::InProgress, &caller.sub).await?;
         }
     }
+    retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()
 }

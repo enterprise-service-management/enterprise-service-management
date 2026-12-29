@@ -88,6 +88,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -106,6 +107,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -131,6 +133,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -150,6 +153,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -171,6 +175,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -201,6 +206,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -229,6 +235,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -250,6 +257,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -287,6 +295,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -317,6 +326,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -352,6 +362,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -373,6 +384,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -404,6 +416,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -430,6 +443,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -455,6 +469,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -477,6 +492,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -502,6 +518,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -522,6 +539,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -551,10 +569,20 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/CaseCreated" }
               }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present and true on a replay.",
+                "schema": { "type": "boolean" }
+              }
             }
           },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
-        }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }]
       }
     },
     "/api/cases": {
@@ -597,6 +625,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -618,6 +647,7 @@
             }
           },
           "404": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -626,7 +656,10 @@
         "operationId": "changeCase",
         "summary": "Change case status, assignment or priority",
         "description": "The owning team manages assignments and priority. Requesters can cancel their own open case, or reopen or close a resolved case. At least one field must change.",
-        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -643,8 +676,17 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Empty" }
               }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present and true on a replay.",
+                "schema": { "type": "boolean" }
+              }
             }
           },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -655,7 +697,10 @@
         "operationId": "addComment",
         "summary": "Add a public comment or internal note",
         "description": "Requesters can add public comments. Only owning agents can add internal notes or queue a public email reply.",
-        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -672,8 +717,17 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Empty" }
               }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present and true on a replay.",
+                "schema": { "type": "boolean" }
+              }
             }
           },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -702,6 +756,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -735,6 +790,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -769,6 +825,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -803,6 +860,7 @@
             }
           },
           "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -829,6 +887,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -847,7 +906,8 @@
             "required": true,
             "schema": { "type": "string" },
             "description": "Workflow step key."
-          }
+          },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
           "required": true,
@@ -865,8 +925,17 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Empty" }
               }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present and true on a replay.",
+                "schema": { "type": "boolean" }
+              }
             }
           },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -888,6 +957,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -913,6 +983,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -932,6 +1003,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -957,6 +1029,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -982,6 +1055,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1021,6 +1095,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1053,6 +1128,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1091,6 +1167,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1110,6 +1187,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1132,6 +1210,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1163,6 +1242,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1182,6 +1262,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1207,10 +1288,20 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/CaseCreated" }
               }
+            },
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "Present and true on a replay.",
+                "schema": { "type": "boolean" }
+              }
             }
           },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
-        }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }]
       }
     },
     "/api/channels/email/raw": {
@@ -1253,6 +1344,7 @@
           },
           "204": { "description": "Automated message ignored" },
           "404": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1273,6 +1365,7 @@
             }
           },
           "204": { "description": "No reply available" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1293,6 +1386,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1358,6 +1452,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -1383,6 +1478,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1403,6 +1499,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -1434,6 +1531,7 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
@@ -1445,6 +1543,7 @@
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "responses": {
           "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
@@ -1516,6 +1615,18 @@
           "default": 0
         },
         "description": "Number of visible rows to skip."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Use a new random key per write. Within 24 hours, matching retries by the same tenant and subject replay the first success. Changed input or target returns 409.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[!-~]+$"
+        }
       }
     },
     "responses": {
@@ -1526,6 +1637,21 @@
             "schema": { "$ref": "#/components/schemas/Problem" }
           },
           "text/plain": { "schema": { "type": "string" } }
+        }
+      },
+      "RateLimited": {
+        "description": "The subject has exhausted the tenant's read or write allowance for this 60-second window. Defaults are 600 reads and 120 writes.",
+        "headers": {
+          "Retry-After": {
+            "required": true,
+            "description": "Seconds until another attempt.",
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": { "$ref": "#/components/schemas/Problem" }
+          }
         }
       }
     },

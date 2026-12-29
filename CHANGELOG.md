@@ -36,6 +36,11 @@ tests use stand-ins.
 Published the OpenAPI 3.1 document in the repository and at authenticated GET /api/openapi.json.
 Tests compare it with the service route table. No generated SDKs or exhaustive payload validation.
 
+Added shared limits for authenticated reads and writes, with Retry-After, and 24-hour idempotency
+keys for case submissions, parsed mail, updates, comments and task decisions. Browser retries
+reuse keys while the page stays open. No anonymous traffic limits, administrative write replay
+or production load testing.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

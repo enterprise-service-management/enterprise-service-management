@@ -12,6 +12,7 @@ mod cases;
 mod channels;
 mod cover;
 mod email;
+mod idempotency;
 mod insight;
 mod knowledge;
 mod notifications;

@@ -311,6 +311,20 @@ impl FromRequestParts<AppContext> for Caller {
         if inactive.is_some() {
             return Err(refuse("this account is deactivated"));
         }
+        let limits = parts
+            .extensions
+            .get::<crate::limits::Limits>()
+            .ok_or_else(|| Error::string("missing request limits").into_response())?;
+        let refused = limits
+            .admit(&mut tx, &caller, &parts.method)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        tx.commit()
+            .await
+            .map_err(|e| Error::from(e).into_response())?;
+        if let Some(response) = refused {
+            return Err(response);
+        }
         Ok(caller)
     }
 }

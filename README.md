@@ -37,6 +37,16 @@ curl -fsS -H "Authorization: Bearer $ADMIN" http://127.0.0.1:1241/api/openapi.js
 Update the document with each API change. The service tests compare it with the mounted routes,
 including health probes and SCIM. See [the API spec](spec/09-api-surface.md) for access and usage details.
 
+## Traffic and retries
+
+The service allows 600 reads and 120 writes per minute per subject in each provisioned tenant.
+Set `ESM_READS_PER_MINUTE` and `ESM_WRITES_PER_MINUTE` consistently across replicas. A 429 response
+includes a `Retry-After` delay in seconds.
+
+When creating a request or posting a comment, generate one random `Idempotency-Key` per submission.
+Reuse it for unchanged retries within 24 hours, including after losing a response. The portal does
+this while the form stays open. See [supported operations](spec/09-api-surface.md#traffic-and-retries).
+
 ## Notifications
 
 Open **Notifications** in the top bar to see case updates, public comments and work waiting for your team.
