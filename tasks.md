@@ -31,7 +31,7 @@ sign-on review and deployment checks below are still open.
 
 ## Held-back updates
 
-- [ ] `axa` 0.32 and `axa-test` 0.23: inside the release cooldown on 2026-12-28; they need `rust-version` 1.99.
+- [ ] `axa` 0.32 and `axa-test` 0.23: inside the release cooldown on 2026-12-28 (workspace `rust-version` is now 1.99).
 - [ ] Rust 1.101: no `rust:1.101.0-trixie` image yet.
 - [ ] TypeScript 7: `typescript-eslint` does not support it.
 - [ ] `axum-test` 22: only a release candidate.
