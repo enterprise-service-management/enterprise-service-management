@@ -669,6 +669,13 @@ test("navigation is a top bar behind a leftmost hamburger", async ({
   await expect(page.getByRole("link", { name: "Administration" })).toHaveCount(
     0,
   );
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("searchbox").fill("Incidents");
+  await dialog.getByRole("button", { name: /Incidents/ }).click();
+  await expect(page).toHaveURL(/\/cases\?kind=incident$/);
 });
 
 test("personal notifications show new activity and link to the case", async ({

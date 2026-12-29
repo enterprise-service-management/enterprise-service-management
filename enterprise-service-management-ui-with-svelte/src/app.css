@@ -413,3 +413,69 @@ a.pill-action.pill-active {
   font-size: 0.85rem;
   opacity: 0.85;
 }
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 4rem 1rem 1rem;
+  background: rgb(0 0 0 / 50%);
+}
+.palette-panel {
+  width: min(36rem, 100%);
+  padding: 1rem;
+  color: var(--esm-fg);
+  background: var(--esm-bg);
+  border: 1px solid var(--esm-border);
+  border-radius: var(--esm-radius);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.palette-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.palette-panel input {
+  width: 100%;
+  margin-block-end: 0.5rem;
+}
+.palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.palette-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.65rem;
+  color: var(--esm-fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--esm-radius);
+  cursor: pointer;
+  text-align: start;
+}
+.palette-item:hover,
+.palette-item:focus-visible {
+  background: var(--esm-surface);
+  border-color: var(--esm-border);
+}
+.palette-group {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.palette-empty {
+  padding: 0.5rem;
+}

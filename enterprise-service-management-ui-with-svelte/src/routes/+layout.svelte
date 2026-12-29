@@ -7,11 +7,28 @@
   import TextSizePicker from "@lilydesignsystem/svelte-text-size-picker";
   import type { Snippet } from "svelte";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import CommandPalette from "#lib/components/CommandPalette.svelte";
   import type { LayoutData } from "./$types";
 
   let { children, data }: { children: Snippet; data: LayoutData } = $props();
 
   let menuOpen = $state(false);
+  let paletteOpen = $state(false);
+
+  function onGlobalKey(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      menuOpen = false;
+      paletteOpen = false;
+    } else if (
+      data.me &&
+      (e.metaKey || e.ctrlKey) &&
+      e.key.toLowerCase() === "k"
+    ) {
+      e.preventDefault();
+      paletteOpen = !paletteOpen;
+      menuOpen = false;
+    }
+  }
 
   const staff = $derived(
     !!data.me && (data.me.admin || data.me.departments.length > 0),
@@ -42,7 +59,7 @@
 <svelte:head>
   <title>{title} - Enterprise Service Management</title>
 </svelte:head>
-<svelte:window onkeydown={(e) => e.key === "Escape" && (menuOpen = false)} />
+<svelte:window onkeydown={onGlobalKey} />
 
 <header class="topbar">
   <button
@@ -73,6 +90,14 @@
   </nav>
   <div class="header-end">
     {#if data.me}
+      <button
+        type="button"
+        class="button"
+        aria-label="Open command palette"
+        onclick={() => (paletteOpen = true)}
+      >
+        Jump (Ctrl+K)
+      </button>
       <a
         href="/notifications"
         aria-current={current("/notifications") ? "page" : undefined}
@@ -139,6 +164,7 @@
     {@render children()}
   {/key}
 </main>
+<CommandPalette bind:open={paletteOpen} me={data.me} />
 
 <style>
   .topbar {
