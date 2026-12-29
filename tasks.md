@@ -125,9 +125,9 @@ facilities, legal and IT).
 
 ### Analytics & continuous improvement
 *Built: per-department summary (totals, open, breaches, median/p90 resolve time, small-group-suppressed satisfaction), assistant deflection counts and status directly-follows process map.*
-- [ ] Time-series trend dashboards (weekly/monthly intake volume, backlog aging, SLA adherence, deflection rate and cycle time trends) with date-range filters.
-- [ ] Cross-department handoff latency and task-level bottleneck reporting (time-to-productivity for multi-team workflows like onboarding).
-- [ ] Role-based summary views (executive compliance overview vs. department-lead queue/workload view) and CSV/JSON export with restricted-department suppression.
+- [x] Time-series trend dashboards (weekly/monthly intake volume, backlog aging, SLA adherence, deflection rate and cycle time trends) with date-range filters.
+- [x] Cross-department handoff latency and task-level bottleneck reporting (time-to-productivity for multi-team workflows like onboarding).
+- [x] Role-based summary views (executive compliance overview vs. department-lead queue/workload view) and CSV/JSON export with restricted-department suppression.
 
 ## Public-sector & regulated enterprise differentiators
 

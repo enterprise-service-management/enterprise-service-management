@@ -3662,3 +3662,80 @@ async fn asset_facilities_and_clearance_fields_round_trip() {
     assert_eq!(updated[0]["access_clearance"], "Level 2 clinical clearance");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn analytics_trends_handoffs_and_export_suppress_restricted_departments() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT help", "department": "it"}),
+    )
+    .await;
+    w.ok(
+        &employee,
+        "/api/requests",
+        json!({"catalogue_key": "it-help", "subject": "Monitor"}),
+    )
+    .await;
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Restricted HR", "form": {"name": "Al"}}),
+        )
+        .await;
+    w.ok(
+        &hr,
+        &format!(
+            "/api/cases/{}/tasks/approve",
+            hr_case["id"].as_str().unwrap()
+        ),
+        json!({"decision": "approve", "note": "ok"}),
+    )
+    .await;
+
+    assert_eq!(w.get(&employee, "/api/analytics/trends").await.0, 403);
+    assert_eq!(w.get(&employee, "/api/analytics/export").await.0, 403);
+    assert_eq!(w.get(&admin, "/api/analytics/trends?days=0").await.0, 422);
+    assert_eq!(
+        w.get(&admin, "/api/analytics/export?format=xml").await.0,
+        422
+    );
+
+    // Admin outside HR sees IT trend only (1 opened), not restricted HR.
+    let (status, admin_trends) = w
+        .get(&admin, "/api/analytics/trends?days=30&bucket=day")
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(admin_trends["series"][0]["opened"], 1);
+    assert_eq!(admin_trends["handoffs"], json!([]));
+
+    // HR sees its own completed approval task in handoffs.
+    let (status, hr_trends) = w.get(&hr, "/api/analytics/trends?days=30").await;
+    assert_eq!(status, 200);
+    assert_eq!(hr_trends["handoffs"][0]["department"], "hr");
+    assert_eq!(hr_trends["handoffs"][0]["tasks_completed"], 1);
+
+    // CSV export for IT-only staff contains IT and never HR.
+    let csv_resp = w
+        .server
+        .get("/api/analytics/export?format=csv")
+        .add_header("authorization", &it)
+        .await;
+    assert_eq!(csv_resp.status_code(), 200);
+    let csv = csv_resp.text();
+    assert!(csv.contains("department,total,open"));
+    assert!(csv.contains("it,1,1"));
+    assert!(!csv.contains("hr,"));
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

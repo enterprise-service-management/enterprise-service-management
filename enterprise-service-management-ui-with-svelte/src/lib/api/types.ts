@@ -299,6 +299,22 @@ export interface ProcessEdge {
   median_seconds: number;
 }
 
+export interface AnalyticsTrends {
+  days: number;
+  bucket: "day" | "week";
+  series: {
+    period: string;
+    opened: number;
+    resolved: number;
+    breached: number;
+  }[];
+  handoffs: {
+    department: string;
+    tasks_completed: number;
+    median_seconds: number | null;
+  }[];
+}
+
 export interface AuditEntry {
   seq: number;
   at_micros: number;

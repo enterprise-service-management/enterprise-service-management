@@ -139,6 +139,11 @@ Extended the asset register with optional facilities & field-equipment fields (`
 `20261229000010_asset_facilities.sql` before rollout. Browser tests used stand-ins and a
 production upgrade was not tested.
 
+Added time-series volume/SLA trend analytics (`GET /api/analytics/trends`), cross-department
+task handoff latency reporting, and audited CSV/JSON summary exports
+(`GET /api/analytics/export?format=csv|json`) with restricted-department and small-group
+satisfaction suppression, surfaced on `/insight`. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

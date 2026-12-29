@@ -321,6 +321,12 @@ const gets = {
   "/api/analytics/process": [
     { from: "new", to: "in_progress", count: 2, median_seconds: 600 },
   ],
+  "/api/analytics/trends": {
+    days: 30,
+    bucket: "week",
+    series: [{ period: "2027-01-04", opened: 5, resolved: 3, breached: 1 }],
+    handoffs: [{ department: "it", tasks_completed: 2, median_seconds: 1800 }],
+  },
   "/api/audit": [
     {
       seq: 1,

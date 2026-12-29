@@ -1,5 +1,7 @@
 //! Analytics, process map, audit log and document extraction (spec §6.9, §6.10, §6.13).
 
+use std::fmt::Write as _;
+
 use axa::prelude::*;
 use enterprise_service_management_domain::{analytics, extract};
 use serde::Deserialize;
@@ -17,6 +19,8 @@ pub(super) fn routes() -> Routes {
         .prefix("/api")
         .add("/analytics/summary", get(summary))
         .add("/analytics/process", get(process))
+        .add("/analytics/trends", get(trends))
+        .add("/analytics/export", get(export_summary))
         .add("/audit", get(log))
         .add("/audit/verify", get(verify))
         .add("/documents/extract", post(documents))
@@ -29,10 +33,7 @@ fn staff(caller: &Caller) -> Result<()> {
     Ok(())
 }
 
-/// Figures per department the caller may see: their own, and for an administrator the unrestricted ones.
-async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
-    staff(&caller)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+async fn department_metrics(tx: &mut db::Tx, caller: &Caller) -> Result<Vec<Value>> {
     let cases: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('department', d.key, 'open', c.resolved_at IS NULL, \
            'seconds', extract(epoch FROM c.resolved_at - c.created_at)::bigint, \
@@ -44,9 +45,9 @@ async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Respon
     )
     .bind(caller.departments_json())
     .bind(caller.admin)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
-    let departments: Vec<Value> = cases
+    Ok(cases
         .chunk_by(|a, b| a["department"] == b["department"])
         .map(|group| {
             let count = |k: &str| group.iter().filter(|c| c[k] == true).count();
@@ -66,7 +67,14 @@ async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Respon
                 "satisfaction_average": sat.map(|(_, avg)| avg),
             })
         })
-        .collect();
+        .collect())
+}
+
+/// Figures per department the caller may see: their own, and for an administrator the unrestricted ones.
+async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    staff(&caller)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let departments = department_metrics(&mut tx, &caller).await?;
     let (asked, helped, unhelped): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE helped), count(*) FILTER (WHERE NOT helped) FROM deflections",
     )
@@ -75,6 +83,146 @@ async fn summary(State(ctx): State<AppContext>, caller: Caller) -> Result<Respon
     format::json(
         json!({"departments": departments, "assistant": {"asked": asked, "helped": helped, "not_helped": unhelped}}),
     )
+}
+
+#[derive(Deserialize)]
+struct TrendQuery {
+    days: Option<i32>,
+    bucket: Option<String>,
+}
+
+/// Time-series intake/resolution/breach counts and cross-department task handoff latency.
+async fn trends(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(q): Query<TrendQuery>,
+) -> Result<Response> {
+    staff(&caller)?;
+    let days = q.days.unwrap_or(30);
+    if !(1..=365).contains(&days) {
+        return invalid("days must be between 1 and 365");
+    }
+    let bucket = match q.bucket.as_deref().unwrap_or("week") {
+        "day" => "day",
+        "week" => "week",
+        _ => return invalid("bucket must be day or week"),
+    };
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let series: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('period', period, 'opened', opened, 'resolved', resolved, 'breached', breached) \
+         FROM ( \
+           SELECT to_char(date_trunc($3, c.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS period, \
+             count(*) AS opened, \
+             count(*) FILTER (WHERE c.resolved_at IS NOT NULL) AS resolved, \
+             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM escalations e WHERE e.case_id = c.id AND e.level = 'breach')) AS breached \
+           FROM cases c JOIN departments d ON d.id = c.department_id \
+           WHERE ($1::jsonb ? d.key OR ($2 AND NOT d.restricted)) \
+             AND c.created_at >= now() - make_interval(days => $4) \
+           GROUP BY 1 ORDER BY 1 \
+         ) s",
+    )
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(bucket)
+    .bind(days)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let handoff_rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT td.key, GREATEST(0, extract(epoch FROM t.completed_at - c.created_at)::bigint) \
+         FROM tasks t JOIN cases c ON c.id = t.case_id \
+         JOIN departments cd ON cd.id = c.department_id \
+         JOIN departments td ON td.id = t.department_id \
+         WHERE ($1::jsonb ? cd.key OR ($2 AND NOT cd.restricted)) \
+           AND t.completed_at IS NOT NULL \
+           AND c.created_at >= now() - make_interval(days => $3) \
+         ORDER BY td.key",
+    )
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(days)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let handoffs: Vec<Value> = handoff_rows
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|group| {
+            let times: Vec<i64> = group.iter().map(|(_, s)| *s).collect();
+            json!({
+                "department": group[0].0,
+                "tasks_completed": group.len(),
+                "median_seconds": analytics::percentile(&times, 50),
+            })
+        })
+        .collect();
+    format::json(json!({"days": days, "bucket": bucket, "series": series, "handoffs": handoffs}))
+}
+
+#[derive(Deserialize)]
+struct ExportQuery {
+    format: Option<String>,
+}
+
+/// Export department summary metrics as CSV or JSON, respecting restricted-department
+/// visibility and small-group satisfaction suppression.
+async fn export_summary(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(q): Query<ExportQuery>,
+) -> Result<Response> {
+    staff(&caller)?;
+    let fmt = match q.format.as_deref().unwrap_or("csv") {
+        "csv" => "csv",
+        "json" => "json",
+        _ => return invalid("format must be csv or json"),
+    };
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let departments = department_metrics(&mut tx, &caller).await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "analytics.exported",
+        fmt,
+        json!({"departments": departments.len()}),
+    )
+    .await?;
+    tx.commit().await?;
+    if fmt == "json" {
+        return format::json(json!({"departments": departments}));
+    }
+    let mut csv = String::from(
+        "department,total,open,with_targets,breached,median_resolve_seconds,p90_resolve_seconds,satisfaction_responses,satisfaction_average\n",
+    );
+    for d in &departments {
+        let cell = |k: &str| match &d[k] {
+            Value::Null => String::new(),
+            Value::String(s) => s.replace(['"', ',', '\n', '\r'], " "),
+            other => other.to_string(),
+        };
+        let _ = writeln!(
+            csv,
+            "{},{},{},{},{},{},{},{},{}",
+            cell("department"),
+            cell("total"),
+            cell("open"),
+            cell("with_targets"),
+            cell("breached"),
+            cell("median_resolve_seconds"),
+            cell("p90_resolve_seconds"),
+            cell("satisfaction_responses"),
+            cell("satisfaction_average"),
+        );
+    }
+    Ok(axum::response::IntoResponse::into_response((
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"esm-analytics.csv\"",
+            ),
+        ],
+        csv,
+    )))
 }
 
 async fn process(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {

@@ -1750,6 +1750,67 @@
         }
       }
     },
+    "/api/analytics/trends": {
+      "get": {
+        "tags": ["Insight"],
+        "operationId": "analyticsTrends",
+        "summary": "Time-series intake/resolution/breach counts and cross-department task handoff latency",
+        "description": "Staff only; respects restricted-department visibility.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 365, "default": 30 }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["day", "week"], "default": "week" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/analytics/export": {
+      "get": {
+        "tags": ["Insight"],
+        "operationId": "exportAnalytics",
+        "summary": "Export department summary analytics as CSV or JSON",
+        "description": "Staff only; suppresses restricted departments and small satisfaction groups (< 5 responses).",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["csv", "json"], "default": "csv" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exported summary",
+            "content": {
+              "text/csv": { "schema": { "type": "string" } },
+              "application/json": { "schema": { "type": "object" } }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/analytics/process": {
       "get": {
         "tags": ["Analytics"],
