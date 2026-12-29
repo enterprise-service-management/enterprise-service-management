@@ -259,6 +259,36 @@ test("email delivery is explicit and unavailable for internal notes", async ({
   await expect(email).not.toBeChecked();
 });
 
+test("an agent triages a case inline from the case list", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/cases");
+  await page.getByRole("button", { name: "Take case 1" }).click();
+  await expect(page.getByText("Case 1 updated.")).toBeVisible();
+  await page.getByLabel("Priority for case 1").selectOption("high");
+  await page.getByLabel("Status for case 1").selectOption("in_progress");
+  await expect
+    .poll(async () => {
+      const seen = await (await request.get(`${API}/__seen`)).json();
+      return seen
+        .filter(
+          (s: { method: string; path: string }) =>
+            s.method === "PATCH" && s.path === `/api/cases/${CASE}`,
+        )
+        .slice(-3)
+        .map((s: { body: unknown }) => s.body);
+    })
+    .toEqual([
+      { assignee: "ada" },
+      { priority: "high" },
+      { status: "in_progress" },
+    ]);
+  // Reset mock case state so later tests see the initial values.
+  await page.getByLabel("Priority for case 1").selectOption("normal");
+});
+
 test("an agent takes a case and raises its priority", async ({
   page,
   request,

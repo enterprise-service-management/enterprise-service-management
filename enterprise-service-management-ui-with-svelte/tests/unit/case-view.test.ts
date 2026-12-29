@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assignmentChange,
+  canInlineTriage,
   canReprioritise,
   canRequestErasure,
   caseCode,
@@ -13,6 +14,7 @@ import {
   canComment,
   statusChoices,
   taskDecisions,
+  triageStatusChoices,
 } from "../../src/lib/case-view";
 import { pageNumber } from "../../src/lib/paging";
 import type { CaseDetail, Me, Task } from "../../src/lib/api/types";
@@ -234,5 +236,25 @@ describe("case workspace header and stages", () => {
     expect(initials("Ada Lovelace")).toBe("AL");
     expect(initials("sam")).toBe("SA");
     expect(initials("")).toBe("?");
+  });
+
+  it("offers inline triage only for non-terminal cases in the caller's department", () => {
+    expect(canInlineTriage({ department: "hr", status: "new" }, me)).toBe(true);
+    expect(canInlineTriage({ department: "it", status: "new" }, me)).toBe(
+      false,
+    );
+    expect(canInlineTriage({ department: "hr", status: "closed" }, me)).toBe(
+      false,
+    );
+    expect(canInlineTriage({ department: "hr", status: "new" }, null)).toBe(
+      false,
+    );
+    expect(triageStatusChoices("new")).toEqual([
+      "in_progress",
+      "waiting",
+      "resolved",
+      "cancelled",
+    ]);
+    expect(triageStatusChoices("closed")).toEqual([]);
   });
 });

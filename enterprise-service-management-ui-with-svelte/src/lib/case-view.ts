@@ -35,6 +35,23 @@ export function statusChoices(found: CaseDetail, me: Me): Status[] {
   );
 }
 
+/** Valid next statuses for an owning-department agent triaging inline. */
+export function triageStatusChoices(status: Status): Status[] {
+  return NEXT[status];
+}
+
+/** Whether the caller's department owns the case and it can still be triaged inline. */
+export function canInlineTriage(
+  row: { department: string; status: Status },
+  me: Me | null,
+): boolean {
+  return Boolean(
+    me &&
+    me.departments.includes(row.department) &&
+    NEXT[row.status].length > 0,
+  );
+}
+
 /** Pending mail and holds on linked cases are checked privately by the service. */
 export function canRequestErasure(found: CaseDetail): boolean {
   return (

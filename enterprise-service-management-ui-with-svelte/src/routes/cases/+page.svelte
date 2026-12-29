@@ -1,11 +1,19 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import type {
     DataGridColumn,
     DataGridCellContext,
   } from "@lilydesignsystem/svelte-data-grid";
+  import { api, messageOf } from "#lib/api/client.js";
+  import type { CaseHeading, Priority, Status } from "#lib/api/types.js";
   import DataTable from "#lib/components/DataTable.svelte";
-  import { listQuery } from "#lib/case-view.js";
+  import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import {
+    canInlineTriage,
+    canReprioritise,
+    listQuery,
+    triageStatusChoices,
+  } from "#lib/case-view.js";
   import { dateTime, words } from "#lib/format.js";
   import type { PageData } from "./$types";
 
@@ -15,6 +23,12 @@
   let queue = $derived(data.filter.queue);
   let kind = $derived(data.filter.kind ?? "");
   let mine = $derived(data.filter.mine);
+  let busyId = $state<string | null>(null);
+  let problem = $state<string | null>(null);
+  let notice = $state<string | null>(null);
+
+  const priorities: Priority[] = ["low", "normal", "high", "urgent"];
+  const showTriage = $derived(Boolean(data.me && data.me.departments.length));
 
   const quickViews = [
     { label: "All", filter: { status: "", queue: "", kind: "", mine: false } },
@@ -56,7 +70,29 @@
     );
   }
 
-  const columns: DataGridColumn[] = [
+  async function triage(
+    row: CaseHeading,
+    patch: { assignee?: string; priority?: Priority; status?: Status },
+  ) {
+    busyId = row.id;
+    problem = null;
+    notice = null;
+    try {
+      await api(`/cases/${row.id}`, { method: "PATCH", body: patch });
+      await invalidateAll();
+      notice = `Case ${row.number} updated.`;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busyId = null;
+    }
+  }
+
+  function asCase(row: Record<string, unknown>): CaseHeading {
+    return row as unknown as CaseHeading;
+  }
+
+  const baseColumns: DataGridColumn[] = [
     { id: "number", header: "Number" },
     { id: "kind", header: "Kind", format: (v) => words(String(v)) },
     { id: "subject", header: "Subject", cell: subjectCell },
@@ -65,18 +101,84 @@
     { id: "department", header: "Department" },
     { id: "queue", header: "Queue" },
     {
+      id: "assignee",
+      header: "Assignee",
+      format: (v) => (v ? String(v) : "Unassigned"),
+    },
+    {
       id: "resolve_due",
       header: "Resolve by",
       format: (v) => dateTime(v as string | null),
     },
   ];
+
+  const columns = $derived<DataGridColumn[]>(
+    showTriage
+      ? [...baseColumns, { id: "triage", header: "Triage", cell: triageCell }]
+      : baseColumns,
+  );
 </script>
 
 {#snippet subjectCell({ row }: DataGridCellContext)}
   <a href="/cases/{row.id}">{row.subject}</a>
 {/snippet}
 
+{#snippet triageCell({ row }: DataGridCellContext)}
+  {#if canInlineTriage(asCase(row), data.me)}
+    <div class="triage-inline">
+      {#if data.me && asCase(row).assignee !== data.me.sub}
+        <button
+          type="button"
+          class="button"
+          aria-label="Take case {asCase(row).number}"
+          disabled={busyId === asCase(row).id}
+          onclick={() => triage(asCase(row), { assignee: data.me!.sub })}
+        >
+          Take
+        </button>
+      {/if}
+      {#if canReprioritise(asCase(row).status)}
+        <select
+          aria-label="Priority for case {asCase(row).number}"
+          value={asCase(row).priority}
+          disabled={busyId === asCase(row).id}
+          onchange={(e) => {
+            const item = asCase(row);
+            const value = e.currentTarget.value as Priority;
+            if (value !== item.priority) void triage(item, { priority: value });
+          }}
+        >
+          {#each priorities as p (p)}
+            <option value={p}>{words(p)}</option>
+          {/each}
+        </select>
+      {/if}
+      <select
+        aria-label="Status for case {asCase(row).number}"
+        value={asCase(row).status}
+        disabled={busyId === asCase(row).id}
+        onchange={(e) => {
+          const item = asCase(row);
+          const value = e.currentTarget.value as Status;
+          if (value !== item.status) void triage(item, { status: value });
+        }}
+      >
+        <option value={asCase(row).status}>{words(asCase(row).status)}</option>
+        {#each triageStatusChoices(asCase(row).status) as s (s)}
+          <option value={s}>{words(s)}</option>
+        {/each}
+      </select>
+    </div>
+  {:else}
+    <span class="muted">—</span>
+  {/if}
+{/snippet}
+
 <h1>Cases</h1>
+<ErrorNotice message={problem} />
+{#if notice}
+  <p role="status">{notice}</p>
+{/if}
 <nav aria-label="Quick case views" class="action-bar">
   {#each quickViews as view (view.label)}
     <a

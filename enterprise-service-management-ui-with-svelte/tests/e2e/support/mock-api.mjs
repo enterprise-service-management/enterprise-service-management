@@ -426,6 +426,16 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "PATCH" && url.pathname.startsWith("/api/cases/")) {
+        const caseId = url.pathname.slice("/api/cases/".length);
+        const item = gets["/api/cases"].find((c) => c.id === caseId);
+        if (item && body) {
+          if ("assignee" in body) item.assignee = body.assignee || null;
+          if ("priority" in body) item.priority = body.priority;
+          if ("status" in body) item.status = body.status;
+        }
+        return send(200, {});
+      }
       if (req.method === "PUT" && url.pathname === `/api/assets/${laptop.id}`) {
         Object.assign(laptop, body);
         return send(200, {});

@@ -100,6 +100,9 @@ Added `kind` filtering on `GET /api/cases` and quick queue filter pills (`All`, 
 Added a role-filtered `Cmd+K` / `Ctrl+K` command palette using Lily's `Command` component
 for instant navigation across pages and case queues. Browser tests used stand-ins.
 
+Added inline case triage on `/cases` (quick Take, priority and status controls for
+owning-department staff) alongside an Assignee column. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
