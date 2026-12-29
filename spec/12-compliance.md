@@ -14,3 +14,8 @@ erasure only. It does not erase a person's entire history or manage backup reten
 Known limits: the chain shows edits and gaps but not removal of its newest entries (anchor the latest hash outside
 the database); a database superuser can bypass every control; there is no subject
 access export and no field-level encryption; webhook secrets are stored unencrypted.
+
+Planned compliance accelerators (not yet built): statutory dual-language parity reporting
+(with small-group suppression), FOI/statutory complaint working-day clocks, pre-completed DPIA
+and ISO 27001 / Cyber Essentials Plus control-mapping packs, and sovereign-hosting deployment
+manifests.

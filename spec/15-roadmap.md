@@ -29,3 +29,9 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | Test-to-production configuration promotion | GLPI | Planned |
 | Live chat, virtual agent, telephony | commercial comparison | Planned |
 | Customer's own AI tenant for data residency | commercial comparison | Planned, with the language model (OQ-3) |
+| Statutory multilingual content parity, Active Offer routing & parity analytics | public-sector statutory requirements | Planned (OQ-7) |
+| Federated cross-entity ticket & change brokering (preserving forced tenant RLS) | multi-entity public-sector & enterprise | Planned (OQ-6) |
+| Operational safety & hazard risk scoring in Change and Major Incident workflows | healthcare, utilities & critical infrastructure | Planned |
+| Site/building hierarchy, maintenance windows & access clearances on assets | facilities & field operations | Planned |
+| Shared-services & statutory templates (HR SML, Facilities & Estates, FOI/complaints) | public-sector shared services | Planned |
+| Sovereign deployment kits & procurement packs (DPIA, ISO 27001, Cyber Essentials Plus) | public-sector procurement | Planned |

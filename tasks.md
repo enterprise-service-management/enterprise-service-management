@@ -128,3 +128,28 @@ facilities, legal and IT).
 - [ ] Time-series trend dashboards (weekly/monthly intake volume, backlog aging, SLA adherence, deflection rate and cycle time trends) with date-range filters.
 - [ ] Cross-department handoff latency and task-level bottleneck reporting (time-to-productivity for multi-team workflows like onboarding).
 - [ ] Role-based summary views (executive compliance overview vs. department-lead queue/workload view) and CSV/JSON export with restricted-department suppression.
+
+## Public-sector & regulated enterprise differentiators
+
+Strategic capabilities to outcompete commercial per-agent ITSM tools in regulated,
+multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md),
+[§12](spec/12-compliance.md), [§15](spec/15-roadmap.md) and [HaloITSM lessons](spec/lessons/halo/index.md)).
+
+### 1. Statutory multilingual parity by design
+- [ ] Tenant-configurable official language pairs (e.g. `en`/`cy`, `en`/`fr`, OQ-7) with paired-language fields on catalogue items, SLA notices and knowledge articles, plus out-of-sync / missing-translation publish checks.
+- [ ] Language-skill routing ("Active Offer"): store agent language flags via SCIM/directory and route secondary-language requests (or user preference) to qualified agents without breaching SLA clocks.
+- [ ] Audit-ready language parity analytics: response and resolution time parity dashboards by language with small-group suppression (`k >= 5`).
+
+### 2. Federated multi-entity architecture
+- [ ] Cross-entity ticket and change brokering protocol (signed, idempotent, opt-in allow-list between sovereign tenants or separate ESM instances — never weakening forced PostgreSQL RLS, OQ-6), excluding restricted internal notes by default.
+- [ ] Zero-config enterprise directory & identity packs (shared regional Entra ID / Active Directory, national IdPs, and centralised mail gateway templates).
+
+### 3. Operational safety & non-IT enterprise workflows
+- [ ] Built-in operational safety & hazard risk scoring (likelihood × severity / clinical or safety impact gates) embedded in Change Management and Major Incident workflows.
+- [ ] Facilities & field-equipment extensions on the asset register: site/building hierarchy, maintenance windows and physical access clearance checks before dispatch (keeping a full CMDB out of scope, §2).
+- [ ] Ready-to-run shared-services ESM templates: HR onboarding/leavers, identity access, Facilities & Estates maintenance, and Freedom of Information (FOI) / statutory complaint tracking built on the business-day + holiday SLA calendar.
+
+### 4. Open-source public-sector economics & procurement readiness
+- [ ] Sovereign deployment kits: published container images, Helm chart and Podman Quadlet / on-premises single-command deployment bundles.
+- [ ] Pre-completed procurement & assurance pack in-repo: draft DPIA template, ISO 27001 / Cyber Essentials Plus control mapping, and API security architecture pack.
+- [ ] Collaborative public-good governance docs (roadmap co-ownership, support/integration SLA model, keeping zero per-agent licensing friction under the existing multi-licence).

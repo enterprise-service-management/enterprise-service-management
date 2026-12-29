@@ -67,3 +67,20 @@ Ideas only — no proprietary wording, schemas, or source were taken.
    without explicit tenant opt-in.
 6. **Saved queue views / kind filters** (`Incidents`, `Requests`, `Problems`, `Changes`,
    `My Work`) on `/cases` so agents can jump directly to their work queue in one click.
+
+## Strategic positioning against HaloITSM
+
+Rather than competing feature-for-feature on general-purpose IT/MSP tooling, ESM's strongest
+advantage in regulated public-sector and multi-entity enterprise deployments is solving the
+structural friction commercial per-agent tools struggle with:
+
+- **Statutory multilingual parity** (paired-language catalogue/KB/SLA content, Active Offer
+  language-skill routing, and small-group-suppressed parity reporting).
+- **Federated multi-entity brokering** (explicit, signed cross-entity ticket/change handoffs
+  that preserve forced PostgreSQL tenant RLS rather than weakening it).
+- **Operational safety & non-IT shared services** (hazard risk scoring on Change/Major
+  Incident, site/building/maintenance/clearance metadata on field assets, and ready-to-run
+  HR, Facilities & Estates, and FOI/statutory complaint templates).
+- **Open-source public-sector economics** (zero per-agent licensing friction under the
+  existing multi-licence including `OGL-UK-3.0`, single-command sovereign deployment, and
+  pre-completed DPIA / ISO 27001 / Cyber Essentials Plus procurement packs).
