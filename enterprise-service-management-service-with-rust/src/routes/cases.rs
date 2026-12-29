@@ -1,5 +1,7 @@
 //! Requests, cases, tasks and approvals (spec §6.3 to §6.6).
 
+pub(super) mod retention;
+
 use std::collections::BTreeMap;
 
 use axa::prelude::*;
@@ -536,6 +538,11 @@ async fn show(
             json!({"tasks_only": hidden}),
         )
         .await?;
+    }
+    if !(caller.admin && access == Access::Agent)
+        && let Some(fields) = found.as_object_mut()
+    {
+        fields.remove("legal_hold");
     }
     if access == Access::Agent && found["channel"] == "email" {
         let threaded: bool = sqlx::query_scalar(

@@ -1071,6 +1071,38 @@ async fn email_round_trip_is_private_threaded_and_retryable() {
     let comments = w.get(&requester, &case).await.1["comments"].clone();
     assert_eq!(comments.as_array().unwrap().len(), 4);
     assert_eq!(comments[3]["body"], "Message three");
+    // Pending mail prevents erasure. Once delivered, retries and mixed references
+    // cannot recreate deleted content or append it to an unrelated live thread.
+    let archived = format!("/api/cases/{}", unrelated["id"].as_str().unwrap());
+    let owner = w.who("owner", "acme", &["access=admin", "dept=hr"]);
+    w.ok(&agent, &format!("{archived}/comments"), reply.clone())
+        .await;
+    assert_eq!(
+        w.server
+            .patch(&archived)
+            .add_header("authorization", owner.clone())
+            .json(&json!({"status":"cancelled"}))
+            .await
+            .status_code(),
+        200
+    );
+    let erase = format!("{archived}/erase");
+    let confirm = json!({"number":unrelated["number"]});
+    assert_eq!(w.post(&owner, &erase, confirm.clone()).await.0, 422);
+    let pending = w.ok(&gateway, claim, json!({})).await;
+    w.ok(
+        &gateway,
+        &format!(
+            "/api/channels/email/replies/{}/delivered",
+            pending["id"].as_str().unwrap()
+        ),
+        json!({}),
+    )
+    .await;
+    w.ok(&owner, &erase, confirm).await;
+    assert_eq!(send(&gateway, "asker", "other", "").await.0, 404);
+    assert_eq!(send(&gateway, "asker", "mixed", mixed).await.0, 404);
+    assert_eq!(send(&second, "asker", "other", "").await.0, 200);
     w.ok(&agent, &path, reply).await;
     w.ok(
         &admin,
@@ -1341,5 +1373,261 @@ async fn named_approval_uses_current_direct_cover_only() {
         json!({"decision":"reject"}),
     )
     .await;
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn holds_protect_cases_and_links_and_erasure_keeps_the_audit_chain() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let root = w.who("owner", "acme", &["access=admin", "dept=hr"]);
+    let admin = w.who("outside", "acme", &["access=admin"]);
+    let hr = w.who("agent", "acme", &["dept=hr"]);
+    let requester = w.who("asker", "acme", &[]);
+    let other = w.who("owner", "second", &["access=admin", "dept=hr"]);
+    let request = json!({"catalogue_key":"new-starter","form":{"name":"Sensitive answer"}});
+    let made = w.ok(&requester, "/api/requests", request.clone()).await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let erase = format!("{case}/erase");
+    let confirm = json!({"number":made["number"]});
+    let hold = async |who: &str, path: &str, on: bool| {
+        w.server
+            .put(&format!("{path}/legal-hold"))
+            .add_header("authorization", who)
+            .json(&json!({"legal_hold":on}))
+            .await
+            .status_code()
+            .as_u16()
+    };
+    assert_eq!(w.post(&root, &erase, confirm.clone()).await.0, 422);
+    for (who, status) in [(&admin, 404), (&other, 404), (&hr, 403), (&requester, 403)] {
+        assert_eq!(hold(who, &case, true).await, status);
+        assert_eq!(w.post(who, &erase, confirm.clone()).await.0, status);
+    }
+    assert_eq!(hold(&root, &case, true).await, 200);
+    assert_eq!(w.get(&root, &case).await.1["legal_hold"], true);
+    assert!(w.get(&hr, &case).await.1.get("legal_hold").is_none());
+    assert!(w.get(&requester, &case).await.1.get("legal_hold").is_none());
+    let notification = w.get(&requester, "/api/notifications").await.1[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.ok(
+        &requester,
+        &format!("/api/notifications/{notification}/read"),
+        json!({}),
+    )
+    .await;
+    w.ok(
+        &root,
+        "/api/assets",
+        json!({"tag":"A","name":"Desk","kind":"desk"}),
+    )
+    .await;
+    w.ok(&hr, &format!("{case}/assets"), json!({"tag":"A"}))
+        .await;
+    w.ok(
+        &hr,
+        &format!("{case}/comments"),
+        json!({"body":"Sensitive comment","internal":true}),
+    )
+    .await;
+    w.ok(
+        &hr,
+        &format!("{case}/tasks/approve"),
+        json!({"decision":"reject","note":"Sensitive note"}),
+    )
+    .await;
+    assert_eq!(w.post(&root, &erase, confirm.clone()).await.0, 422);
+    // A direct database deletion under the application role also respects a hold.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    assert_eq!(
+        sqlx::query("DELETE FROM cases WHERE legal_hold")
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected(),
+        0
+    );
+    tx.rollback().await.unwrap();
+    let linked = w.ok(&requester, "/api/requests", request).await;
+    let second = format!("/api/cases/{}", linked["id"].as_str().unwrap());
+    w.ok(
+        &hr,
+        &format!("{second}/links"),
+        json!({"to":made["id"],"relation":"relates_to"}),
+    )
+    .await;
+    assert_eq!(hold(&root, &second, true).await, 200);
+    assert_eq!(hold(&root, &case, false).await, 200);
+    assert_eq!(w.post(&root, &erase, confirm.clone()).await.0, 422);
+    assert_eq!(hold(&root, &second, false).await, 200);
+    assert_eq!(w.post(&root, &erase, json!({"number":999})).await.0, 422);
+    let before = w.get(&root, "/api/audit").await.1;
+    w.ok(&root, &erase, confirm.clone()).await;
+    assert_eq!(w.post(&root, &erase, confirm).await.0, 404);
+    assert_eq!(w.get(&requester, &case).await.0, 404);
+    assert_eq!(w.get(&hr, &second).await.1["links"], json!([]));
+    assert_eq!(w.get(&hr, "/api/assets").await.1[0]["tag"], "A");
+    assert_eq!(
+        w.post(
+            &requester,
+            &format!("/api/notifications/{notification}/read"),
+            json!({})
+        )
+        .await
+        .0,
+        404
+    );
+    let log = w.get(&root, "/api/audit").await.1;
+    assert!(
+        log.as_array()
+            .unwrap()
+            .starts_with(before.as_array().unwrap())
+    );
+    assert!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"] == "case.erased"
+                && r["actor"] == "owner"
+                && r["subject"] == made["id"])
+    );
+    assert!(!log.to_string().contains("Sensitive"));
+    assert_eq!(w.get(&root, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn retention_is_opt_in_and_waits_for_final_status_and_recent_comments() {
+    let w = world().await;
+    let root = w.who("manager", "acme", &["access=admin", "dept=hr"]);
+    let set = async |who: &str, days: i32| {
+        w.server
+            .put("/api/retention")
+            .add_header("authorization", who)
+            .json(&json!({"department":"hr","retention_days":days}))
+            .await
+            .status_code()
+            .as_u16()
+    };
+    let sweep = async || jobs::expire_cases(&w.database.pool, "acme").await.unwrap();
+    for tenant in ["acme", "second"] {
+        w.set_up(tenant).await;
+        let who = w.who("manager", tenant, &["access=admin", "dept=hr"]);
+        w.ok(
+            &who,
+            "/api/catalogue",
+            json!({"key":"plain","name":"Plain","department":"hr"}),
+        )
+        .await;
+        for state in ["cancelled", "closed", "resolved", "cancelled", "cancelled"] {
+            let made = w
+                .ok(&who, "/api/requests", json!({"catalogue_key":"plain"}))
+                .await;
+            let path = format!("/api/cases/{}", made["id"].as_str().unwrap());
+            let status = async |next: &str| {
+                let response = w
+                    .server
+                    .patch(&path)
+                    .add_header("authorization", who.clone())
+                    .json(&json!({"status":next}))
+                    .await;
+                assert_eq!(response.status_code(), 200);
+            };
+            if state == "closed" {
+                status("resolved").await;
+            }
+            status(state).await;
+            if made["number"] == 3 {
+                assert_eq!(
+                    w.post(&who, &format!("{path}/erase"), json!({"number":3}))
+                        .await
+                        .0,
+                    422
+                );
+            }
+            if made["number"] == 4 {
+                w.ok(
+                    &who,
+                    &format!("{path}/comments"),
+                    json!({"body":"Recent update"}),
+                )
+                .await;
+            }
+        }
+        let mut tx = db::begin(&w.database.pool, tenant).await.unwrap();
+        sqlx::query("UPDATE case_events SET at=now()-interval '31 days' WHERE case_id IN (SELECT id FROM cases WHERE number < 5)")
+            .execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(sweep().await, 0);
+    assert_eq!(set(&w.who("agent", "acme", &["dept=hr"]), 30).await, 403);
+    assert_eq!(
+        set(&w.who("admin", "acme", &["access=admin"]), 30).await,
+        403
+    );
+    for days in [-1, 36501] {
+        assert_eq!(set(&root, days).await, 422);
+    }
+    assert_eq!(set(&root, 30).await, 200);
+    assert_eq!(set(&root, 0).await, 200);
+    assert_eq!(sweep().await, 0);
+    assert_eq!(set(&root, 30).await, 200);
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE cases SET legal_hold=true WHERE number=1")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (first, second) = tokio::join!(sweep(), sweep());
+    assert_eq!(first + second, 1);
+    let cases = w.get(&root, "/api/cases").await.1;
+    assert_eq!(cases.as_array().unwrap().len(), 4);
+    let held = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["number"] == 1)
+        .unwrap();
+    assert_eq!(
+        w.server
+            .put(&format!(
+                "/api/cases/{}/legal-hold",
+                held["id"].as_str().unwrap()
+            ))
+            .add_header("authorization", root.clone())
+            .json(&json!({"legal_hold":false}))
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(sweep().await, 1);
+    assert_eq!(
+        w.get(&root, "/api/cases").await.1.as_array().unwrap().len(),
+        3
+    );
+    let another = w.who("manager", "second", &["access=admin", "dept=hr"]);
+    assert_eq!(
+        w.get(&another, "/api/cases")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    let log = w.get(&root, "/api/audit").await.1;
+    assert_eq!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == "case.erased" && e["detail"]["source"] == "retention")
+            .count(),
+        2
+    );
+    assert_eq!(w.get(&root, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }

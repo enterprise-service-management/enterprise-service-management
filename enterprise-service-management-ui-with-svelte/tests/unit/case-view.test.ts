@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assignmentChange,
   canReprioritise,
+  canRequestErasure,
   linkView,
   listPath,
   listQuery,
@@ -52,6 +53,20 @@ describe("case actions", () => {
       statusChoices(found({ requester: "ann", status: "new" }), me),
     ).toEqual(["cancelled"]);
     expect(statusChoices(found({ requester: "bob" }), me)).toEqual([]);
+  });
+  it("offers erasure only on terminal cases with an explicit clear hold state", () => {
+    expect(canRequestErasure(found({ status: "closed" }))).toBe(false);
+    expect(
+      canRequestErasure(found({ status: "cancelled", legal_hold: true })),
+    ).toBe(false);
+    expect(
+      canRequestErasure(found({ status: "resolved", legal_hold: false })),
+    ).toBe(false);
+    for (const status of ["closed", "cancelled", "rejected"] as const) {
+      expect(canRequestErasure(found({ status, legal_hold: false }))).toBe(
+        true,
+      );
+    }
   });
   it("offers nothing on a tasks-only answer", () => {
     expect(canComment(found({}), me)).toBe(false);

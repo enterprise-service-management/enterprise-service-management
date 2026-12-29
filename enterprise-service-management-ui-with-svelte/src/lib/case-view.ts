@@ -35,6 +35,14 @@ export function statusChoices(found: CaseDetail, me: Me): Status[] {
   );
 }
 
+/** Pending mail and holds on linked cases are checked privately by the service. */
+export function canRequestErasure(found: CaseDetail): boolean {
+  return (
+    found.legal_hold === false &&
+    ["closed", "cancelled", "rejected"].includes(found.status)
+  );
+}
+
 export const canComment = (found: CaseDetail, me: Me): boolean =>
   found.can_work || found.requester === me.sub;
 

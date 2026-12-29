@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { invalidateAll } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
   import type { Priority, Relation, Status, Task } from "#lib/api/types.js";
   import {
     assignmentChange,
     canComment,
+    canRequestErasure,
     canReprioritise,
     linkView,
     RELATIONS,
@@ -55,6 +56,39 @@
     } catch (e) {
       problem = messageOf(e);
       return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  let confirmation = $state("");
+
+  async function setHold(held: boolean) {
+    if (
+      !held &&
+      !confirm(
+        `Release the hold on case ${found.number}? Scheduled erasure may run immediately.`,
+      )
+    )
+      return;
+    confirmation = "";
+    await send("/legal-hold", "PUT", { legal_hold: held });
+  }
+
+  async function erase(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canRequestErasure(found) || confirmation !== String(found.number))
+      return;
+    busy = true;
+    problem = null;
+    try {
+      await api(`/cases/${found.id}/erase`, {
+        method: "POST",
+        body: { number: found.number },
+      });
+      await goto("/cases", { replaceState: true, invalidateAll: true });
+    } catch (e) {
+      problem = messageOf(e);
     } finally {
       busy = false;
     }
@@ -212,6 +246,60 @@
       Save assignment
     </button>
   </form>
+{/if}
+
+{#if me?.admin && found.can_work && found.legal_hold !== undefined}
+  <h2>Case retention</h2>
+  {#if found.legal_hold}
+    <p role="status">
+      A legal hold protects this case and its links from erasure.
+    </p>
+    <button
+      class="button"
+      type="button"
+      disabled={busy}
+      onclick={() => setHold(false)}
+    >
+      Release legal hold
+    </button>
+  {:else}
+    <button
+      class="button"
+      type="button"
+      disabled={busy}
+      onclick={() => setHold(true)}
+    >
+      Place legal hold
+    </button>
+    {#if canRequestErasure(found)}
+      <details>
+        <summary>Erase this case</summary>
+        <p>
+          This permanently removes the request, tasks, comments, mail, links and
+          notifications. The audit log remains. A linked hold or pending email
+          blocks erasure.
+        </p>
+        <form class="row" onsubmit={erase}>
+          <label class="field">
+            Type {found.number} to confirm erasure
+            <input
+              required
+              autocomplete="off"
+              inputmode="numeric"
+              bind:value={confirmation}
+            />
+          </label>
+          <button
+            type="submit"
+            class="button"
+            disabled={busy || confirmation !== String(found.number)}
+          >
+            Permanently erase case {found.number}
+          </button>
+        </form>
+      </details>
+    {/if}
+  {/if}
 {/if}
 
 <h2>Tasks</h2>

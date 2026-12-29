@@ -5,6 +5,7 @@ import { identity } from "./mock-identity.mjs";
 const port = Number(process.env.MOCK_PORT ?? 4194);
 const auth = identity(`http://localhost:${port}`);
 const id = "11111111-1111-1111-1111-111111111111";
+const archived = "33333333-3333-3333-3333-333333333333";
 const restricted = "22222222-2222-2222-2222-222222222222";
 const users = {
   "admin-token": {
@@ -76,6 +77,7 @@ const task = {
   note: null,
 };
 const full = {
+  legal_hold: false,
   id,
   number: 1,
   status: "new",
@@ -128,7 +130,16 @@ const tasksOnly = {
   assets: [],
   can_work: false,
 };
+const closed = {
+  ...full,
+  id: archived,
+  number: 3,
+  status: "closed",
+  tasks: [],
+  links: [],
+};
 const gets = {
+  [`/api/cases/${archived}`]: closed,
   "/api/departments": departments,
   "/api/catalogue": catalogue,
   "/api/workflows": [
@@ -259,6 +270,18 @@ http
       const body = text ? JSON.parse(text) : null;
       if (req.method !== "GET")
         seen.push({ method: req.method, path: url.pathname, body });
+      if (url.pathname === "/api/retention" && req.method === "PUT") {
+        departments.find((d) => d.key === body.department).retention_days =
+          body.retention_days;
+        return send(200, {});
+      }
+      if (
+        url.pathname === `/api/cases/${archived}/legal-hold` &&
+        req.method === "PUT"
+      ) {
+        closed.legal_hold = body.legal_hold;
+        return send(200, {});
+      }
       if (url.pathname === "/api/approval-cover") {
         if (req.method === "GET") return send(200, covers.get(me.sub) ?? []);
         if (req.method === "PUT") {

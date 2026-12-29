@@ -13,7 +13,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. Holiday dates set manually. In-app alerts for agents. No holiday feeds |
 | Pre-built enterprise integrations | Not built: signed webhooks and the API only. No SAP, ServiceNow, CRM or HCM connector |
 | SSO, provisioning, RBAC | Partly: magic-link and OpenID Connect sign-on, token attributes and SCIM users. No SAML; no SCIM groups; direct OIDC sessions are held in one UI process |
-| Audit trails and compliance | Built, within §12's limits |
+| Audit trails and compliance | Case retention, holds, erasure and audit verification, within §12's limits |
 | High availability and multi-tenancy | Partly: multi-tenant and stateless. No deployment manifests, backups, failover or disaster recovery |
 | Real-time analytics and process mining | Partly: figures computed on request and a status-transition map. No live dashboard |
 | Request, incident, problem, change and assets | Partly: kinds, links and attached assets. No change calendar, CAB, or CMDB relationships |

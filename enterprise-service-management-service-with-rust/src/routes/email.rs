@@ -114,6 +114,17 @@ async fn route(
         let number = cases::mail_case(tx, &requester, case, None).await?;
         return Ok((case, number));
     }
+    // Check after looking up the receipt, so an erasure between statements cannot
+    // make a replay appear to be a fresh request.
+    let erased: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM erased_mail WHERE fingerprint = sha256(convert_to($1, 'UTF8')))",
+    )
+    .bind(&mail.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if erased {
+        return Err(Error::NotFound);
+    }
     let (case, number) = if mail.parents.is_empty() {
         let request = cases::Request {
             catalogue_key: destination.catalogue_key,
@@ -123,10 +134,13 @@ async fn route(
         };
         cases::create(tx, name, &gateway.sub, "email", request).await?
     } else {
-        // Unknown intermediate hops are fine. All known references must agree.
+        // Resolve live and erased parents in one snapshot. An erased parent must
+        // never look like an unknown hop on the way to a different live case.
         let threads: Vec<(Uuid, bool)> = sqlx::query_as(
             "SELECT DISTINCT case_id, gateway = $2 AND mailbox = $3 AND user_id = $4 \
-             FROM case_mail WHERE message_id = ANY($1)",
+             FROM case_mail WHERE message_id = ANY($1) AND NOT EXISTS ( \
+               SELECT 1 FROM unnest($1::text[]) AS ids(message_id) JOIN erased_mail e \
+                 ON e.fingerprint = sha256(convert_to(ids.message_id, 'UTF8')))",
         )
         .bind(&mail.parents)
         .bind(&gateway.sub)

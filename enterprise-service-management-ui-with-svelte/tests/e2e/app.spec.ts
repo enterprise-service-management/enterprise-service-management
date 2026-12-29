@@ -254,6 +254,63 @@ test("an agent links a case and attaches an asset", async ({
     .toEqual([{ to: RESTRICTED, relation: "relates_to" }, { tag: "LT-1" }]);
 });
 
+test("retention requires confirmation and only lists managed departments", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin");
+  const team = page.getByLabel("Retention department");
+  await expect(team.locator("option")).toHaveCount(1);
+  await expect(team).toHaveValue("it");
+  const days = page.getByLabel("Retention days");
+  const save = page.getByRole("button", { name: "Save retention" });
+  await days.fill("30");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await save.click();
+  await expect(page.getByText("After 30 days")).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await save.click();
+  await expect(page.getByText("After 30 days")).toBeVisible();
+  await days.fill("0");
+  page.once("dialog", (dialog) => dialog.accept());
+  await save.click();
+  await expect(page.getByText("After 30 days")).toHaveCount(0);
+});
+
+test("a hold blocks erasure and the administrator confirms the case number", async ({
+  page,
+}) => {
+  await signIn(page);
+  const id = "33333333-3333-3333-3333-333333333333";
+  await page.goto(`/cases/${CASE}`);
+  await expect(
+    page.getByRole("button", { name: "Place legal hold" }),
+  ).toBeVisible();
+  const erase = page.getByText("Erase this case", { exact: true });
+  await expect(erase).toHaveCount(0);
+  await page.goto(`/cases/${id}`);
+  await page.getByRole("button", { name: "Place legal hold" }).click();
+  await expect(
+    page.getByText("A legal hold protects", { exact: false }),
+  ).toBeVisible();
+  await expect(erase).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Release legal hold" }).click();
+  await erase.click();
+  const number = page.getByLabel("Type 3 to confirm erasure");
+  const submit = page.getByRole("button", { name: "Permanently erase case 3" });
+  await number.fill("13");
+  await expect(submit).toBeDisabled();
+  await number.fill("3");
+  const sent = page.waitForRequest(
+    (req) =>
+      req.method() === "POST" && req.url().endsWith(`/cases/${id}/erase`),
+  );
+  await submit.click();
+  expect((await sent).postDataJSON()).toEqual({ number: 3 });
+  await expect(page).toHaveURL(/\/cases$/);
+});
+
 test("an administrator registers an asset", async ({ page, request }) => {
   await signIn(page);
   await page.goto("/admin/assets");

@@ -36,3 +36,12 @@ pub async fn rows(tx: &mut Tx, query: &'static str, binds: &[&str]) -> Result<Ve
     }
     Ok(q.fetch_all(&mut **tx).await?)
 }
+
+/// Serialize policy changes, holds and erasure, including changes on either end of a case link.
+pub(crate) async fn begin_retention(pool: &PgPool, tenant: &str) -> Result<Tx> {
+    let mut tx = begin(pool, tenant).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(current_setting('esm.tenant'), 2))")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}

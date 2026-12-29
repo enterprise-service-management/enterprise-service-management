@@ -12,6 +12,41 @@
   let problem = $state<string | null>(null);
   let saved = $state("");
 
+  const managed = $derived(
+    data.departments.filter((d) => data.me?.departments.includes(d.key)),
+  );
+  let selected = $state("");
+  const target = $derived(
+    managed.find((d) => d.key === selected) ?? managed[0],
+  );
+  let days = $derived<number | undefined>(target?.retention_days ?? 0);
+  let busy = $state(false);
+
+  async function retention(event: SubmitEvent) {
+    event.preventDefault();
+    if (!target || days === undefined) return;
+    const question =
+      days === 0
+        ? `Disable automatic erasure for ${target.name}?`
+        : `Permanently erase eligible cases in ${target.name} after ${days} days? Existing cases may be erased on the next sweep.`;
+    if (!confirm(question)) return;
+    busy = true;
+    problem = null;
+    saved = "";
+    try {
+      await api("/retention", {
+        method: "PUT",
+        body: { department: target.key, retention_days: days },
+      });
+      saved = "Retention policy saved.";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function add(event: SubmitEvent) {
     event.preventDefault();
     problem = null;
@@ -40,6 +75,7 @@
         <th scope="col">Name</th><th scope="col">Key</th><th scope="col">
           Restricted
         </th>
+        <th scope="col">Automatic erasure</th>
       </tr>
     </thead>
     <tbody>
@@ -48,17 +84,59 @@
           <th scope="row">{d.name}</th><td>{d.key}</td><td>
             {d.restricted ? "Yes" : "No"}
           </td>
+          <td>{d.retention_days ? `After ${d.retention_days} days` : "Off"}</td>
         </tr>
       {:else}
-        <tr><td colspan="3">No departments yet.</td></tr>
+        <tr><td colspan="4">No departments yet.</td></tr>
       {/each}
     </tbody>
   </table>
 </div>
 
-<h2>Add a department</h2>
 <ErrorNotice message={problem} />
 <p role="status">{saved}</p>
+{#if target}
+  <h2>Case retention</h2>
+  <p>
+    Automatically erase closed, cancelled and rejected cases after this many
+    full days from the final status or latest comment, whichever came later.
+    Holds and pending replies block erasure. Audit entries remain.
+  </p>
+  <form class="row" onsubmit={retention}>
+    <label class="field">
+      Retention department
+      <select
+        value={target.key}
+        onchange={(event) => (selected = event.currentTarget.value)}
+        disabled={busy}
+      >
+        {#each managed as d (d.key)}<option value={d.key}>
+            {d.name}
+          </option>{/each}
+      </select>
+    </label>
+    <label class="field">
+      Retention days (0 turns off erasure)
+      <input
+        type="number"
+        required
+        min="0"
+        max="36500"
+        bind:value={days}
+        disabled={busy}
+      />
+    </label>
+    <button
+      type="submit"
+      class="button"
+      disabled={busy || days === (target.retention_days ?? 0)}
+    >
+      Save retention
+    </button>
+  </form>
+{/if}
+
+<h2>Add a department</h2>
 <form onsubmit={add} class="stack">
   <label class="field">Key <input required bind:value={key} /></label>
   <label class="field">Name <input required bind:value={name} /></label>

@@ -10,7 +10,8 @@ Open work, in suggested order. Tick with what was not built.
 - [x] T-3 In-app notifications for requesters and agents (§6.14). No push, automatic email alerts or
   backfill of earlier events.
 - [x] T-4 Named approvals with time-limited absence cover (§6.5). No substitute chains or directory picker.
-- [ ] T-5 Retention, erasure and legal hold, keeping the audit chain verifiable.
+- [x] T-5 Department case retention, explicit erasure and legal holds (§6.15). Audit retained.
+  No subject-wide erasure or deletion of backups and external copies.
 - [x] T-6 Public holidays by date. No automatic imports. Case and task targets pause while waiting (§6.6).
 - [x] T-7 Paging of cases, audit log, knowledge, assets and ready tasks. No snapshot across pages.
 - [ ] T-8 Published OpenAPI document checked in tests.

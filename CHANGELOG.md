@@ -29,6 +29,10 @@ backfill or load testing.
 Workflow authors can name an approver. Agents can schedule, replace and revoke cover in their
 departments. No substitute chains or directory lookup. Browser tests use a stand-in service.
 
+Added opt-in case retention by department, legal holds and confirmed case erasure. The audit
+chain keeps actor ids. No subject-wide erasure, backup deletion or live gateway testing. Browser
+tests use stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

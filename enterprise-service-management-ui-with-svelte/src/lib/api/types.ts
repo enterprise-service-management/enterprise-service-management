@@ -21,6 +21,7 @@ export interface InboxEntry {
 }
 
 export interface Department {
+  retention_days?: number;
   id: string;
   key: string;
   name: string;
@@ -170,6 +171,7 @@ export interface Webhook {
 }
 
 export interface CaseDetail {
+  legal_hold?: boolean;
   id: string;
   number: number;
   status: Status;

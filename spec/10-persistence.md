@@ -2,6 +2,11 @@
 
 PostgreSQL 19; migrations in the service's `migrations/`, run by sqlx. Never edit a released one.
 
+Case erasure uses the same database checks and cleanup for explicit and scheduled removal. Both
+lock the case and serialize with policy and hold changes within a tenant. The sweep skips locked
+cases and takes at most 50 per tenant per run. A tenant-secured table retains only fingerprints
+of erased Message-IDs to prevent retries from recreating erased conversations.
+
 Tasks snapshot the optional approver. The tenant-secured `approval_cover` table has one row per
 department and delegator. Expiry is evaluated at statement time, without a scheduled job.
 

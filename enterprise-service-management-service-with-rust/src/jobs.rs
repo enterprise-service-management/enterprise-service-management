@@ -1,4 +1,4 @@
-//! Background work: SLA escalation and webhook delivery. Safe to run on every replica (spec §8.3).
+//! Background work: SLA escalation, retention and webhook delivery. Safe to run on every replica (spec §8.3).
 
 use std::time::Duration;
 
@@ -32,6 +32,9 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
             for tenant in tenants {
                 if let Err(error) = escalate(&pool, &tenant, Timestamp::now()).await {
                     tracing::warn!(%tenant, %error, "sla sweep failed");
+                }
+                if let Err(error) = expire_cases(&pool, &tenant).await {
+                    tracing::warn!(%tenant, %error, "case retention sweep failed");
                 }
                 if let Err(error) = deliver(&pool, &tenant, production).await {
                     tracing::warn!(%tenant, %error, "webhook delivery failed");
@@ -174,4 +177,39 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Erase at most 50 eligible cases in this tenant and append a record per deletion.
+///
+/// # Errors
+///
+/// When the database refuses. The whole batch then rolls back.
+pub async fn expire_cases(pool: &PgPool, tenant: &str) -> Result<usize> {
+    let mut tx = db::begin_retention(pool, tenant).await?;
+    let ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT c.id FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE d.retention_days > 0 AND c.status IN ('closed','cancelled','rejected') \
+           AND retention_due(c, d.retention_days) ORDER BY c.number LIMIT 50 FOR UPDATE OF c SKIP LOCKED",
+    ).fetch_all(&mut *tx).await?;
+    if ids.is_empty() {
+        tx.commit().await?;
+        return Ok(0);
+    }
+    // Recheck in a fresh statement after locking. A recent comment may just have committed.
+    let erased: Vec<(uuid::Uuid, String)> = sqlx::query_as(
+        "DELETE FROM cases c USING departments d WHERE c.id = ANY($1) \
+         AND d.id = c.department_id AND retention_due(c, d.retention_days) RETURNING c.id, c.status",
+    ).bind(&ids).fetch_all(&mut *tx).await?;
+    for (id, status) in &erased {
+        audit::record(
+            &mut tx,
+            "system",
+            "case.erased",
+            &id.to_string(),
+            json!({"status":status, "source":"retention"}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(erased.len())
 }

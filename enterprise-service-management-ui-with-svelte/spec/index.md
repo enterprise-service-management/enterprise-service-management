@@ -9,14 +9,14 @@
 | `/` | Assistant (suggestions, "did this help"); catalogue grouped by department |
 | `/request/[key]` | Form from the item's fields; `when` visibility; hidden fields not sent; 422 per field |
 | `/cases` | List, 50 to a page; filters for status, queue, own requests; column sorting is within a page |
-| `/cases/[id]` | Details, form answers, status change, assignee and priority (owning department), tasks (approve, reject, done), comments (internal for the owning department, optional email reply on raw email cases), assets and links (the owning department adds them), copes with the tasks-only answer for restricted cases |
+| `/cases/[id]` | Details, form answers, status change, assignee and priority (owning department), tasks (approve, reject, done), comments (internal for the owning department, optional email reply on raw email cases), assets and links (the owning department adds them), handles the tasks-only answer for restricted cases. Owning administrators manage legal holds and confirm permanent erasure of terminal cases |
 | `/notifications` | Top-bar unread count and inbox, 50 entries per page with case links, refresh and individual read acknowledgement |
 | `/tasks` | Ready tasks of the caller's departments, with paused deadlines and named approvals marked |
 | `/tasks/cover` | Schedule, replace and revoke own approval cover by department, with local date and time inputs |
 | `/knowledge` | Read; department staff and administrators add |
 | `/insight` | Figures per department, assistant counts, status-change bottlenecks (staff) |
 | `/documents` | Paste text, show extracted fields (staff) |
-| `/admin` | Departments: list and add |
+| `/admin` | List and add departments, set or disable automatic case erasure for own departments with confirmation |
 | `/admin/workflows` | Step editor: key, title, department, work or approval with optional approver id, depends-on, conditions, due hours; publishes a new version |
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |

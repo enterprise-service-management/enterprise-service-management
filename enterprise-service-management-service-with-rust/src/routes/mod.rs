@@ -37,6 +37,7 @@ pub fn all() -> Vec<Routes> {
     vec![
         admin::routes(),
         cases::routes(),
+        cases::retention::routes(),
         cover::routes(),
         notifications::routes(),
         knowledge::routes(),

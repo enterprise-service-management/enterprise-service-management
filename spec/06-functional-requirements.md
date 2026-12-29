@@ -48,7 +48,7 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.7 Records and assets.** Cases link as relates_to, caused_by, duplicate_of, resolved_by; a link shows both case numbers to those who may see
   both cases. Assets attach to cases by tag. An administrator registers each with a tag (unique in the
   tenant), name, kind and optional owner; editing and retiring assets are not built. A link, or an asset attached to a case,
-  cannot yet be removed.
+  can only be detached by case erasure (§6.15).
 - **6.8 Integrations.** An administrator adds and removes webhooks; the signing secret is shown once, and removal
   also drops undelivered events. Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
   ids only. SCIM 2.0 user provisioning.
@@ -69,3 +69,13 @@ Delivery state is in [§14](14-implementation-status.md).
   no notifications. A person qualifying twice sees one entry.
   Entries show a timestamp, event and case number linked to the usual case view. No subject, comment,
   task title or form data appears. Marking an entry read affects only the caller and is idempotent.
+- **6.15 Case retention.** Only an administrator who also works in the owning department can set
+  its retention period, place or release a legal hold, or explicitly erase a case. A hold can be
+  placed at any stage. It blocks manual and scheduled erasure of that case and preserves its links
+  by also blocking erasure of directly linked cases. A pending outbound email blocks erasure.
+  Only closed, rejected and cancelled cases can be erased. Resolved cases can still reopen.
+  Scheduled erasure is off by default. Count full 24-hour days from the final status event or the
+  latest comment, whichever is later. A new policy applies to existing cases. Releasing a hold
+  does not restart the clock. Explicit erasure bypasses only the waiting period.
+  Erasure removes the case and its dependent records (§12) and appends an audit event in one
+  transaction. Reads then return 404. Case numbers are never reused.

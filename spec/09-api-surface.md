@@ -15,6 +15,9 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/notifications | caller's inbox, newest first, `limit` 1–200 (default 50) and `offset` (default 0) |
 | POST /api/notifications/{id}/read | recipient with write access, 404 if unseen |
 | GET, POST /api/departments | any; admin |
+| PUT /api/retention | admin in the department |
+| PUT /api/cases/{id}/legal-hold | admin in the owning department |
+| POST /api/cases/{id}/erase | admin in the owning department |
 | GET, POST /api/workflows | any; admin |
 | GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
 | GET, PUT /api/sla-policies | any; admin |
@@ -41,6 +44,14 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/slack/command | Slack signature |
 | /scim/v2/Users, /scim/v2/Users/{id} | admin |
 
+### Case retention
+
+Send `department` (key) and `retention_days` (1–36500, or 0 to disable). GET /api/departments
+includes the current value. Only administrators in the owning department see `legal_hold` on
+case detail. Set it with `{"legal_hold":true}` or release with `{"legal_hold":false}`.
+Erase requires `{"number":123}` matching the case number to confirm permanent deletion.
+An ineligible case returns 422. Normal visibility checks apply before these operations (§7.2).
+
 ### Approval cover
 
 Workflow steps of kind `approval` accept an optional `approver`. Case tasks include `approver` and
@@ -64,7 +75,7 @@ Post the original message bytes with the gateway-verified bare address in `X-ESM
 catalogue key in the query. Use a stable gateway subject. The sender must match one active SCIM email
 address. The SCIM user name identifies the requester. Use bare ASCII mailboxes, one Message-ID and
 no more than 100 identifiers per thread header. The body must contain text. Success returns `id` and `number`, including
-on retries. Ignored automatic mail returns 204. Unknown or conflicting threads return 404. The older parsed
+on retries. Ignored automatic mail returns 204. Unknown or conflicting threads, replays of erased mail and replies referencing erased mail return 404. The older parsed
 JSON endpoint creates independent cases and does not support threading.
 
 For an email conversation, case detail sets `can_email` for owning agents. Set `email_reply: true` on a
