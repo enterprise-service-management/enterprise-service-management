@@ -114,6 +114,7 @@ export interface CaseHeading {
   queue: string;
   department: string;
   assignee: string | null;
+  major_incident?: boolean;
   created_at: string;
   response_due: string | null;
   resolve_due: string | null;
@@ -210,6 +211,7 @@ export interface CaseDetail {
   restricted: boolean;
   subject: string;
   kind?: string;
+  major_incident?: boolean;
   description?: string;
   form_data?: Record<string, unknown>;
   requester?: string;

@@ -73,6 +73,9 @@
   let internal = $state(false);
   let emailReply = $state(false);
   let emailQueued = $state(false);
+  let broadcastBody = $state("");
+  let broadcastResolveChildren = $state(false);
+  let broadcastStatus = $state<string | null>(null);
   let selectedMacro = $state("");
   const departmentMacros = $derived(
     data.macros.filter((m) => m.department === found.department),
@@ -84,6 +87,32 @@
     body = chosen.body;
     internal = chosen.internal;
     if (internal) emailReply = false;
+  }
+
+  async function sendBroadcast(event: SubmitEvent) {
+    event.preventDefault();
+    const text = broadcastBody.trim();
+    if (!text) return;
+    busy = true;
+    problem = null;
+    broadcastStatus = null;
+    try {
+      const res = await api<{
+        children_updated: number;
+        children_resolved: number;
+      }>(`/cases/${found.id}/broadcast`, {
+        method: "POST",
+        body: { body: text, resolve_children: broadcastResolveChildren },
+      });
+      broadcastBody = "";
+      broadcastResolveChildren = false;
+      broadcastStatus = `Broadcast sent to ${res.children_updated} linked ${res.children_updated === 1 ? "case" : "cases"} (${res.children_resolved} resolved).`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
   }
 
   async function resolveWithNote() {
@@ -318,6 +347,9 @@
     <h1>Case {found.number}: {found.subject}</h1>
   </div>
   <div class="case-meta-pills">
+    {#if found.major_incident}
+      <StatusTag class="meta-pill status-pill">Major incident</StatusTag>
+    {/if}
     <StatusTag class="meta-pill status-pill">{words(found.status)}</StatusTag>
     <StatusTag class="meta-pill">{words(found.priority)} priority</StatusTag>
     <StatusTag class="meta-pill">
@@ -325,6 +357,47 @@
     </StatusTag>
   </div>
 </header>
+
+{#if found.can_work && found.kind === "incident"}
+  <section class="card stack" aria-labelledby="major-incident-heading">
+    <div class="row">
+      <h2 id="major-incident-heading">Major incident</h2>
+      <button
+        type="button"
+        class="button"
+        disabled={busy}
+        onclick={() =>
+          send("", "PATCH", { major_incident: !found.major_incident })}
+      >
+        {found.major_incident
+          ? "Clear major incident"
+          : "Declare major incident"}
+      </button>
+    </div>
+    {#if broadcastStatus}<p role="status">{broadcastStatus}</p>{/if}
+    {#if found.major_incident}
+      <form onsubmit={sendBroadcast} class="stack">
+        <label class="field">
+          Broadcast update to linked child cases
+          <textarea
+            rows="2"
+            bind:value={broadcastBody}
+            required
+            maxlength="10000"></textarea>
+        </label>
+        <label>
+          <input type="checkbox" bind:checked={broadcastResolveChildren} />
+          Also resolve eligible linked child cases
+        </label>
+        <div>
+          <button type="submit" class="button" disabled={busy}>
+            Broadcast update
+          </button>
+        </div>
+      </form>
+    {/if}
+  </section>
+{/if}
 
 <StepList label="Case progress" class="chevron-steps">
   {#each stages as stage (stage.key)}

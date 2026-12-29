@@ -159,6 +159,8 @@ const resolvable = {
   ...full,
   id: resolvableId,
   number: 4,
+  kind: "incident",
+  major_incident: false,
   status: "in_progress",
   tasks: [],
   links: [],
@@ -447,6 +449,12 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "POST" && url.pathname.endsWith("/broadcast")) {
+        return send(200, {
+          children_updated: 1,
+          children_resolved: body?.resolve_children ? 1 : 0,
+        });
+      }
       if (req.method === "PATCH" && url.pathname.startsWith("/api/cases/")) {
         const caseId = url.pathname.slice("/api/cases/".length);
         const item = gets["/api/cases"].find((c) => c.id === caseId);
@@ -454,6 +462,11 @@ http
           if ("assignee" in body) item.assignee = body.assignee || null;
           if ("priority" in body) item.priority = body.priority;
           if ("status" in body) item.status = body.status;
+          if ("major_incident" in body)
+            item.major_incident = body.major_incident;
+        }
+        if (caseId === resolvableId && body && "major_incident" in body) {
+          resolvable.major_incident = body.major_incident;
         }
         return send(200, {});
       }

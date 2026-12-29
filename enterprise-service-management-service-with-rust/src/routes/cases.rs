@@ -49,6 +49,7 @@ pub(super) fn routes() -> Routes {
         )
         .add("/cases/{id}/tasks/{key}", post(complete))
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
+        .add("/cases/{id}/broadcast", post(broadcast))
         .add("/tasks", get(my_tasks))
 }
 
@@ -474,6 +475,7 @@ async fn list(
     let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
            'priority', c.priority, 'queue', c.queue, 'department', d.key, 'assignee', c.assignee, \
+           'major_incident', c.major_incident, \
            'created_at', c.created_at, 'response_due', c.response_due, 'resolve_due', c.resolve_due, \
            'subject', CASE WHEN d.restricted AND c.requester <> $1 AND NOT $2::jsonb ? d.key THEN i.name ELSE c.subject END) \
          FROM cases c JOIN departments d ON d.id = c.department_id JOIN catalogue_items i ON i.id = c.catalogue_item_id \
@@ -739,6 +741,8 @@ struct Change {
     priority: Option<Priority>,
     #[serde(default)]
     resolution_note: Option<String>,
+    #[serde(default)]
+    major_incident: Option<bool>,
 }
 
 /// Refuses a change that could not be right whoever asked for it.
@@ -782,6 +786,7 @@ fn require_change_access(
         && change.assignee.is_none()
         && change.priority.is_none()
         && change.resolution_note.is_none()
+        && change.major_incident.is_none()
         && match change.status {
             Some(Status::Cancelled) => true,
             Some(Status::InProgress | Status::Closed) => repeated || current == Status::Resolved,
@@ -820,7 +825,17 @@ async fn change(
         .assignee
         .map(|a| a.trim().to_owned())
         .filter(|a| a != found["assignee"].as_str().unwrap_or_default());
-    if change.status.is_none() && change.assignee.is_none() && change.priority.is_none() {
+    change.major_incident = change
+        .major_incident
+        .filter(|m| found["major_incident"].as_bool() != Some(*m));
+    if change.major_incident == Some(true) && found["kind"] != "incident" {
+        return invalid("only incidents can be marked as major incidents");
+    }
+    if change.status.is_none()
+        && change.assignee.is_none()
+        && change.priority.is_none()
+        && change.major_incident.is_none()
+    {
         return invalid("nothing to change");
     }
     if let Some(next) = change.status {
@@ -861,15 +876,31 @@ async fn change(
             record_resolution_note(&mut tx, case, &caller.sub, note).await?;
         }
     }
+    apply_case_fields(&mut tx, case, &found, &change, &caller.sub).await?;
+    if agent {
+        responded(&mut tx, case).await?;
+    }
+    retry.save(&mut tx, case).await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn apply_case_fields(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    found: &Value,
+    change: &Change,
+    actor: &str,
+) -> Result<()> {
     if let Some(assignee) = &change.assignee {
         sqlx::query("UPDATE cases SET assignee = nullif($2, '') WHERE id = $1")
             .bind(case)
             .bind(assignee)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         audit::record(
-            &mut tx,
-            &caller.sub,
+            tx,
+            actor,
             "case.assigned",
             &case.to_string(),
             json!({"assignee": assignee}),
@@ -880,25 +911,152 @@ async fn change(
         sqlx::query("UPDATE cases SET priority = $2 WHERE id = $1")
             .bind(case)
             .bind(priority.as_str())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         let created: Timestamp = serde_json::from_value(found["created_at"].clone())?;
-        set_targets(&mut tx, case, created).await?;
+        set_targets(tx, case, created).await?;
         audit::record(
-            &mut tx,
-            &caller.sub,
+            tx,
+            actor,
             "case.priority_changed",
             &case.to_string(),
             json!({"priority": priority.as_str()}),
         )
         .await?;
     }
-    if agent {
-        responded(&mut tx, case).await?;
+    if let Some(major) = change.major_incident {
+        set_major_incident(tx, case, major, actor).await?;
     }
-    retry.save(&mut tx, case).await?;
+    Ok(())
+}
+
+async fn set_major_incident(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    major: bool,
+    actor: &str,
+) -> Result<()> {
+    sqlx::query("UPDATE cases SET major_incident = $2 WHERE id = $1")
+        .bind(case)
+        .bind(major)
+        .execute(&mut **tx)
+        .await?;
+    audit::record(
+        tx,
+        actor,
+        "case.major_incident_changed",
+        &case.to_string(),
+        json!({"major_incident": major}),
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BroadcastInput {
+    body: String,
+    #[serde(default)]
+    resolve_children: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct LinkedChild {
+    id: uuid::Uuid,
+    status: String,
+    open_tasks: i64,
+}
+
+/// Broadcast a public update from a major incident to linked non-terminal child cases
+/// owned by the caller's departments, optionally resolving eligible children.
+async fn broadcast(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<BroadcastInput>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let text = input.body.trim();
+    if text.is_empty() || text.chars().count() > 10_000 {
+        return invalid("body is required and at most 10000 characters");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, true).await?;
+    if access != Access::Agent {
+        return forbidden("only the owning department may broadcast on a major incident");
+    }
+    if found["major_incident"] != true {
+        return invalid("only major incidents can broadcast updates");
+    }
+    let cid = add_comment(&mut tx, case, &caller.sub, text, false).await?;
+    responded(&mut tx, case).await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.commented",
+        &case.to_string(),
+        json!({"comment_id": cid, "internal": false}),
+    )
+    .await?;
+
+    let children: Vec<LinkedChild> = sqlx::query_as(
+        "SELECT DISTINCT c.id, c.status, \
+           (SELECT count(*) FROM tasks t WHERE t.case_id = c.id AND t.state IN ('pending', 'ready')) AS open_tasks \
+         FROM case_links l \
+         JOIN cases c ON c.id = CASE WHEN l.from_case = $1 THEN l.to_case ELSE l.from_case END \
+         JOIN departments d ON d.id = c.department_id \
+         WHERE (l.from_case = $1 OR l.to_case = $1) \
+           AND l.relation IN ('caused_by', 'duplicate_of', 'relates_to') \
+           AND c.status NOT IN ('closed', 'rejected', 'cancelled') \
+           AND $2::jsonb ? d.key",
+    )
+    .bind(case)
+    .bind(caller.departments_json())
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut children_updated = 0_u64;
+    let mut children_resolved = 0_u64;
+    for child in children {
+        let child_cid = add_comment(&mut tx, child.id, &caller.sub, text, false).await?;
+        responded(&mut tx, child.id).await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.commented",
+            &child.id.to_string(),
+            json!({"comment_id": child_cid, "internal": false, "broadcast_from": case}),
+        )
+        .await?;
+        children_updated += 1;
+        if input.resolve_children && child.open_tasks == 0 {
+            let current: Status = serde_json::from_value(Value::String(child.status))?;
+            if current != Status::Resolved && current.may_become(Status::Resolved) {
+                set_status(&mut tx, child.id, Status::Resolved, &caller.sub).await?;
+                audit::record(
+                    &mut tx,
+                    &caller.sub,
+                    "case.status_changed",
+                    &child.id.to_string(),
+                    json!({"from": current.as_str(), "to": "resolved", "broadcast_from": case}),
+                )
+                .await?;
+                children_resolved += 1;
+            }
+        }
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.broadcast",
+        &case.to_string(),
+        json!({"children_updated": children_updated, "children_resolved": children_resolved}),
+    )
+    .await?;
     tx.commit().await?;
-    format::empty_json()
+    format::json(json!({
+        "children_updated": children_updated,
+        "children_resolved": children_resolved,
+    }))
 }
 
 async fn record_resolution_note(

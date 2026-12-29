@@ -3210,3 +3210,135 @@ async fn agent_macros_crud_and_atomic_resolve_with_resolution_note() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn major_incident_broadcasts_updates_and_optionally_resolves_linked_children() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "outage", "name": "Service outage", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "laptop", "name": "Laptop", "department": "it", "kind": "request"}),
+    )
+    .await;
+    let req_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "laptop", "subject": "New laptop"}),
+        )
+        .await;
+    let req_id = req_case["id"].as_str().unwrap();
+    // Non-incident cannot be marked major.
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{req_id}"))
+            .add_header("authorization", &it)
+            .json(&json!({"major_incident": true}))
+            .await
+            .status_code(),
+        422
+    );
+
+    let parent = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "outage", "subject": "Email down"}),
+        )
+        .await;
+    let child = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "outage", "subject": "Cannot send mail"}),
+        )
+        .await;
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Private HR", "form": {"name": "Al"}}),
+        )
+        .await;
+    let parent_id = parent["id"].as_str().unwrap();
+    let child_id = child["id"].as_str().unwrap();
+    let hr_id = hr_case["id"].as_str().unwrap();
+
+    // Link child and HR case to parent (using a dual-department agent for the cross-department link).
+    let both = w.who("kim", "acme", &["dept=it", "dept=hr"]);
+    w.ok(
+        &it,
+        &format!("/api/cases/{child_id}/links"),
+        json!({"to": parent_id, "relation": "caused_by"}),
+    )
+    .await;
+    w.ok(
+        &both,
+        &format!("/api/cases/{parent_id}/links"),
+        json!({"to": hr_id, "relation": "relates_to"}),
+    )
+    .await;
+
+    // Broadcast fails before major_incident is enabled.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{parent_id}/broadcast"),
+            json!({"body": "Investigating"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Enable major_incident on parent.
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{parent_id}"))
+            .add_header("authorization", &it)
+            .json(&json!({"major_incident": true}))
+            .await
+            .status_code(),
+        200
+    );
+    // Broadcast update + resolve eligible children owned by IT (never touches HR case).
+    let (status, result) = w
+        .post(
+            &it,
+            &format!("/api/cases/{parent_id}/broadcast"),
+            json!({"body": "Mail service restored.", "resolve_children": true}),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        result,
+        json!({"children_updated": 1, "children_resolved": 1})
+    );
+
+    let child_detail = w.get(&employee, &format!("/api/cases/{child_id}")).await.1;
+    assert_eq!(child_detail["status"], "resolved");
+    assert_eq!(
+        child_detail["comments"][0]["body"],
+        "Mail service restored."
+    );
+    let hr_detail = w.get(&hr, &format!("/api/cases/{hr_id}")).await.1;
+    assert_eq!(hr_detail["comments"], json!([]));
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("Mail service restored."));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

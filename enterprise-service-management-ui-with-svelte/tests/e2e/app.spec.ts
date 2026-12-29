@@ -336,6 +336,34 @@ test("an agent inserts a macro and resolves with a note", async ({
     });
 });
 
+test("an agent declares a major incident and broadcasts to linked children", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/cases/44444444-4444-4444-4444-444444444444");
+  await page.getByRole("button", { name: "Declare major incident" }).click();
+  await expect(page.getByText("Major incident", { exact: true })).toBeVisible();
+  await page
+    .getByLabel("Broadcast update to linked child cases")
+    .fill("Service restored.");
+  await page.getByLabel("Also resolve eligible linked child cases").check();
+  await page.getByRole("button", { name: "Broadcast update" }).click();
+  await expect(
+    page.getByText("Broadcast sent to 1 linked case (1 resolved)."),
+  ).toBeVisible();
+  await expect
+    .poll(async () => {
+      const seen = await (await request.get(`${API}/__seen`)).json();
+      return seen.findLast((s: { path: string }) =>
+        s.path.endsWith("/broadcast"),
+      )?.body;
+    })
+    .toEqual({ body: "Service restored.", resolve_children: true });
+  // Reset major_incident flag on the shared mock case.
+  await page.getByRole("button", { name: "Clear major incident" }).click();
+});
+
 test("an agent links a case and attaches an asset", async ({
   page,
   request,

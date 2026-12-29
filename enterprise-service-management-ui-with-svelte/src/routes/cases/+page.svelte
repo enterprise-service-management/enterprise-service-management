@@ -120,7 +120,10 @@
 </script>
 
 {#snippet subjectCell({ row }: DataGridCellContext)}
-  <a href="/cases/{row.id}">{row.subject}</a>
+  <a href="/cases/{row.id}">
+    {#if row.major_incident}<strong>[Major]</strong>
+    {/if}{row.subject}
+  </a>
 {/snippet}
 
 {#snippet triageCell({ row }: DataGridCellContext)}

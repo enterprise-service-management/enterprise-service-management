@@ -1137,6 +1137,35 @@
         }
       }
     },
+    "/api/cases/{id}/broadcast": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "broadcastMajorIncident",
+        "summary": "Broadcast a public update from a major incident to linked child cases",
+        "description": "Owning department agent only; propagates only to linked non-terminal cases in the caller's departments.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BroadcastInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BroadcastResult" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/satisfaction": {
       "post": {
         "tags": ["Cases"],
@@ -2678,10 +2707,31 @@
             "type": "string",
             "maxLength": 10000,
             "description": "Public comment recorded atomically when an owning-department agent resolves the case."
+          },
+          "major_incident": {
+            "type": "boolean",
+            "description": "Mark or clear major incident mode on an incident case (owning department agent only)."
           }
         },
         "additionalProperties": false,
         "minProperties": 1
+      },
+      "BroadcastInput": {
+        "type": "object",
+        "required": ["body"],
+        "properties": {
+          "body": { "type": "string", "maxLength": 10000 },
+          "resolve_children": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      },
+      "BroadcastResult": {
+        "type": "object",
+        "required": ["children_updated", "children_resolved"],
+        "properties": {
+          "children_updated": { "type": "integer", "minimum": 0 },
+          "children_resolved": { "type": "integer", "minimum": 0 }
+        }
       },
       "MacroInput": {
         "type": "object",

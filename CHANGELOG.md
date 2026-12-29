@@ -109,6 +109,12 @@ atomic one-click resolve with a public `resolution_note` via `PATCH /api/cases/{
 migration `20261229000006_agent_macros.sql` before rollout. Browser tests used stand-ins and
 a production upgrade was not tested.
 
+Added major incident mode (`major_incident` on incident cases via `PATCH /api/cases/{id}`)
+and broadcast updates (`POST /api/cases/{id}/broadcast`) that propagate a public comment
+and optional resolution to linked non-terminal child cases owned by the caller's departments.
+Apply migration `20261229000007_major_incident.sql` before rollout. Browser tests used stand-ins
+and a production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
