@@ -167,7 +167,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 - [ ] Split-pane catalogue and bilingual KB editor with live form preview and "translation stale" flags.
 
 ### PostgreSQL-native search, deduplication & query safety
-- [ ] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).
+- [x] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).
 - [ ] Optional `pgvector` local semantic duplicate-ticket detection (tenant-isolated, opt-in, no external API call).
 - [ ] Evaluate `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the existing live PostgreSQL integration tests.
 

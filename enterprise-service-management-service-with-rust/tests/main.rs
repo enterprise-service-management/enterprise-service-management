@@ -3739,3 +3739,70 @@ async fn analytics_trends_handoffs_and_export_suppress_restricted_departments() 
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn postgres_full_text_search_respects_rls_and_never_leaks_restricted_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    w.ok(
+        &it,
+        "/api/knowledge",
+        json!({"department": "it", "title": "VPN WireGuard Guide", "body": "Connect securely."}),
+    )
+    .await;
+    w.ok(
+        &employee,
+        "/api/requests",
+        json!({
+            "catalogue_key": "new-starter",
+            "subject": "Confidential WireGuard grievance",
+            "form": {"name": "Al"}
+        }),
+    )
+    .await;
+
+    assert_eq!(w.get(&employee, "/api/search?q=").await.0, 422);
+    assert_eq!(w.get(&employee, "/api/search?q=vpn&limit=99").await.0, 422);
+
+    // IT has a task on the restricted HR case, but MUST NOT find its private subject via search.
+    let (status, it_res) = w.get(&it, "/api/search?q=WireGuard").await;
+    assert_eq!(status, 200);
+    assert_eq!(it_res["articles"].as_array().unwrap().len(), 1);
+    assert_eq!(it_res["cases"], json!([]));
+
+    // Outside admin also must not find the restricted HR case.
+    assert_eq!(
+        w.get(&admin, "/api/search?q=grievance").await.1["cases"],
+        json!([])
+    );
+
+    // HR owning department and the requester DO find it.
+    assert_eq!(
+        w.get(&hr, "/api/search?q=grievance").await.1["cases"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        w.get(&employee, "/api/search?q=grievance").await.1["cases"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Other tenant sees nothing (forced RLS).
+    let (_, other_res) = w.get(&other, "/api/search?q=WireGuard").await;
+    assert_eq!(other_res["articles"], json!([]));
+    assert_eq!(other_res["cases"], json!([]));
+    w.database.close().await;
+}

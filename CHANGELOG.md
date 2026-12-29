@@ -144,6 +144,12 @@ task handoff latency reporting, and audited CSV/JSON summary exports
 (`GET /api/analytics/export?format=csv|json`) with restricted-department and small-group
 satisfaction suppression, surfaced on `/insight`. Browser tests used stand-ins.
 
+Added PostgreSQL `tsvector` GIN full-text search (`GET /api/search?q=...`) across active
+catalogue items, published knowledge articles, and visible cases under forced tenant RLS
+(excluding task-only restricted cases from subject matching to prevent keyword oracle leaks).
+Apply migration `20261229000011_full_text_search.sql` before rollout. Production upgrade was
+not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

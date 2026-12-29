@@ -19,6 +19,7 @@ mod macros;
 mod notifications;
 mod packs;
 mod scim;
+mod search;
 
 /// Offset within the rows visible to the caller. Preserve each route's original page size.
 #[derive(serde::Deserialize)]
@@ -66,6 +67,7 @@ pub fn all() -> Vec<Routes> {
         knowledge::routes(),
         macros::routes(),
         packs::routes(),
+        search::routes(),
         insight::routes(),
         channels::routes(),
         email::routes(),
