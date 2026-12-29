@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Upgraded to `axa` 0.31 and `axa-test` 0.22. Rust 1.101.0 toolchain, minimum supported Rust 1.99.
+- **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
+  `help/upgrading-to-0.31`.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
