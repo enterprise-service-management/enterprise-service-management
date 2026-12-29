@@ -62,7 +62,9 @@ Delivery state is in [§14](14-implementation-status.md).
   agents attach by tag. Only administrators in that department may detach by id. Detaching leaves
   the asset and its other attachments intact. Administrators may retire and reactivate assets;
   retired assets cannot be attached to new cases, while existing attachments remain, and
-  administrators may list retired assets with `all=true`. A legal hold protects
+  administrators may list retired assets with `all=true`. Staff can list visible cases attached to
+  an asset (paged up to 200, using the same visibility and restricted-subject rules as the case
+  list). A legal hold protects
   all links and asset attachments
   on the held case (§6.15). Audit each addition and removal once, recording both ids and,
   for links, the relation.

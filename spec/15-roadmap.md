@@ -24,7 +24,7 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | Recurring work | GLPI | Planned |
 | Room and equipment booking | GLPI | Planned |
 | Major incident mode and status page | FreeITSM | Planned |
-| Impact analysis over assets and services | iTop | Planned |
+| Impact analysis over assets and services | iTop | Partly: visible cases per asset built; no CMDB service graph |
 | Satisfaction surveys with small-group suppression | GLPI | Planned |
 | Test-to-production configuration promotion | GLPI | Planned |
 | Live chat, virtual agent, telephony | commercial comparison | Planned |

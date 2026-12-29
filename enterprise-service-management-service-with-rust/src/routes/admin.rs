@@ -26,6 +26,7 @@ pub(super) fn routes() -> Routes {
         .add("/sla-policies", get(policies).put(put_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
+        .add("/assets/{id}/cases", get(asset_cases))
         .add("/users", get(users))
         .add("/webhooks", get(webhooks).post(add_webhook))
         .add("/webhooks/{id}", put(edit_webhook).delete(remove_webhook))
@@ -539,6 +540,50 @@ async fn edit_asset(
     }
     tx.commit().await?;
     format::empty_json()
+}
+
+/// Visible cases attached to an asset, using the same visibility and subject-masking rules as the case list.
+async fn asset_cases(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(page): Query<super::Page>,
+) -> Result<Response> {
+    if caller.departments.is_empty() && !caller.admin {
+        return crate::auth::forbidden("staff only");
+    }
+    let id = parse_id(&id)?;
+    let (limit, offset) = page.bounds(200)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM assets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(Error::NotFound);
+    }
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
+           'priority', c.priority, 'queue', c.queue, 'department', d.key, 'assignee', c.assignee, \
+           'created_at', c.created_at, 'response_due', c.response_due, 'resolve_due', c.resolve_due, \
+           'subject', CASE WHEN d.restricted AND c.requester <> $2 AND NOT $3::jsonb ? d.key THEN i.name ELSE c.subject END) \
+         FROM case_assets ca JOIN cases c ON c.id = ca.case_id \
+         JOIN departments d ON d.id = c.department_id JOIN catalogue_items i ON i.id = c.catalogue_item_id \
+         WHERE ca.asset_id = $1 \
+           AND (c.requester = $2 OR $3::jsonb ? d.key OR ($4 AND NOT d.restricted) OR EXISTS (SELECT 1 FROM tasks t \
+             JOIN departments td ON td.id = t.department_id WHERE t.case_id = c.id AND $3::jsonb ? td.key)) \
+         ORDER BY array_position(ARRAY['urgent','high','normal','low'], c.priority), c.resolve_due NULLS LAST, c.number \
+         LIMIT $5 OFFSET $6",
+    )
+    .bind(id)
+    .bind(&caller.sub)
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
 }
 
 /// Active provisioned users for assignee suggestions (names only, no email addresses).

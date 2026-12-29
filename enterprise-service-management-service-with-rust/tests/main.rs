@@ -2788,3 +2788,57 @@ async fn case_access_inspector_explains_visibility_without_leaking_restricted_ca
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn asset_impact_lists_only_visible_cases_and_masks_restricted_subjects() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    let asset = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "SRV-1", "name": "Core server", "kind": "server"}),
+        )
+        .await;
+    let asset_id = asset["id"].as_str().unwrap();
+    let path = format!("/api/assets/{asset_id}/cases");
+
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Confidential HR matter", "form": {"name": "Al"}}),
+        )
+        .await;
+    w.ok(
+        &hr,
+        &format!("/api/cases/{}/assets", hr_case["id"].as_str().unwrap()),
+        json!({"tag": "SRV-1"}),
+    )
+    .await;
+
+    assert_eq!(w.get(&employee, &path).await.0, 403);
+    assert_eq!(w.get(&other, &path).await.0, 404);
+    assert_eq!(w.get(&admin, "/api/assets/not-a-uuid/cases").await.0, 404);
+    // Outside admin cannot see the restricted HR case attached to SRV-1.
+    assert_eq!(w.get(&admin, &path).await, (200, json!([])));
+    // HR owning agent sees the full subject.
+    let (status, hr_list) = w.get(&hr, &path).await;
+    assert_eq!(status, 200);
+    assert_eq!(hr_list.as_array().unwrap().len(), 1);
+    assert_eq!(hr_list[0]["subject"], "Confidential HR matter");
+    // IT has a task on the restricted HR case, so sees it with the masked catalogue name.
+    let (status, it_list) = w.get(&it, &path).await;
+    assert_eq!(status, 200);
+    assert_eq!(it_list.as_array().unwrap().len(), 1);
+    assert_eq!(it_list[0]["subject"], "New starter");
+    w.database.close().await;
+}

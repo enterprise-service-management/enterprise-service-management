@@ -75,6 +75,10 @@ Owning agents and administrators (on unrestricted cases) can inspect case visibi
 (`GET /api/cases/{id}/access` and "Who can see this case" on the case page), including active
 approval cover. Restricted inspections are audited. Browser tests used stand-ins.
 
+Staff can list visible cases attached to an asset (`GET /api/assets/{id}/cases` and the Cases
+action on `/admin/assets`), using the same visibility and restricted-subject rules as the case
+list. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

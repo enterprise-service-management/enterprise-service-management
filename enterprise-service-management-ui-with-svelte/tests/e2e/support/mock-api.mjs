@@ -220,6 +220,22 @@ const gets = {
     { id: "w1", url: "https://erp.example.org/in", events: ["case.created"] },
   ],
   "/api/assets": [laptop],
+  [`/api/assets/${laptop.id}/cases`]: [
+    {
+      id,
+      number: 1,
+      kind: "request",
+      status: "new",
+      priority: "normal",
+      queue: "it",
+      department: "it",
+      assignee: null,
+      created_at: "2027-01-04T09:00:00Z",
+      response_due: null,
+      resolve_due: null,
+      subject: "Laptop please",
+    },
+  ],
   "/api/users": [
     { user_name: "ada", display_name: "Ada Lovelace" },
     { user_name: "sam", display_name: "Sam Taylor" },

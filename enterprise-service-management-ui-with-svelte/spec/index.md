@@ -24,7 +24,7 @@ Retry-After and Idempotent-Replayed.
 | `/admin/workflows` | Step editor: key, title, department, work or approval with optional approver id, depends-on, conditions, due hours; publishes a new version |
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated; confirms deletion of unused items |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
-| `/admin/assets` | List (including retired), register, edit, retire and reactivate assets (ordered by tag) |
+| `/admin/assets` | List (including retired), register, edit, retire, reactivate assets (ordered by tag) and view visible cases attached to an asset |
 | `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 

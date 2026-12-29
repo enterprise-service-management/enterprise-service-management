@@ -2,8 +2,9 @@
   import Pages from "#lib/components/Pages.svelte";
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { Asset } from "#lib/api/types.js";
+  import type { Asset, CaseHeading } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import { words } from "#lib/format.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -17,6 +18,21 @@
   let problem = $state<string | null>(null);
   let saved = $state("");
   let busy = $state(false);
+  let inspecting = $state<Asset | null>(null);
+  let relatedCases = $state<CaseHeading[]>([]);
+
+  async function inspect(asset: Asset) {
+    busy = true;
+    problem = null;
+    try {
+      relatedCases = await api<CaseHeading[]>(`/assets/${asset.id}/cases`);
+      inspecting = asset;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   function edit(asset: Asset) {
     editing = asset.id;
@@ -92,15 +108,26 @@
           </td><td>{asset.owner ?? ""}</td><td>
             {asset.retired ? "Retired" : "Active"}
           </td><td>
-            <button
-              type="button"
-              class="button"
-              disabled={busy}
-              aria-label="Edit {asset.tag}"
-              onclick={() => edit(asset)}
-            >
-              Edit
-            </button>
+            <div class="row">
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                aria-label="Edit {asset.tag}"
+                onclick={() => edit(asset)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                aria-label="Cases for {asset.tag}"
+                onclick={() => inspect(asset)}
+              >
+                Cases
+              </button>
+            </div>
           </td>
         </tr>
       {:else}
@@ -115,6 +142,29 @@
   page={data.assets.page}
   more={data.assets.more}
 />
+
+{#if inspecting}
+  <section class="card" aria-labelledby="asset-cases-heading">
+    <h2 id="asset-cases-heading">
+      Visible cases for {inspecting.tag} ({inspecting.name})
+    </h2>
+    <p>Only cases you may see are listed.</p>
+    <ul>
+      {#each relatedCases as c (c.id)}
+        <li>
+          <a href="/cases/{c.id}">Case {c.number}: {c.subject}</a> ({words(
+            c.status,
+          )}, {words(c.priority)})
+        </li>
+      {:else}
+        <li>No visible cases attached.</li>
+      {/each}
+    </ul>
+    <button type="button" class="button" onclick={() => (inspecting = null)}>
+      Close cases
+    </button>
+  </section>
+{/if}
 
 <h2>{editing ? "Edit asset" : "Add an asset"}</h2>
 <ErrorNotice message={problem} />

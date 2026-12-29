@@ -436,6 +436,10 @@ test("an administrator registers and edits an asset", async ({
   await expect(page.getByRole("status")).toContainText('Asset "LT-1A" saved.');
   await expect(page.getByRole("rowheader", { name: "LT-1A" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Retired" })).toBeVisible();
+  await page.getByRole("button", { name: "Cases for LT-1A" }).click();
+  await expect(
+    page.getByRole("link", { name: "Case 1: Laptop please" }),
+  ).toBeVisible();
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(
     seen.findLast((s: { path: string }) => s.path === "/api/assets")?.body,
