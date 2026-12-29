@@ -89,6 +89,11 @@ Department staff and administrators can edit, unpublish and republish knowledge 
 (`PUT /api/knowledge/{id}` and `GET /api/knowledge?all=true`). Unpublished articles are hidden
 from self-service suggestions. Browser tests used stand-ins.
 
+Restyled the case workspace with Lily headless components (`BreadcrumbNav`, `ToolBar`, `Badge`,
+`StatusTag`, `StepList` chevron progress bar, section jump bar, and `Avatar` activity cards)
+inspired by HaloITSM while keeping ESM's top navigation bar and no sidebar. Tested with
+stand-ins and axe WCAG 2.2 AA in light and dark modes in Chromium only.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

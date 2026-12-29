@@ -1,5 +1,19 @@
 <script lang="ts">
   import { goto, invalidateAll } from "$app/navigation";
+  import {
+    Avatar,
+    AvatarText,
+    Badge,
+    BreadcrumbLink,
+    BreadcrumbList,
+    BreadcrumbListItem,
+    BreadcrumbNav,
+    StatusTag,
+    StepList,
+    StepListItem,
+    ToolBar,
+    ToolBarButton,
+  } from "@lilydesignsystem/svelte-headless";
   import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type {
     CaseAccess,
@@ -13,6 +27,9 @@
     canComment,
     canRequestErasure,
     canReprioritise,
+    caseCode,
+    caseStages,
+    initials,
     linkView,
     RELATIONS,
     statusChoices,
@@ -28,6 +45,18 @@
   const me = $derived(data.me);
   const choices = $derived(me ? statusChoices(found, me) : []);
   const fields = $derived(Object.entries(found.form_data ?? {}));
+  const code = $derived(caseCode(found.kind, found.number));
+  const stages = $derived(caseStages(found.status));
+  const hasOpenTasks = $derived(
+    found.tasks.some((t) => t.state === "pending" || t.state === "ready"),
+  );
+  const canQuickResolve = $derived(
+    found.can_work && choices.includes("resolved") && !hasOpenTasks,
+  );
+
+  function jumpTo(id: string) {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  }
 
   let next = $state("");
   // Start from the case, and follow it again after each save or navigation.
@@ -203,7 +232,104 @@
   };
 </script>
 
-<h1>Case {found.number}: {found.subject}</h1>
+<BreadcrumbNav label="Case location" class="case-breadcrumb">
+  <BreadcrumbList class="crumb-list">
+    <BreadcrumbListItem>
+      <BreadcrumbLink href="/cases">Cases</BreadcrumbLink>
+    </BreadcrumbListItem>
+    <BreadcrumbListItem>
+      <BreadcrumbLink
+        href="/cases?queue={encodeURIComponent(
+          found.queue ?? found.department,
+        )}"
+      >
+        {found.department}
+      </BreadcrumbLink>
+    </BreadcrumbListItem>
+    <BreadcrumbListItem current={true}>{code}</BreadcrumbListItem>
+  </BreadcrumbList>
+</BreadcrumbNav>
+
+<ToolBar label="Case actions" class="action-bar">
+  <a class="pill-action" href="/cases">Back to cases</a>
+  {#if found.can_work}
+    <ToolBarButton
+      class="pill-action"
+      onclick={() => jumpTo("assignment-heading")}
+    >
+      Re-Assign
+    </ToolBarButton>
+  {/if}
+  {#if me && canComment(found, me)}
+    <ToolBarButton
+      class="pill-action"
+      onclick={() => jumpTo("comments-heading")}
+    >
+      {found.can_email ? "Email / Add Note" : "Add Note"}
+    </ToolBarButton>
+  {/if}
+  <ToolBarButton class="pill-action" onclick={() => jumpTo("tasks-heading")}>
+    Tasks ({found.tasks.length})
+  </ToolBarButton>
+  {#if found.assets.length > 0 || found.can_work}
+    <ToolBarButton class="pill-action" onclick={() => jumpTo("assets-heading")}>
+      Related Assets ({found.assets.length})
+    </ToolBarButton>
+  {/if}
+  {#if canQuickResolve}
+    <ToolBarButton
+      class="pill-action"
+      disabled={busy}
+      onclick={() => send("", "PATCH", { status: "resolved" })}
+    >
+      Resolve Case
+    </ToolBarButton>
+  {/if}
+</ToolBar>
+
+<header class="case-header">
+  <div class="case-title-row">
+    <Badge class="kind-badge">[{code}]</Badge>
+    <h1>Case {found.number}: {found.subject}</h1>
+  </div>
+  <div class="case-meta-pills">
+    <StatusTag class="meta-pill status-pill">{words(found.status)}</StatusTag>
+    <StatusTag class="meta-pill">{words(found.priority)} priority</StatusTag>
+    <StatusTag class="meta-pill">
+      {found.department}{found.restricted ? " (restricted)" : ""}
+    </StatusTag>
+  </div>
+</header>
+
+<StepList label="Case progress" class="chevron-steps">
+  {#each stages as stage (stage.key)}
+    <StepListItem
+      status={stage.state}
+      current={stage.state === "in-progress" || stage.state === "error"}
+      class="chevron-step stage-{stage.state}"
+    >
+      <span class="stage-label">{stage.label}</span>
+      {#if stage.key === "new" && found.created_at}
+        <span class="stage-time">{dateTime(found.created_at)}</span>
+      {/if}
+    </StepListItem>
+  {/each}
+</StepList>
+
+<nav aria-label="Case sections" class="section-tabs">
+  <a href="#progress-heading" class="section-tab active">Progress</a>
+  <a href="#tasks-heading" class="section-tab">Tasks</a>
+  {#if found.assets.length > 0 || found.can_work}
+    <a href="#assets-heading" class="section-tab">Related Assets</a>
+  {/if}
+  {#if fields.length > 0}
+    <a href="#fields-heading" class="section-tab">Additional Fields</a>
+  {/if}
+  {#if canInspectAccess}
+    <a href="#access-panel" class="section-tab">Access &amp; Log</a>
+  {/if}
+</nav>
+
 <ErrorNotice message={problem} />
 
 {#if found.restricted && !found.can_work && found.requester === undefined}
@@ -246,7 +372,7 @@
 {/if}
 
 {#if canInspectAccess}
-  <details class="card" ontoggle={loadAccess}>
+  <details id="access-panel" class="card" ontoggle={loadAccess}>
     <summary>Who can see this case</summary>
     {#if accessLoading}
       <p>Checking access rules…</p>
@@ -288,11 +414,27 @@
 {/if}
 
 {#if found.description}
-  <h2>Details</h2>
-  <pre>{found.description}</pre>
+  <h2 id="progress-heading">Details</h2>
+  <article class="card activity-card">
+    <div class="activity-head">
+      <Avatar alt={found.requester ?? "Requester"} class="actor-avatar">
+        <AvatarText>{initials(found.requester)}</AvatarText>
+      </Avatar>
+      <div>
+        <strong>{found.requester ?? "Requester"}</strong>
+        <span class="activity-meta">
+          Opened{found.created_at ? ` · ${dateTime(found.created_at)}` : ""}
+        </span>
+      </div>
+      <StatusTag class="meta-pill status-pill">{words(found.status)}</StatusTag>
+    </div>
+    <pre>{found.description}</pre>
+  </article>
+{:else}
+  <span id="progress-heading"></span>
 {/if}
 {#if fields.length > 0}
-  <h2>Form answers</h2>
+  <h2 id="fields-heading">Form answers</h2>
   <dl>
     {#each fields as [key, value] (key)}
       <dt>{words(key)}</dt>
@@ -343,7 +485,7 @@
 {/if}
 
 {#if found.can_work}
-  <h2>Assignment</h2>
+  <h2 id="assignment-heading">Assignment</h2>
   <form onsubmit={assign} class="row">
     <label class="field">
       Assignee (user id; empty for nobody)
@@ -432,7 +574,7 @@
   {/if}
 {/if}
 
-<h2>Tasks</h2>
+<h2 id="tasks-heading">Tasks</h2>
 {#each found.tasks as task (task.key)}
   <section class="card" aria-labelledby="task-{task.key}">
     <h3 id="task-{task.key}">{task.title}</h3>
@@ -477,7 +619,7 @@
 {/each}
 
 {#if found.assets.length > 0 || found.can_work}
-  <h2>Assets</h2>
+  <h2 id="assets-heading">Assets</h2>
   <ul>
     {#each found.assets as asset (asset.id)}<li>
         {asset.tag}: {asset.name} ({asset.kind})
@@ -568,13 +710,19 @@
 {/if}
 
 {#if me && canComment(found, me)}
-  <h2>Comments</h2>
+  <h2 id="comments-heading">Comments</h2>
   {#each found.comments as entry (entry.id)}
-    <article class="card">
-      <p>
-        <strong>{entry.author}</strong>, {dateTime(entry.created_at)}
-        {#if entry.internal}<em>(internal note)</em>{/if}
-      </p>
+    <article class="card activity-card">
+      <div class="activity-head">
+        <Avatar alt={entry.author} class="actor-avatar">
+          <AvatarText>{initials(entry.author)}</AvatarText>
+        </Avatar>
+        <div>
+          <strong>{entry.author}</strong>
+          <span class="activity-meta">{dateTime(entry.created_at)}</span>
+        </div>
+        {#if entry.internal}<em class="internal-tag">(internal note)</em>{/if}
+      </div>
       <pre>{entry.body}</pre>
     </article>
   {:else}

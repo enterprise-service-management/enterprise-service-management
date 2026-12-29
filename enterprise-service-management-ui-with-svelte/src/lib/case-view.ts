@@ -122,6 +122,73 @@ export function listPath(filter: CaseFilter, page: number): string {
   return `/cases?${query}`;
 }
 
+/** Compact Halo-style record code, e.g. IN-000042 or RQ-000001. */
+export function caseCode(kind: string | undefined, number: number): string {
+  const prefix =
+    kind === "incident"
+      ? "IN"
+      : kind === "problem"
+        ? "PR"
+        : kind === "change"
+          ? "CH"
+          : "RQ";
+  return `${prefix}-${String(number).padStart(6, "0")}`;
+}
+
+export interface CaseStage {
+  key: string;
+  label: string;
+  state: "finished" | "in-progress" | "waiting" | "error";
+}
+
+/** Stages for the horizontal case progress pipeline. */
+export function caseStages(status: Status): CaseStage[] {
+  if (status === "rejected" || status === "cancelled") {
+    return [
+      { key: "new", label: "Triage", state: "finished" },
+      { key: "in_progress", label: "In Progress", state: "finished" },
+      {
+        key: status,
+        label: status === "rejected" ? "Rejected" : "Cancelled",
+        state: "error",
+      },
+    ];
+  }
+  const stages: { key: Status; label: string }[] = [
+    { key: "new", label: "Triage" },
+    {
+      key: status === "waiting" ? "waiting" : "in_progress",
+      label: status === "waiting" ? "Waiting" : "In Progress",
+    },
+    { key: "resolved", label: "Resolved" },
+    { key: "closed", label: "Closed" },
+  ];
+  const order: Record<Status, number> = {
+    new: 0,
+    in_progress: 1,
+    waiting: 1,
+    resolved: 2,
+    closed: 3,
+    rejected: 3,
+    cancelled: 3,
+  };
+  const active = order[status];
+  return stages.map((s, idx) => ({
+    key: s.key,
+    label: s.label,
+    state:
+      idx < active ? "finished" : idx === active ? "in-progress" : "waiting",
+  }));
+}
+
+/** One or two uppercase initials for an avatar badge. */
+export function initials(name: string | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+}
+
 /** Inbox text uses only the event and its recorded state. */
 export function notificationText({
   kind,

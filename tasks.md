@@ -69,7 +69,7 @@ once stable), and extracting shared code into `axa` and Lily.
 
 ## Ideas from HaloITSM ([assessment](spec/lessons/halo/index.md))
 
-- [ ] Halo-inspired case workspace with Lily components (breadcrumb, pill toolbar, chevron
+- [x] Halo-inspired case workspace with Lily components (breadcrumb, pill toolbar, chevron
   stage stepper, section bar, avatar activity cards — keeping ESM's top nav bar with no sidebar).
 - [ ] Quick kind/work queue filters on `/cases` (`My Work`, `Incidents`, `Requests`, `Problems`,
   `Changes`) without adding a sidebar.

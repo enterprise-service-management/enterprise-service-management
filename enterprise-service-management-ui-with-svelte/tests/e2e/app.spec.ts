@@ -198,6 +198,8 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
 }) => {
   await signIn(page);
   await page.goto(`/cases/${CASE}`);
+  await expect(page.getByText("[RQ-000001]")).toBeVisible();
+  await expect(page.getByLabel("Case progress")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Approve: Approve laptop" }),
   ).toBeVisible();

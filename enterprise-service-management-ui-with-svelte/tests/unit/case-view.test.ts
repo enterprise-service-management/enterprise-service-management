@@ -3,6 +3,9 @@ import {
   assignmentChange,
   canReprioritise,
   canRequestErasure,
+  caseCode,
+  caseStages,
+  initials,
   linkView,
   listPath,
   listQuery,
@@ -199,5 +202,34 @@ describe("inbox", () => {
     expect(notificationText({ kind: "unknown", state: null })).toBe(
       "Case updated",
     );
+  });
+});
+
+describe("case workspace header and stages", () => {
+  it("formats kind-prefixed codes, chevron stages and initials", () => {
+    expect(caseCode("incident", 2997)).toBe("IN-002997");
+    expect(caseCode("problem", 4)).toBe("PR-000004");
+    expect(caseCode("change", 12)).toBe("CH-000012");
+    expect(caseCode(undefined, 1)).toBe("RQ-000001");
+    expect(caseStages("in_progress").map((s) => [s.label, s.state])).toEqual([
+      ["Triage", "finished"],
+      ["In Progress", "in-progress"],
+      ["Resolved", "waiting"],
+      ["Closed", "waiting"],
+    ]);
+    expect(caseStages("waiting").map((s) => [s.label, s.state])).toEqual([
+      ["Triage", "finished"],
+      ["Waiting", "in-progress"],
+      ["Resolved", "waiting"],
+      ["Closed", "waiting"],
+    ]);
+    expect(caseStages("rejected").at(-1)).toEqual({
+      key: "rejected",
+      label: "Rejected",
+      state: "error",
+    });
+    expect(initials("Ada Lovelace")).toBe("AL");
+    expect(initials("sam")).toBe("SA");
+    expect(initials("")).toBe("?");
   });
 });
