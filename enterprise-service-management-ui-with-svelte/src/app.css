@@ -255,6 +255,11 @@ a.pill-action:hover,
 button.pill-action:hover {
   background: var(--esm-surface);
 }
+a.pill-action.pill-active {
+  color: var(--esm-stage-ink);
+  background: var(--esm-stage-done);
+  border-color: var(--esm-stage-done);
+}
 .case-header {
   display: flex;
   flex-direction: column;

@@ -101,6 +101,7 @@ export function linkView(link: CaseDetail["links"][number], id: string) {
 export interface CaseFilter {
   status: string;
   queue: string;
+  kind?: string;
   mine: boolean;
 }
 
@@ -109,6 +110,7 @@ export function listQuery(filter: CaseFilter, page: number): string {
   const query = new URLSearchParams();
   if (filter.status) query.set("status", filter.status);
   if (filter.queue) query.set("queue", filter.queue);
+  if (filter.kind) query.set("kind", filter.kind);
   if (filter.mine) query.set("mine", "true");
   if (page > 1) query.set("page", String(page));
   return query.size ? `?${query}` : "";

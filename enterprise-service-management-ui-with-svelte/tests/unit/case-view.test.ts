@@ -157,6 +157,9 @@ describe("pages of cases", () => {
 
   it("keeps the filters in the address and asks for one row more", () => {
     expect(listQuery(filter, 1)).toBe("?status=new&mine=true");
+    expect(listQuery({ ...filter, kind: "incident" }, 1)).toBe(
+      "?status=new&kind=incident&mine=true",
+    );
     expect(listQuery(filter, 3)).toBe("?status=new&mine=true&page=3");
     expect(listPath(filter, 3)).toBe(
       "/cases?status=new&mine=true&limit=51&offset=100",

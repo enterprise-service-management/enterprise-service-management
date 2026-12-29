@@ -8,6 +8,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
   const filter = {
     status: url.searchParams.get("status") ?? "",
     queue: url.searchParams.get("queue") ?? "",
+    kind: url.searchParams.get("kind") ?? "",
     mine: url.searchParams.get("mine") === "true",
   };
   const page = pageNumber(url.searchParams.get("page"));

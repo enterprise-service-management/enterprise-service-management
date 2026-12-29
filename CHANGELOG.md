@@ -94,6 +94,9 @@ Restyled the case workspace with Lily headless components (`BreadcrumbNav`, `Too
 inspired by HaloITSM while keeping ESM's top navigation bar and no sidebar. Tested with
 stand-ins and axe WCAG 2.2 AA in light and dark modes in Chromium only.
 
+Added `kind` filtering on `GET /api/cases` and quick queue filter pills (`All`, `My Work`,
+`Incidents`, `Requests`, `Problems`, `Changes`) on `/cases`. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

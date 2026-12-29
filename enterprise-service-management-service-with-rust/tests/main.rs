@@ -395,6 +395,8 @@ async fn the_case_list_is_read_in_pages() {
     assert_eq!(numbers("?limit=2").await, all[..2]);
     assert_eq!(numbers("?limit=2&offset=2").await, all[2..]);
     assert!(numbers("?offset=3").await.is_empty());
+    assert_eq!(numbers("?kind=request").await, all);
+    assert!(numbers("?kind=incident").await.is_empty());
     for query in ["?limit=0", "?limit=201"] {
         assert_eq!(w.get(&asker, &format!("/api/cases{query}")).await.0, 422);
     }

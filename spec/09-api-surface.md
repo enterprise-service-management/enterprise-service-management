@@ -33,7 +33,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/users | staff (active provisioned `user_name` and `display_name`, ordered by display name then user name) |
 | GET, POST /api/webhooks; PUT, DELETE /api/webhooks/{id} | admin |
 | POST /api/requests | any |
-| GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
+| GET /api/cases (`status`, `queue`, `kind`, `mine`) | visible cases, at most 200 |
 | GET, PATCH /api/cases/{id} | §7.2 |
 | GET /api/cases/{id}/access | owning department, or admin on unrestricted cases (`404` if unseen) |
 | POST /api/cases/{id}/comments, /links, /assets | §7.2 |

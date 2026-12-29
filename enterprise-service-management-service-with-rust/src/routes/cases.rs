@@ -450,6 +450,7 @@ pub(super) async fn intake(
 struct Filter {
     status: Option<String>,
     queue: Option<String>,
+    kind: Option<String>,
     #[serde(default)]
     mine: bool,
     limit: Option<u32>,
@@ -479,15 +480,16 @@ async fn list(
          WHERE (c.requester = $1 OR $2::jsonb ? d.key OR ($3 AND NOT d.restricted) OR EXISTS (SELECT 1 FROM tasks t \
              JOIN departments td ON td.id = t.department_id WHERE t.case_id = c.id AND $2::jsonb ? td.key)) \
            AND ($4::text IS NULL OR c.status = $4) AND ($5::text IS NULL OR c.queue = $5) \
-           AND (NOT $6 OR c.requester = $1) \
+           AND ($6::text IS NULL OR c.kind = $6) AND (NOT $7 OR c.requester = $1) \
          ORDER BY array_position(ARRAY['urgent','high','normal','low'], c.priority), c.resolve_due NULLS LAST, c.number \
-         LIMIT $7 OFFSET $8",
+         LIMIT $8 OFFSET $9",
     )
     .bind(&caller.sub)
     .bind(caller.departments_json())
     .bind(caller.admin)
     .bind(filter.status)
     .bind(filter.queue)
+    .bind(filter.kind)
     .bind(filter.mine)
     .bind(limit)
     .bind(offset)
