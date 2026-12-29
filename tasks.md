@@ -78,3 +78,53 @@ once stable), and extracting shared code into `axa` and Lily.
 - [ ] Major incident mode with child-incident linking and broadcast updates.
 - [ ] Agent macros / canned responses and one-click resolve with resolution note.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
+
+## Core ESM capabilities backlog
+
+Mapped against the seven core ESM capability pillars (extending ITSM across HR, finance,
+facilities, legal and IT).
+
+### Unified portals & multi-channel intake
+*Built: web portal, parsed/raw email gateway with threading and replies, Slack slash command suggestions.*
+- [ ] Microsoft Teams intake bot and adaptive-card request submission (no guessing which team owns the work).
+- [ ] Slack case creation and status-check commands (beyond lexical suggestions).
+- [ ] Natural-language "front door" request routing: suggest and pre-fill the matching catalogue item from a free-text description.
+- [ ] Live chat / conversational intake channel with handoff to a case.
+
+### Service catalogs & structured routing
+*Built: unified active/inactive catalogue, conditional forms, first-match routing rules, four record kinds, approval chains with named approvers and cover.*
+- [ ] Multi-level / chained approval policies (e.g. manager then finance above a threshold, or parallel quorum approvals).
+- [ ] Department starter packs (HR, finance, facilities, legal, IT) with pre-built forms, routing rules and workflows.
+- [ ] Scheduled/recurring service requests and contract/licence/right-to-work expiry triggers.
+
+### Cross-departmental workflow automation
+*Built: versioned cross-department DAG workflows with conditions, dependencies, pauseable task deadlines, signed outbound webhooks and SCIM user provisioning.*
+- [ ] Starter, mover and leaver (SML) orchestration packs coordinating HR, identity provisioning, hardware assets and facilities access removal.
+- [ ] External system-of-record connectors (HRIS, ERP, CRM, IdP) via signed outbound actions or iPaaS webhooks, with idempotent retries and audit trails (OQ-4).
+- [ ] Sub-case / child-request spawning for complex multi-team requests that need independent lifecycles or SLAs.
+
+### Knowledge management & self-service
+*Built: department-authored knowledge articles with editing and publish/unpublish controls, lexical deflection with feedback tracking.*
+- [ ] Guided troubleshooting / interactive decision-tree self-service flows that walk employees to a fix or pre-fill a request when unresolved.
+- [ ] Article feedback ("did this article help?"), review-date reminders and stale-article queues for department authors.
+- [ ] Attachment and rich-media support for knowledge articles and cases (with malware scanning and retention/erasure coverage).
+
+### AI-powered triage, deflection & execution
+*Built: lexical assistant (no model call), regex-based document field extraction over pasted text.*
+- [ ] Pluggable, tenant-owned LLM policy and adapter (OQ-3), strictly excluding restricted cases unless explicitly opted in.
+- [ ] AI-assisted triage (suggested queue, priority, kind and duplicate detection) and agent response/KB drafting.
+- [ ] Document upload + OCR extraction for invoices and HR forms (replacing paste-only text extraction).
+- [ ] Guardrailed agentic actions: deterministic tool allow-lists, spending/scope caps, caller-permission enforcement, human-in-the-loop approval gates and full audit logging.
+
+### SLAs, governance & compliance
+*Built: business-calendar SLAs with holidays and wait pausing, forced tenant RLS, restricted departments, case access inspector, hash-chained audit log, legal holds, opt-in retention/erasure, asset register with retirement and visible-case impact.*
+- [ ] Operational Level Agreements (OLAs) tracking internal handoff targets per task department alongside employee-facing SLAs.
+- [ ] Lightweight service-to-asset dependency relationships for multi-asset impact analysis (keeping a full CMDB out of scope, §2).
+- [ ] External audit-chain hash anchoring (tamper-evident tail protection, §12) and subject-access export (DSAR) tooling.
+- [ ] Encrypted storage for webhook signing secrets and optional field-level encryption (§12).
+
+### Analytics & continuous improvement
+*Built: per-department summary (totals, open, breaches, median/p90 resolve time, small-group-suppressed satisfaction), assistant deflection counts and status directly-follows process map.*
+- [ ] Time-series trend dashboards (weekly/monthly intake volume, backlog aging, SLA adherence, deflection rate and cycle time trends) with date-range filters.
+- [ ] Cross-department handoff latency and task-level bottleneck reporting (time-to-productivity for multi-team workflows like onboarding).
+- [ ] Role-based summary views (executive compliance overview vs. department-lead queue/workload view) and CSV/JSON export with restricted-department suppression.
