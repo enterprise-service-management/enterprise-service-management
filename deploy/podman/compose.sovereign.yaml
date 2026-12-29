@@ -1,0 +1,56 @@
+# Sovereign on-premises Podman Compose stack for ESM.
+# Use Podman (`podman compose -f deploy/podman/compose.sovereign.yaml up -d`).
+# Provide real secrets via environment files or Podman secrets before production use.
+
+services:
+  postgres:
+    image: docker.io/library/postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: esm
+      POSTGRES_USER: esm_owner
+      POSTGRES_PASSWORD: ${ESM_DB_OWNER_PASSWORD:?set ESM_DB_OWNER_PASSWORD}
+    volumes:
+      - esm_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U esm_owner -d esm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  service:
+    build:
+      context: ../../enterprise-service-management-service-with-rust
+      dockerfile: Containerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://esm_app:${ESM_DB_APP_PASSWORD:?set ESM_DB_APP_PASSWORD}@postgres:5432/esm
+      ESM_OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
+      ESM_OIDC_AUDIENCE: ${ESM_OIDC_AUDIENCE:-}
+      ESM_PASETO_KEYS_URL: ${ESM_PASETO_KEYS_URL:-}
+      ESM_READS_PER_MINUTE: ${ESM_READS_PER_MINUTE:-300}
+      ESM_WRITES_PER_MINUTE: ${ESM_WRITES_PER_MINUTE:-60}
+    expose:
+      - "8080"
+
+  ui:
+    build:
+      context: ../../enterprise-service-management-ui-with-svelte
+      dockerfile: Containerfile
+    restart: unless-stopped
+    depends_on:
+      - service
+    environment:
+      ESM_API_BASE_URL: http://service:8080
+      ORIGIN: ${ESM_PUBLIC_ORIGIN:?set ESM_PUBLIC_ORIGIN e.g. https://esm.example.gov.uk}
+      ESM_OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
+      ESM_OIDC_CLIENT_ID: ${ESM_OIDC_CLIENT_ID:-}
+      ESM_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  esm_pgdata:

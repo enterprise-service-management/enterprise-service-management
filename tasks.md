@@ -4,25 +4,28 @@ Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/
 
 ## Handoff — 2026-12-29
 
-All ten items in [§13](spec/13-tasks.md) and the in-repo small gaps are checked off with
-limitations. The latest changes add asset register editing, retirement and case impact listing
-(`PUT /api/assets/{id}`, `GET /api/assets?all=true`, `GET /api/assets/{id}/cases`), webhook
-editing (`PUT /api/webhooks/{id}`), active user directory listing for assignee suggestions
-(`GET /api/users`), deletion of unused catalogue items (`DELETE /api/catalogue/{key}`), the
-case access inspector (`GET /api/cases/{id}/access`), requester satisfaction surveys with
-small-group suppression (`POST /api/cases/{id}/satisfaction`), knowledge article editing and
-publishing (`PUT /api/knowledge/{id}`, `GET /api/knowledge?all=true`), and bump the Rust
-workspace MSRV to `1.99` (`n-2`). Apply `20261229000003_protect_associations.sql`,
-`20261229000004_asset_retirement.sql` and `20261229000005_case_satisfaction.sql` with the
-service's `db migrate` before rollout. See [§6.1](spec/06-functional-requirements.md),
-[§6.3](spec/06-functional-requirements.md), [§6.7](spec/06-functional-requirements.md),
-[§6.8](spec/06-functional-requirements.md), [§6.11](spec/06-functional-requirements.md),
-[§6.12](spec/06-functional-requirements.md), [§6.13](spec/06-functional-requirements.md) and
-[§9](spec/09-api-surface.md).
+All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the first wave of
+shared-services / HaloITSM / Core ESM / public-sector differentiators are implemented and
+tested:
+- `Cmd+K` / `Ctrl+K` command palette (`CommandPalette.svelte`) and inline case triage on `/cases`
+- Department-owned agent macros (`/api/macros`, `/admin/macros`) and atomic resolve with `resolution_note`
+- Major incident mode (`major_incident`) with linked child-case broadcast updates (`POST /api/cases/{id}/broadcast`)
+- Built-in department starter packs (`GET /api/starter-packs`, `POST /api/starter-packs/{key}/apply`) for IT, HR (SML onboarding/leavers), Facilities & Estates, Finance, and Legal/FOI
+- Operational safety & hazard risk scoring (`PUT /api/cases/{id}/hazard`) with critical resolution-note gate
+- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, and stale review queue (`?stale=true`)
+- Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`)
+- Time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
+- PostgreSQL `tsvector` GIN full-text search (`GET /api/search`) under forced RLS with restricted-case oracle protection
+- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual knowledge fields with automatic `translation_stale` detection, case `language`, and `k >= 5` suppressed `GET /api/analytics/language-parity`)
+- In-repo procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), and sovereign Podman Compose bundle (`deploy/podman/`).
 
-`PW_PORT=14593 make test` passed locally with 69 Rust tests (including the PostgreSQL
-restore drill), 139 UI unit tests and 29 Chromium tests. The OpenAPI 3.1 validator passed.
-Browser tests used stand-ins. Live UI-to-service edits, live external webhook delivery and a
+Apply migrations `20261229000003_protect_associations.sql` through
+`20261229000012_multilingual_parity.sql` with the service's `db migrate` before rollout.
+
+`PW_PORT=14593 make test` passed locally with 79 Rust tests (9 unit + 40 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 28 domain), 141 UI unit tests and 34 Chromium tests
+(including axe WCAG 2.2 AA in light and dark modes). Browser tests used stand-ins. Live
+UI-to-service edits, live external webhook delivery, live Entra ID / OIDC key rotation, and a
 production upgrade remain unverified. No deployment or push was made.
 
 **Remaining open items** are external or deployment/review work: the independent security
@@ -151,8 +154,8 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 
 ### 4. Open-source public-sector economics & procurement readiness
 - [ ] Sovereign deployment kits: published container images, Helm chart and Podman Quadlet / on-premises single-command deployment bundles.
-- [ ] Pre-completed procurement & assurance pack in-repo: draft DPIA template, ISO 27001 / Cyber Essentials Plus control mapping, and API security architecture pack.
-- [ ] Collaborative public-good governance docs (roadmap co-ownership, support/integration SLA model, keeping zero per-agent licensing friction under the existing multi-licence).
+- [x] Pre-completed procurement & assurance pack in-repo: draft DPIA template ([docs/assurance/dpia-template.md](docs/assurance/dpia-template.md)), ISO 27001 / Cyber Essentials Plus control mapping ([docs/assurance/iso27001-cyber-essentials.md](docs/assurance/iso27001-cyber-essentials.md)), and API security architecture pack ([docs/assurance/api-security.md](docs/assurance/api-security.md)).
+- [x] Collaborative public-good governance docs ([docs/governance.md](docs/governance.md): roadmap co-ownership, support/integration SLA model, keeping zero per-agent licensing friction under the existing multi-licence).
 
 ## Shared-services IT wedge & architecture enhancements
 
@@ -175,4 +178,4 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 - [ ] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact).
 - [ ] Built-in Microsoft Graph API and IMAP/SMTP mail worker reusing `domain/src/email.rs` (eliminating the need for a separate external mail gateway).
 - [ ] Native Entra ID / LDAP directory sync mapping departments, locations, managers and language flags automatically (extending SCIM 2.0).
-- [ ] Evaluate embedding the BFF or shipping a 15-minute single-command Podman/Compose quickstart for sovereign on-prem VMs (never exposing bearer tokens to the browser).
+- [x] Sovereign 15-minute Podman Compose quickstart ([deploy/podman/compose.sovereign.yaml](deploy/podman/compose.sovereign.yaml) and [deploy/podman/README.md](deploy/podman/README.md)) for sovereign on-prem VMs (never exposing bearer tokens to the browser; not yet tested against a live reverse proxy or Entra ID).

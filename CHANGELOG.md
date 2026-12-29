@@ -157,6 +157,13 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added in-repo procurement & assurance documentation (`docs/assurance/dpia-template.md`,
+`docs/assurance/iso27001-cyber-essentials.md`, `docs/assurance/api-security.md`),
+collaborative public-good governance guide (`docs/governance.md`), and a sovereign
+Podman Compose deployment kit (`deploy/podman/compose.sovereign.yaml`, `deploy/podman/README.md`).
+The sovereign compose stack has not yet been tested end-to-end against a live reverse proxy or
+real Entra ID tenant.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
