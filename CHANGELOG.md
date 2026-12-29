@@ -133,6 +133,12 @@ and `Review due` filter on `/knowledge`). Apply migration
 `20261229000009_knowledge_feedback_review.sql` before rollout. Browser tests used stand-ins
 and a production upgrade was not tested.
 
+Extended the asset register with optional facilities & field-equipment fields (`site`,
+`building`, `maintenance_window`, `access_clearance`) on `POST`/`PUT /api/assets`,
+`/admin/assets`, and attached-asset displays on `/cases/[id]`. Apply migration
+`20261229000010_asset_facilities.sql` before rollout. Browser tests used stand-ins and a
+production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

@@ -164,6 +164,10 @@ export interface Asset {
   kind: string;
   owner?: string | null;
   retired?: boolean;
+  site?: string | null;
+  building?: string | null;
+  maintenance_window?: string | null;
+  access_clearance?: string | null;
 }
 
 export interface DirectoryUser {
@@ -245,7 +249,7 @@ export interface CaseDetail {
     can_unlink: boolean;
     relation: Relation;
   }[];
-  assets: { id: string; tag: string; name: string; kind: string }[];
+  assets: Asset[];
   can_work: boolean;
   can_email?: boolean;
   satisfaction_rated?: boolean;

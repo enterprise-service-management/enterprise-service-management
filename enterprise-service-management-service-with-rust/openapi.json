@@ -2654,7 +2654,11 @@
           "tag": { "type": "string" },
           "name": { "type": "string" },
           "kind": { "type": "string" },
-          "owner": { "type": ["string", "null"] }
+          "owner": { "type": ["string", "null"] },
+          "site": { "type": ["string", "null"], "maxLength": 200 },
+          "building": { "type": ["string", "null"], "maxLength": 200 },
+          "maintenance_window": { "type": ["string", "null"], "maxLength": 200 },
+          "access_clearance": { "type": ["string", "null"], "maxLength": 200 }
         },
         "additionalProperties": false
       },
@@ -2666,7 +2670,11 @@
           "name": { "type": "string" },
           "kind": { "type": "string" },
           "owner": { "type": ["string", "null"] },
-          "retired": { "type": "boolean" }
+          "retired": { "type": "boolean" },
+          "site": { "type": ["string", "null"], "maxLength": 200 },
+          "building": { "type": ["string", "null"], "maxLength": 200 },
+          "maintenance_window": { "type": ["string", "null"], "maxLength": 200 },
+          "access_clearance": { "type": ["string", "null"], "maxLength": 200 }
         },
         "additionalProperties": false
       },
@@ -2679,7 +2687,11 @@
           "name": { "type": "string" },
           "kind": { "type": "string" },
           "owner": { "type": ["string", "null"] },
-          "retired": { "type": "boolean" }
+          "retired": { "type": "boolean" },
+          "site": { "type": ["string", "null"] },
+          "building": { "type": ["string", "null"] },
+          "maintenance_window": { "type": ["string", "null"] },
+          "access_clearance": { "type": ["string", "null"] }
         }
       },
       "DirectoryUser": {

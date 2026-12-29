@@ -547,11 +547,19 @@ test("an administrator registers and edits an asset", async ({
   await page.getByLabel("Name").fill("Workstation 1");
   await page.getByLabel("Kind").fill("desktop");
   await page.getByLabel("Owner (user id, optional)").fill("ada");
+  await page.getByLabel("Site (optional)").fill("North Campus");
+  await page
+    .getByLabel("Physical access clearance (optional)")
+    .fill("Escort required");
   await page.getByLabel("Retired (cannot be attached to new cases)").check();
   await page.getByRole("button", { name: "Save asset" }).click();
   await expect(page.getByRole("status")).toContainText('Asset "LT-1A" saved.');
   await expect(page.getByRole("rowheader", { name: "LT-1A" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Retired" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "North Campus" })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Escort required" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Cases for LT-1A" }).click();
   await expect(
     page.getByRole("link", { name: "Case 1: Laptop please" }),
@@ -559,7 +567,16 @@ test("an administrator registers and edits an asset", async ({
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(
     seen.findLast((s: { path: string }) => s.path === "/api/assets")?.body,
-  ).toEqual({ tag: "LT-2", name: "Laptop 2", kind: "laptop", owner: null });
+  ).toEqual({
+    tag: "LT-2",
+    name: "Laptop 2",
+    kind: "laptop",
+    owner: null,
+    site: null,
+    building: null,
+    maintenance_window: null,
+    access_clearance: null,
+  });
   expect(
     seen.findLast(
       (s: { method: string; path: string }) =>
@@ -570,6 +587,10 @@ test("an administrator registers and edits an asset", async ({
     name: "Workstation 1",
     kind: "desktop",
     owner: "ada",
+    site: "North Campus",
+    building: null,
+    maintenance_window: null,
+    access_clearance: "Escort required",
     retired: true,
   });
 });

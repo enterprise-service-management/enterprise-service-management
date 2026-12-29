@@ -430,6 +430,22 @@ struct AssetInput {
     name: String,
     kind: String,
     owner: Option<String>,
+    #[serde(default)]
+    site: Option<String>,
+    #[serde(default)]
+    building: Option<String>,
+    #[serde(default)]
+    maintenance_window: Option<String>,
+    #[serde(default)]
+    access_clearance: Option<String>,
+}
+
+fn opt_text<'a>(value: Option<&'a str>, field: &str) -> Result<Option<&'a str>> {
+    let trimmed = value.map(str::trim).filter(|v| !v.is_empty());
+    if trimmed.is_some_and(|v| v.chars().count() > 200) {
+        return invalid(format!("{field} is at most 200 characters"));
+    }
+    Ok(trimmed)
 }
 
 async fn add_asset(
@@ -442,16 +458,25 @@ async fn add_asset(
     if tag.is_empty() || name.is_empty() || kind.is_empty() {
         return invalid("tag, name and kind are required");
     }
+    let owner = opt_text(a.owner.as_deref(), "owner")?;
+    let site = opt_text(a.site.as_deref(), "site")?;
+    let building = opt_text(a.building.as_deref(), "building")?;
+    let maintenance_window = opt_text(a.maintenance_window.as_deref(), "maintenance_window")?;
+    let access_clearance = opt_text(a.access_clearance.as_deref(), "access_clearance")?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let owner = a.owner.as_deref().map(str::trim).filter(|o| !o.is_empty());
     let id: Option<uuid::Uuid> = sqlx::query_scalar(
-        "INSERT INTO assets (tag, name, kind, owner) VALUES ($1, $2, $3, $4) \
+        "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
          ON CONFLICT (tenant, tag) DO NOTHING RETURNING id",
     )
     .bind(tag)
     .bind(name)
     .bind(kind)
     .bind(owner)
+    .bind(site)
+    .bind(building)
+    .bind(maintenance_window)
+    .bind(access_clearance)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(id) = id else {
@@ -477,6 +502,27 @@ struct AssetUpdate {
     kind: String,
     owner: Option<String>,
     retired: Option<bool>,
+    #[serde(default)]
+    site: Option<String>,
+    #[serde(default)]
+    building: Option<String>,
+    #[serde(default)]
+    maintenance_window: Option<String>,
+    #[serde(default)]
+    access_clearance: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ExistingAsset {
+    tag: String,
+    name: String,
+    kind: String,
+    owner: Option<String>,
+    retired: bool,
+    site: Option<String>,
+    building: Option<String>,
+    maintenance_window: Option<String>,
+    access_clearance: Option<String>,
 }
 
 async fn edit_asset(
@@ -491,28 +537,37 @@ async fn edit_asset(
     if tag.is_empty() || name.is_empty() || kind.is_empty() {
         return invalid("tag, name and kind are required");
     }
-    let owner = a.owner.as_deref().map(str::trim).filter(|o| !o.is_empty());
+    let owner = opt_text(a.owner.as_deref(), "owner")?;
+    let site = opt_text(a.site.as_deref(), "site")?;
+    let building = opt_text(a.building.as_deref(), "building")?;
+    let maintenance_window = opt_text(a.maintenance_window.as_deref(), "maintenance_window")?;
+    let access_clearance = opt_text(a.access_clearance.as_deref(), "access_clearance")?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let existing: Option<(String, String, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT tag, name, kind, owner, retired FROM assets WHERE id = $1 FOR UPDATE",
+    let existing: Option<ExistingAsset> = sqlx::query_as(
+        "SELECT tag, name, kind, owner, retired, site, building, maintenance_window, access_clearance \
+         FROM assets WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((old_tag, old_name, old_kind, old_owner, old_retired)) = existing else {
+    let Some(old) = existing else {
         return Err(Error::NotFound);
     };
-    let retired = a.retired.unwrap_or(old_retired);
-    if (
-        old_tag.as_str(),
-        old_name.as_str(),
-        old_kind.as_str(),
-        old_owner.as_deref(),
-        old_retired,
-    ) != (tag, name, kind, owner, retired)
-    {
+    let retired = a.retired.unwrap_or(old.retired);
+    let unchanged = old.tag == tag
+        && old.name == name
+        && old.kind == kind
+        && old.owner.as_deref() == owner
+        && old.retired == retired
+        && old.site.as_deref() == site
+        && old.building.as_deref() == building
+        && old.maintenance_window.as_deref() == maintenance_window
+        && old.access_clearance.as_deref() == access_clearance;
+    if !unchanged {
         let updated = sqlx::query(
-            "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5, retired = $6 WHERE id = $1",
+            "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5, retired = $6, \
+               site = $7, building = $8, maintenance_window = $9, access_clearance = $10 \
+             WHERE id = $1",
         )
         .bind(id)
         .bind(tag)
@@ -520,6 +575,10 @@ async fn edit_asset(
         .bind(kind)
         .bind(owner)
         .bind(retired)
+        .bind(site)
+        .bind(building)
+        .bind(maintenance_window)
+        .bind(access_clearance)
         .execute(&mut *tx)
         .await;
         match updated {

@@ -146,7 +146,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 
 ### 3. Operational safety & non-IT enterprise workflows
 - [x] Built-in operational safety & hazard risk scoring (likelihood × severity / clinical or safety impact gates) embedded in Change Management and Major Incident workflows.
-- [ ] Facilities & field-equipment extensions on the asset register: site/building hierarchy, maintenance windows and physical access clearance checks before dispatch (keeping a full CMDB out of scope, §2).
+- [x] Facilities & field-equipment extensions on the asset register: site/building hierarchy, maintenance windows and physical access clearance checks before dispatch (keeping a full CMDB out of scope, §2).
 - [x] Ready-to-run shared-services ESM templates: HR onboarding/leavers, identity access, Facilities & Estates maintenance, and Freedom of Information (FOI) / statutory complaint tracking built on the business-day + holiday SLA calendar.
 
 ### 4. Open-source public-sector economics & procurement readiness

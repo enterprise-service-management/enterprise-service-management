@@ -805,6 +805,15 @@
   <ul>
     {#each found.assets as asset (asset.id)}<li>
         {asset.tag}: {asset.name} ({asset.kind})
+        {#if asset.site || asset.building}
+          — {[asset.site, asset.building].filter(Boolean).join(" / ")}
+        {/if}
+        {#if asset.maintenance_window}
+          · Window: {asset.maintenance_window}
+        {/if}
+        {#if asset.access_clearance}
+          · Clearance: {asset.access_clearance}
+        {/if}
         {#if canRemove}
           <button
             type="button"

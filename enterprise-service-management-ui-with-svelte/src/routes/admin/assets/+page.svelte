@@ -14,6 +14,10 @@
   let name = $state("");
   let kind = $state("");
   let owner = $state("");
+  let site = $state("");
+  let building = $state("");
+  let maintenanceWindow = $state("");
+  let accessClearance = $state("");
   let retired = $state(false);
   let problem = $state<string | null>(null);
   let saved = $state("");
@@ -40,6 +44,10 @@
     name = asset.name;
     kind = asset.kind;
     owner = asset.owner ?? "";
+    site = asset.site ?? "";
+    building = asset.building ?? "";
+    maintenanceWindow = asset.maintenance_window ?? "";
+    accessClearance = asset.access_clearance ?? "";
     retired = Boolean(asset.retired);
     problem = null;
     saved = "";
@@ -47,7 +55,15 @@
 
   function reset() {
     editing = null;
-    tag = name = kind = owner = "";
+    tag =
+      name =
+      kind =
+      owner =
+      site =
+      building =
+      maintenanceWindow =
+      accessClearance =
+        "";
     retired = false;
     problem = null;
   }
@@ -63,6 +79,10 @@
       name: name.trim(),
       kind: kind.trim(),
       owner: owner.trim() || null,
+      site: site.trim() || null,
+      building: building.trim() || null,
+      maintenance_window: maintenanceWindow.trim() || null,
+      access_clearance: accessClearance.trim() || null,
     };
     try {
       if (editing) {
@@ -93,11 +113,11 @@
       <tr>
         <th scope="col">Tag</th><th scope="col">Name</th><th scope="col">
           Kind
-        </th><th scope="col">Owner</th><th scope="col">Status</th><th
+        </th><th scope="col">Owner</th><th scope="col">Site / Building</th><th
           scope="col"
         >
-          Action
-        </th>
+          Clearance
+        </th><th scope="col">Status</th><th scope="col">Action</th>
       </tr>
     </thead>
     <tbody>
@@ -106,6 +126,8 @@
           <th scope="row">{asset.tag}</th><td>{asset.name}</td><td>
             {asset.kind}
           </td><td>{asset.owner ?? ""}</td><td>
+            {[asset.site, asset.building].filter(Boolean).join(" / ")}
+          </td><td>{asset.access_clearance ?? ""}</td><td>
             {asset.retired ? "Retired" : "Active"}
           </td><td>
             <div class="row">
@@ -131,7 +153,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="6">No assets yet.</td></tr>
+        <tr><td colspan="8">No assets yet.</td></tr>
       {/each}
     </tbody>
   </table>
@@ -175,6 +197,20 @@
   <label class="field">Kind <input required bind:value={kind} /></label>
   <label class="field">
     Owner (user id, optional) <input bind:value={owner} />
+  </label>
+  <label class="field">
+    Site (optional) <input bind:value={site} maxlength="200" />
+  </label>
+  <label class="field">
+    Building (optional) <input bind:value={building} maxlength="200" />
+  </label>
+  <label class="field">
+    Maintenance window (optional)
+    <input bind:value={maintenanceWindow} maxlength="200" />
+  </label>
+  <label class="field">
+    Physical access clearance (optional)
+    <input bind:value={accessClearance} maxlength="200" />
   </label>
   {#if editing}
     <label>

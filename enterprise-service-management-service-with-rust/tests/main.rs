@@ -3610,3 +3610,55 @@ async fn knowledge_feedback_and_stale_review_queue() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn asset_facilities_and_clearance_fields_round_trip() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+
+    let made = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({
+                "tag": "MRI-01",
+                "name": "3T MRI Scanner",
+                "kind": "clinical_equipment",
+                "site": "Cardiff Hospital",
+                "building": "Radiology Wing",
+                "maintenance_window": "Sun 02:00-06:00",
+                "access_clearance": "RF-shielded escort required"
+            }),
+        )
+        .await;
+    let id = made["id"].as_str().unwrap();
+    let (_, list) = w.get(&admin, "/api/assets").await;
+    assert_eq!(list[0]["site"], "Cardiff Hospital");
+    assert_eq!(list[0]["building"], "Radiology Wing");
+    assert_eq!(list[0]["maintenance_window"], "Sun 02:00-06:00");
+    assert_eq!(list[0]["access_clearance"], "RF-shielded escort required");
+
+    assert_eq!(
+        w.server
+            .put(&format!("/api/assets/{id}"))
+            .add_header("authorization", &admin)
+            .json(&json!({
+                "tag": "MRI-01",
+                "name": "3T MRI Scanner",
+                "kind": "clinical_equipment",
+                "site": "Cardiff Hospital",
+                "building": "Imaging Annex",
+                "maintenance_window": "Sun 01:00-05:00",
+                "access_clearance": "Level 2 clinical clearance"
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    let (_, updated) = w.get(&admin, "/api/assets").await;
+    assert_eq!(updated[0]["building"], "Imaging Annex");
+    assert_eq!(updated[0]["access_clearance"], "Level 2 clinical clearance");
+    w.database.close().await;
+}
