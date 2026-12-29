@@ -11,7 +11,9 @@ Delivery state is in [§14](14-implementation-status.md).
   rules choose queue and priority; the first match wins. Lists are ordered by priority, then resolution target.
   The list is read in pages of up to 200 (`limit`, `offset`); a case that changes priority between two pages may be
   seen twice or missed.
-  The owning department sets the assignee (a user id) and priority. A new priority sets new targets, counted from when
+  The owning department sets the assignee (a user id) and priority. Staff can list active
+  provisioned users' user names and display names (up to 500 per page) to pick an assignee;
+  unprovisioned subject ids remain accepted. A new priority sets new targets, counted from when
   the case was raised; a finished case keeps its priority. A patch must change at least one value. Repeating current values
   does not count as a response, reset a target or create an audit entry.
   Ready tasks are paged by due time (undated last), case number and step position. Assets are paged

@@ -7,8 +7,9 @@ the service, including health probes, SCIM, signed Slack commands and mail gatew
 `GET /api/openapi.json` returns the same JSON file to an authenticated caller. It contains no
 tenant-specific data. Use the service origin as the base URL.
 
-Cases and ready tasks take `limit` (1–200, default 200) and `offset` (default 0). Assets and published
-articles use the same parameters with a default and maximum of 500. Offsets count only visible rows.
+Cases and ready tasks take `limit` (1–200, default 200) and `offset` (default 0). Assets, active
+users and published articles use the same parameters with a default and maximum of 500. Offsets
+count only visible rows.
 For the audit log, pass the last sequence number as `after` for up to 200 further entries.
 
 A working SLA calendar can include `holidays`, an array of local dates in YYYY-MM-DD format. Missing
@@ -28,6 +29,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/catalogue | any; admin (`GET ?all=true`, with inactive items: admin) |
 | GET, PUT /api/sla-policies | any; admin |
 | GET, POST /api/assets; PUT /api/assets/{id} | staff; admin (`GET ?all=true`, with retired assets: admin) |
+| GET /api/users | staff (active provisioned `user_name` and `display_name`, ordered by display name then user name) |
 | GET, POST /api/webhooks; PUT, DELETE /api/webhooks/{id} | admin |
 | POST /api/requests | any |
 | GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |

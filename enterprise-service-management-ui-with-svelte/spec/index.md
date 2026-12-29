@@ -29,7 +29,8 @@ Retry-After and Idempotent-Replayed.
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.
-The case page suggests the first 500 assets and accepts any registered tag.
+The case page suggests the first 500 active assets and active provisioned users, and accepts any
+registered tag or subject id.
 
 Changing case id clears drafts for the previous case, including notes on tasks with the same key.
 Case list filters follow the URL when moving through browser history.
@@ -50,8 +51,7 @@ Case list filters follow the URL when moving through browser history.
 
 - A shared (Redis) store for direct OpenID Connect sessions; a demonstration mode.
 - Languages other than English.
-- Choosing an assignee by name. The case to link is picked from the case
-  list, so from the first 200 cases it returns.
+- The case to link is picked from the case list, so from the first 200 cases it returns.
 - Charts or a drawn process map (insight is tables).
 - No table export. Only the case list has filters.
 - An unsaved-changes warning in the editors.

@@ -258,6 +258,9 @@ test("an agent takes a case and raises its priority", async ({
 }) => {
   await signIn(page);
   await page.goto(`/cases/${CASE}`);
+  await expect(page.locator('#assignee-users option[value="sam"]')).toHaveText(
+    "Sam Taylor",
+  );
   const save = page.getByRole("button", { name: "Save assignment" });
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: "Assign to me" }).click();

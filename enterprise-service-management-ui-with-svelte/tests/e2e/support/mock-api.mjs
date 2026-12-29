@@ -220,6 +220,10 @@ const gets = {
     { id: "w1", url: "https://erp.example.org/in", events: ["case.created"] },
   ],
   "/api/assets": [laptop],
+  "/api/users": [
+    { user_name: "ada", display_name: "Ada Lovelace" },
+    { user_name: "sam", display_name: "Sam Taylor" },
+  ],
   [`/api/cases/${id}`]: full,
   [`/api/cases/${restricted}`]: tasksOnly,
   "/api/tasks": [{ ...task, case_number: 1, approver: "lead" }],

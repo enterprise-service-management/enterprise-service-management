@@ -246,8 +246,15 @@
   <form onsubmit={assign} class="row">
     <label class="field">
       Assignee (user id; empty for nobody)
-      <input bind:value={assignee} maxlength="200" />
+      <input bind:value={assignee} list="assignee-users" maxlength="200" />
     </label>
+    <datalist id="assignee-users">
+      {#each data.users as user (user.user_name)}
+        <option value={user.user_name}>
+          {user.display_name || user.user_name}
+        </option>
+      {/each}
+    </datalist>
     {#if me && assignee !== me.sub}
       <button type="button" class="button" onclick={() => (assignee = me.sub)}>
         Assign to me

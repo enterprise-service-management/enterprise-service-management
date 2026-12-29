@@ -165,6 +165,11 @@ export interface Asset {
   retired?: boolean;
 }
 
+export interface DirectoryUser {
+  user_name: string;
+  display_name: string;
+}
+
 export interface Webhook {
   id: string;
   url: string;

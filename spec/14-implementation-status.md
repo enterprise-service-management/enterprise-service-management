@@ -18,8 +18,7 @@ Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is mis
 | Real-time analytics and process mining | Partly: figures computed on request and a status-transition map. No live dashboard |
 | Request, incident, problem, change and assets | Partly: case kinds, adding and removing links, registering, editing, retiring, attaching and detaching assets. No change calendar, CAB, or CMDB relationships |
 
-The web UI does not yet support choosing assignees by name or deleting
-catalogue items.
+The web UI does not yet support deleting catalogue items.
 The UI's browser tests use stand-ins for every backend; sign-on was run by hand against the real authentication
 service and Keycloak (§11). One manual run against the real service (sign-in, request, approval, the main
 pages) was made on 2026-12-28. A second the same day, with a stand-in only for sign-on, covered assignee and priority,

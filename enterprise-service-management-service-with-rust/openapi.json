@@ -513,6 +513,34 @@
         }
       }
     },
+    "/api/users": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listDirectoryUsers",
+        "summary": "List active provisioned users for assignee selection",
+        "description": "Staff access required. Returns user_name and display_name only.",
+        "parameters": [
+          { "$ref": "#/components/parameters/CatalogueLimit" },
+          { "$ref": "#/components/parameters/Offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/DirectoryUser" }
+                }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/webhooks": {
       "get": {
         "tags": ["Administration"],
@@ -2253,6 +2281,14 @@
           "kind": { "type": "string" },
           "owner": { "type": ["string", "null"] },
           "retired": { "type": "boolean" }
+        }
+      },
+      "DirectoryUser": {
+        "type": "object",
+        "required": ["user_name", "display_name"],
+        "properties": {
+          "user_name": { "type": "string" },
+          "display_name": { "type": "string" }
         }
       },
       "WebhookInput": {

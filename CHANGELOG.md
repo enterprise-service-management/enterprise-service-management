@@ -63,6 +63,10 @@ Administrators can retire and reactivate assets (`PUT /api/assets/{id}` with `re
 attachments remain. Apply migration `20261229000004_asset_retirement.sql` before rollout.
 Browser tests used stand-ins and a production upgrade was not tested.
 
+Staff can list active provisioned users (`GET /api/users`, user names and display names only)
+and the case assignment field suggests them by name while still accepting any subject id.
+Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

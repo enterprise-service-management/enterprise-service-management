@@ -2567,3 +2567,57 @@ async fn editing_a_webhook_keeps_its_secret_and_drops_unsubscribed_outbox_events
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn staff_can_list_active_users_without_emails_or_other_tenants() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let staff = w.who("sam", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "hana", "displayName": "Hana Patel", "emails": [{"value": "hana@acme.example"}]}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "ada", "displayName": "Ada Lovelace", "emails": [{"value": "ada@acme.example"}]}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "gone", "displayName": "Gone User", "active": false}),
+    )
+    .await;
+    w.ok(
+        &other,
+        "/scim/v2/Users",
+        json!({"userName": "gus", "displayName": "Gus Foreign"}),
+    )
+    .await;
+
+    assert_eq!(w.get(&employee, "/api/users").await.0, 403);
+    let (status, list) = w.get(&staff, "/api/users").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        list,
+        json!([
+            {"user_name": "ada", "display_name": "Ada Lovelace"},
+            {"user_name": "hana", "display_name": "Hana Patel"},
+        ])
+    );
+    assert_eq!(
+        w.get(&staff, "/api/users?limit=1&offset=1").await.1,
+        json!([{"user_name": "hana", "display_name": "Hana Patel"}])
+    );
+    assert_eq!(w.get(&staff, "/api/users?limit=501").await.0, 422);
+    w.database.close().await;
+}

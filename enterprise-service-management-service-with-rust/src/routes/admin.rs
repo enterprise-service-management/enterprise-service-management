@@ -25,6 +25,7 @@ pub(super) fn routes() -> Routes {
         .add("/sla-policies", get(policies).put(put_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
+        .add("/users", get(users))
         .add("/webhooks", get(webhooks).post(add_webhook))
         .add("/webhooks/{id}", put(edit_webhook).delete(remove_webhook))
 }
@@ -488,6 +489,28 @@ async fn edit_asset(
     }
     tx.commit().await?;
     format::empty_json()
+}
+
+/// Active provisioned users for assignee suggestions (names only, no email addresses).
+async fn users(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(page): Query<super::Page>,
+) -> Result<Response> {
+    if caller.departments.is_empty() && !caller.admin {
+        return crate::auth::forbidden("staff only");
+    }
+    let (limit, offset) = page.bounds(500)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('user_name', u.user_name, 'display_name', u.display_name) \
+         FROM users u WHERE u.active ORDER BY u.display_name, u.user_name LIMIT $1 OFFSET $2",
+    )
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(rows)
 }
 
 async fn webhooks(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
