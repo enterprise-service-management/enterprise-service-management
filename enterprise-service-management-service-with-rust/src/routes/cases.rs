@@ -737,6 +737,8 @@ struct Change {
     status: Option<Status>,
     assignee: Option<String>,
     priority: Option<Priority>,
+    #[serde(default)]
+    resolution_note: Option<String>,
 }
 
 /// Refuses a change that could not be right whoever asked for it.
@@ -757,6 +759,14 @@ fn acceptable(change: &Change, current: Status) -> Result<()> {
     {
         return invalid("an assignee is at most 200 characters");
     }
+    if let Some(note) = &change.resolution_note {
+        if change.status != Some(Status::Resolved) {
+            return invalid("a resolution note requires status resolved");
+        }
+        if note.trim().is_empty() || note.chars().count() > 10_000 {
+            return invalid("resolution_note is required and at most 10000 characters");
+        }
+    }
     Ok(())
 }
 
@@ -771,6 +781,7 @@ fn require_change_access(
     let own = access == Access::Requester
         && change.assignee.is_none()
         && change.priority.is_none()
+        && change.resolution_note.is_none()
         && match change.status {
             Some(Status::Cancelled) => true,
             Some(Status::InProgress | Status::Closed) => repeated || current == Status::Resolved,
@@ -844,6 +855,11 @@ async fn change(
             json!({"from": current.as_str(), "to": next.as_str()}),
         )
         .await?;
+        if next == Status::Resolved
+            && let Some(note) = change.resolution_note.as_deref()
+        {
+            record_resolution_note(&mut tx, case, &caller.sub, note).await?;
+        }
     }
     if let Some(assignee) = &change.assignee {
         sqlx::query("UPDATE cases SET assignee = nullif($2, '') WHERE id = $1")
@@ -883,6 +899,23 @@ async fn change(
     retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()
+}
+
+async fn record_resolution_note(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    author: &str,
+    note: &str,
+) -> Result<()> {
+    let comment_id = add_comment(tx, case, author, note.trim(), false).await?;
+    audit::record(
+        tx,
+        author,
+        "case.commented",
+        &case.to_string(),
+        json!({"comment_id": comment_id, "internal": false}),
+    )
+    .await
 }
 
 async fn responded(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {

@@ -76,7 +76,7 @@ once stable), and extracting shared code into `axa` and Lily.
 - [ ] Department starter packs (HR, IT, Facilities, Finance, Legal) to counter initial admin
   setup complexity.
 - [ ] Major incident mode with child-incident linking and broadcast updates.
-- [ ] Agent macros / canned responses and one-click resolve with resolution note.
+- [x] Agent macros / canned responses and one-click resolve with resolution note.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 
 ## Core ESM capabilities backlog

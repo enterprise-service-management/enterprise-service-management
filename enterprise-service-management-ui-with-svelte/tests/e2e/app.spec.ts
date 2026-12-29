@@ -312,6 +312,30 @@ test("an agent takes a case and raises its priority", async ({
     .toEqual({ assignee: "ada", priority: "urgent" });
 });
 
+test("an agent inserts a macro and resolves with a note", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  await page.goto("/cases/44444444-4444-4444-4444-444444444444");
+  await page.getByLabel("Canned response").selectOption("m1");
+  await page.getByRole("button", { name: "Insert macro" }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue(
+    "Your password has been reset. Please sign in again.",
+  );
+  await page.getByRole("button", { name: "Resolve with note" }).click();
+  await expect
+    .poll(async () => {
+      const seen = await (await request.get(`${API}/__seen`)).json();
+      return seen.findLast((s: { method: string }) => s.method === "PATCH")
+        ?.body;
+    })
+    .toEqual({
+      status: "resolved",
+      resolution_note: "Your password has been reset. Please sign in again.",
+    });
+});
+
 test("an agent links a case and attaches an asset", async ({
   page,
   request,
@@ -789,6 +813,7 @@ const pages = [
   "/admin/catalogue",
   "/admin/sla",
   "/admin/assets",
+  "/admin/macros",
   "/admin/webhooks",
   "/audit",
 ];

@@ -170,6 +170,16 @@ export interface DirectoryUser {
   display_name: string;
 }
 
+export interface AgentMacro {
+  id: string;
+  department: string;
+  name: string;
+  body: string;
+  target_status: "in_progress" | "waiting" | "resolved" | null;
+  internal: boolean;
+  created_at: string;
+}
+
 export interface Webhook {
   id: string;
   url: string;

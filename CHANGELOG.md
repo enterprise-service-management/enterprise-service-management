@@ -103,6 +103,12 @@ for instant navigation across pages and case queues. Browser tests used stand-in
 Added inline case triage on `/cases` (quick Take, priority and status controls for
 owning-department staff) alongside an Assignee column. Browser tests used stand-ins.
 
+Added department-owned agent macros / canned responses (`GET`/`POST /api/macros`,
+`PUT`/`DELETE /api/macros/{id}`, `/admin/macros` and macro picker on `/cases/[id]`) and
+atomic one-click resolve with a public `resolution_note` via `PATCH /api/cases/{id}`. Apply
+migration `20261229000006_agent_macros.sql` before rollout. Browser tests used stand-ins and
+a production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

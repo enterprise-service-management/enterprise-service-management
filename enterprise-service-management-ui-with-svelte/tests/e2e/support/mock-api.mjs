@@ -154,8 +154,18 @@ const closed = {
   tasks: [],
   links: [],
 };
+const resolvableId = "44444444-4444-4444-4444-444444444444";
+const resolvable = {
+  ...full,
+  id: resolvableId,
+  number: 4,
+  status: "in_progress",
+  tasks: [],
+  links: [],
+};
 const gets = {
   [`/api/cases/${archived}`]: closed,
+  [`/api/cases/${resolvableId}`]: resolvable,
   "/api/departments": departments,
   "/api/catalogue": catalogue,
   "/api/workflows": [
@@ -239,6 +249,17 @@ const gets = {
   "/api/users": [
     { user_name: "ada", display_name: "Ada Lovelace" },
     { user_name: "sam", display_name: "Sam Taylor" },
+  ],
+  "/api/macros": [
+    {
+      id: "m1",
+      department: "it",
+      name: "Password reset complete",
+      body: "Your password has been reset. Please sign in again.",
+      target_status: "resolved",
+      internal: false,
+      created_at: "2027-01-04T09:00:00Z",
+    },
   ],
   [`/api/cases/${id}`]: full,
   [`/api/cases/${id}/access`]: {
@@ -434,6 +455,29 @@ http
           if ("priority" in body) item.priority = body.priority;
           if ("status" in body) item.status = body.status;
         }
+        return send(200, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/macros") {
+        const created = {
+          id: `m${gets["/api/macros"].length + 1}`,
+          ...body,
+          created_at: "2027-01-04T10:00:00Z",
+        };
+        gets["/api/macros"].push(created);
+        return send(200, { id: created.id });
+      }
+      if (req.method === "PUT" && url.pathname.startsWith("/api/macros/")) {
+        const macroId = url.pathname.slice("/api/macros/".length);
+        const macro = gets["/api/macros"].find((m) => m.id === macroId);
+        if (!macro) return send(404, { detail: "not found" });
+        Object.assign(macro, body);
+        return send(200, {});
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/macros/")) {
+        const macroId = url.pathname.slice("/api/macros/".length);
+        gets["/api/macros"] = gets["/api/macros"].filter(
+          (m) => m.id !== macroId,
+        );
         return send(200, {});
       }
       if (req.method === "PUT" && url.pathname === `/api/assets/${laptop.id}`) {

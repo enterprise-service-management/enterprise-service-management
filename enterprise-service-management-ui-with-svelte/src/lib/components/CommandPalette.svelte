@@ -75,6 +75,12 @@
             show: true,
           },
           {
+            label: "Agent macros",
+            group: "Admin",
+            href: "/admin/macros",
+            show: staff,
+          },
+          {
             label: "Insight & analytics",
             group: "Staff",
             href: "/insight",

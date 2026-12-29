@@ -15,6 +15,7 @@ mod email;
 mod idempotency;
 mod insight;
 mod knowledge;
+mod macros;
 mod notifications;
 mod scim;
 
@@ -62,6 +63,7 @@ pub fn all() -> Vec<Routes> {
         cover::routes(),
         notifications::routes(),
         knowledge::routes(),
+        macros::routes(),
         insight::routes(),
         channels::routes(),
         email::routes(),

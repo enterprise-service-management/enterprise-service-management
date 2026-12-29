@@ -3062,3 +3062,151 @@ async fn knowledge_articles_can_be_edited_unpublished_and_republished_by_departm
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn agent_macros_crud_and_atomic_resolve_with_resolution_note() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    assert_eq!(w.get(&employee, "/api/macros").await.0, 403);
+    let created = w
+        .ok(
+            &it,
+            "/api/macros",
+            json!({
+                "department": "it",
+                "name": "Password reset complete",
+                "body": "Your password has been reset. Please sign in again.",
+                "target_status": "resolved",
+                "internal": false
+            }),
+        )
+        .await;
+    let macro_id = created["id"].as_str().unwrap();
+    // Duplicate name in same department is 422.
+    assert_eq!(
+        w.post(
+            &it,
+            "/api/macros",
+            json!({
+                "department": "it",
+                "name": "Password reset complete",
+                "body": "Duplicate"
+            }),
+        )
+        .await
+        .0,
+        422
+    );
+    // Other department cannot see IT's macro or edit it; other tenant sees 404.
+    assert_eq!(w.get(&hr, "/api/macros").await.1, json!([]));
+    assert_eq!(
+        w.get(&it, "/api/macros").await.1.as_array().unwrap().len(),
+        1
+    );
+    let edit_path = format!("/api/macros/{macro_id}");
+    assert_eq!(
+        w.server
+            .put(&edit_path)
+            .add_header("authorization", &other)
+            .json(&json!({"department": "it", "name": "X", "body": "Y"}))
+            .await
+            .status_code(),
+        404
+    );
+    assert_eq!(
+        w.server
+            .put(&edit_path)
+            .add_header("authorization", &hr)
+            .json(&json!({"department": "it", "name": "X", "body": "Y"}))
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .put(&edit_path)
+            .add_header("authorization", &it)
+            .json(&json!({
+                "department": "it",
+                "name": "Password reset done",
+                "body": "Reset complete.",
+                "target_status": "resolved",
+                "internal": false
+            }))
+            .await
+            .status_code(),
+        200
+    );
+
+    // Atomic one-click resolve with resolution_note.
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "pw", "name": "Password help", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "pw", "subject": "Locked out"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+    let case_path = format!("/api/cases/{case_id}");
+    // resolution_note without status=resolved is 422.
+    assert_eq!(
+        w.server
+            .patch(&case_path)
+            .add_header("authorization", &it)
+            .json(&json!({"status": "in_progress", "resolution_note": "Nope"}))
+            .await
+            .status_code(),
+        422
+    );
+    // Resolve with resolution_note atomically sets status and posts a public comment.
+    assert_eq!(
+        w.server
+            .patch(&case_path)
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved", "resolution_note": "Reset complete."}))
+            .await
+            .status_code(),
+        200
+    );
+    let shown = w.get(&employee, &case_path).await.1;
+    assert_eq!(shown["status"], "resolved");
+    assert_eq!(shown["comments"][0]["body"], "Reset complete.");
+    assert_eq!(shown["comments"][0]["internal"], false);
+
+    // Only administrators can delete macros; verify audit chain intact without macro body leakage.
+    assert_eq!(
+        w.server
+            .delete(&edit_path)
+            .add_header("authorization", &it)
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .delete(&edit_path)
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(w.get(&it, "/api/macros").await.1, json!([]));
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("Reset complete."));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

@@ -26,6 +26,7 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated; confirms deletion of unused items |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
 | `/admin/assets` | List (including retired), register, edit, retire, reactivate assets (ordered by tag) and view visible cases attached to an asset |
+| `/admin/macros` | List, add, edit and delete department agent macros / canned responses |
 | `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 

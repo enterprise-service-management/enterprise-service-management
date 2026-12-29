@@ -73,6 +73,31 @@
   let internal = $state(false);
   let emailReply = $state(false);
   let emailQueued = $state(false);
+  let selectedMacro = $state("");
+  const departmentMacros = $derived(
+    data.macros.filter((m) => m.department === found.department),
+  );
+
+  function applyMacro() {
+    const chosen = departmentMacros.find((m) => m.id === selectedMacro);
+    if (!chosen) return;
+    body = chosen.body;
+    internal = chosen.internal;
+    if (internal) emailReply = false;
+  }
+
+  async function resolveWithNote() {
+    const note = body.trim();
+    if (!note || internal) return;
+    if (
+      await send("", "PATCH", { status: "resolved", resolution_note: note })
+    ) {
+      body = "";
+      internal = false;
+      emailReply = false;
+      selectedMacro = "";
+    }
+  }
   let notes = $state<Record<string, string>>({});
   let problem = $state<string | null>(null);
   let busy = $state(false);
@@ -732,6 +757,27 @@
     <p role="status">Comment added and email queued for delivery.</p>
   {/if}
   <form onsubmit={comment} class="stack">
+    {#if found.can_work && departmentMacros.length > 0}
+      <div class="row">
+        <label class="field">
+          Canned response
+          <select bind:value={selectedMacro}>
+            <option value="">Choose a macro</option>
+            {#each departmentMacros as macro (macro.id)}
+              <option value={macro.id}>{macro.name}</option>
+            {/each}
+          </select>
+        </label>
+        <button
+          type="button"
+          class="button"
+          disabled={!selectedMacro}
+          onclick={applyMacro}
+        >
+          Insert macro
+        </button>
+      </div>
+    {/if}
     <label for="comment">Add a comment</label>
     <textarea id="comment" rows="3" required bind:value={body}></textarea>
     {#if found.can_work}
@@ -754,12 +800,22 @@
         </label>
       {/if}
     {/if}
-    <div>
+    <div class="row">
       <button type="submit" class="button primary" disabled={busy}>
         {emailReply && !internal
           ? "Add comment and queue email"
           : "Add comment"}
       </button>
+      {#if canQuickResolve}
+        <button
+          type="button"
+          class="button"
+          disabled={busy || !body.trim() || internal}
+          onclick={resolveWithNote}
+        >
+          Resolve with note
+        </button>
+      {/if}
     </div>
   </form>
 {:else if found.comments.length > 0}
