@@ -24,4 +24,5 @@ and a test edit ([agents/spec-driven-development.md](../agents/spec-driven-devel
 17. [References](17-references.md)
 18. [Change control](18-change-control.md)
 
-Also: [extraction candidates](extraction-candidates.md), code shared with Portfolio that could move into axa or Lily.
+Also: [extraction candidates](extraction-candidates.md), code shared with Portfolio that could move into axa or Lily;
+[lessons from HaloITSM](lessons/halo/index.md).

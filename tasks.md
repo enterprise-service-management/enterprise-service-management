@@ -66,3 +66,15 @@ once stable), and extracting shared code into `axa` and Lily.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
 - [x] Task due times pause while a case waits.
 - [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md).
+
+## Ideas from HaloITSM ([assessment](spec/lessons/halo/index.md))
+
+- [ ] Halo-inspired case workspace with Lily components (breadcrumb, pill toolbar, chevron
+  stage stepper, section bar, avatar activity cards — keeping ESM's top nav bar with no sidebar).
+- [ ] Quick kind/work queue filters on `/cases` (`My Work`, `Incidents`, `Requests`, `Problems`,
+  `Changes`) without adding a sidebar.
+- [ ] Department starter packs (HR, IT, Facilities, Finance, Legal) to counter initial admin
+  setup complexity.
+- [ ] Major incident mode with child-incident linking and broadcast updates.
+- [ ] Agent macros / canned responses and one-click resolve with resolution note.
+- [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
