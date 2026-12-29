@@ -1137,6 +1137,35 @@
         }
       }
     },
+    "/api/cases/{id}/hazard": {
+      "put": {
+        "tags": ["Cases"],
+        "operationId": "assessCaseHazard",
+        "summary": "Record or update an operational safety & hazard risk assessment",
+        "description": "Owning department agent only; applies to change and incident cases. Scores >= 16 (critical) require a resolution_note when resolving.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/HazardInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HazardAssessment" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/broadcast": {
       "post": {
         "tags": ["Cases"],
@@ -2766,6 +2795,29 @@
         },
         "additionalProperties": false,
         "minProperties": 1
+      },
+      "HazardInput": {
+        "type": "object",
+        "required": ["likelihood", "severity"],
+        "properties": {
+          "likelihood": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "severity": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "summary": { "type": ["string", "null"], "maxLength": 2000 }
+        },
+        "additionalProperties": false
+      },
+      "HazardAssessment": {
+        "type": "object",
+        "required": ["likelihood", "severity", "score", "band"],
+        "properties": {
+          "likelihood": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "severity": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "score": { "type": "integer", "minimum": 1, "maximum": 25 },
+          "band": {
+            "type": "string",
+            "enum": ["low", "moderate", "high", "critical"]
+          }
+        }
       },
       "BroadcastInput": {
         "type": "object",

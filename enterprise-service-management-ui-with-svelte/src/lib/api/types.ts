@@ -222,6 +222,9 @@ export interface CaseDetail {
   subject: string;
   kind?: string;
   major_incident?: boolean;
+  hazard_likelihood?: number | null;
+  hazard_severity?: number | null;
+  hazard_summary?: string | null;
   description?: string;
   form_data?: Record<string, unknown>;
   requester?: string;

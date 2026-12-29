@@ -29,6 +29,7 @@
     canReprioritise,
     caseCode,
     caseStages,
+    hazardBand,
     initials,
     linkView,
     RELATIONS,
@@ -76,6 +77,18 @@
   let broadcastBody = $state("");
   let broadcastResolveChildren = $state(false);
   let broadcastStatus = $state<string | null>(null);
+  let hazardLikelihood = $derived(String(found.hazard_likelihood ?? 2));
+  let hazardSeverity = $derived(String(found.hazard_severity ?? 2));
+  let hazardSummary = $derived(found.hazard_summary ?? "");
+  let hazardStatus = $state<string | null>(null);
+  const hazardScore = $derived(
+    Number(hazardLikelihood) * Number(hazardSeverity),
+  );
+  const currentHazardScore = $derived(
+    found.hazard_likelihood && found.hazard_severity
+      ? found.hazard_likelihood * found.hazard_severity
+      : null,
+  );
   let selectedMacro = $state("");
   const departmentMacros = $derived(
     data.macros.filter((m) => m.department === found.department),
@@ -87,6 +100,32 @@
     body = chosen.body;
     internal = chosen.internal;
     if (internal) emailReply = false;
+  }
+
+  async function saveHazard(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    problem = null;
+    hazardStatus = null;
+    try {
+      const res = await api<{ score: number; band: string }>(
+        `/cases/${found.id}/hazard`,
+        {
+          method: "PUT",
+          body: {
+            likelihood: Number(hazardLikelihood),
+            severity: Number(hazardSeverity),
+            summary: hazardSummary.trim() || null,
+          },
+        },
+      );
+      hazardStatus = `Safety hazard saved: ${res.score}/25 (${res.band}).`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
   }
 
   async function sendBroadcast(event: SubmitEvent) {
@@ -350,6 +389,11 @@
     {#if found.major_incident}
       <StatusTag class="meta-pill status-pill">Major incident</StatusTag>
     {/if}
+    {#if currentHazardScore !== null}
+      <StatusTag class="meta-pill">
+        Hazard {currentHazardScore}/25 ({hazardBand(currentHazardScore)})
+      </StatusTag>
+    {/if}
     <StatusTag class="meta-pill status-pill">{words(found.status)}</StatusTag>
     <StatusTag class="meta-pill">{words(found.priority)} priority</StatusTag>
     <StatusTag class="meta-pill">
@@ -396,6 +440,46 @@
         </div>
       </form>
     {/if}
+  </section>
+{/if}
+
+{#if found.can_work && (found.kind === "change" || found.kind === "incident")}
+  <section class="card stack" aria-labelledby="hazard-heading">
+    <h2 id="hazard-heading">Operational safety &amp; hazard assessment</h2>
+    {#if hazardStatus}<p role="status">{hazardStatus}</p>{/if}
+    <form onsubmit={saveHazard} class="stack">
+      <div class="row">
+        <label class="field">
+          Likelihood (1–5)
+          <select bind:value={hazardLikelihood}>
+            {#each ["1", "2", "3", "4", "5"] as n (n)}
+              <option value={n}>{n}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          Severity (1–5)
+          <select bind:value={hazardSeverity}>
+            {#each ["1", "2", "3", "4", "5"] as n (n)}
+              <option value={n}>{n}</option>
+            {/each}
+          </select>
+        </label>
+        <p class="muted">
+          Score: <strong>{hazardScore}/25 ({hazardBand(hazardScore)})</strong>
+        </p>
+      </div>
+      <label class="field">
+        Safety impact &amp; mitigations (optional)
+        <textarea rows="2" bind:value={hazardSummary} maxlength="2000"
+        ></textarea>
+      </label>
+      <div>
+        <button type="submit" class="button" disabled={busy}>
+          Save hazard assessment
+        </button>
+      </div>
+    </form>
   </section>
 {/if}
 

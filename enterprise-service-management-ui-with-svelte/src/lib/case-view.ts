@@ -208,6 +208,16 @@ export function initials(name: string | undefined): string {
   return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
 }
 
+/** Operational safety risk band for likelihood × severity (1..25). */
+export function hazardBand(
+  score: number,
+): "low" | "moderate" | "high" | "critical" {
+  if (score <= 4) return "low";
+  if (score <= 9) return "moderate";
+  if (score <= 15) return "high";
+  return "critical";
+}
+
 /** Inbox text uses only the event and its recorded state. */
 export function notificationText({
   kind,

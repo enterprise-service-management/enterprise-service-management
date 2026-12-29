@@ -50,6 +50,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/tasks/{key}", post(complete))
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/cases/{id}/broadcast", post(broadcast))
+        .add("/cases/{id}/hazard", put(assess_hazard))
         .add("/tasks", get(my_tasks))
 }
 
@@ -855,6 +856,13 @@ async fn change(
         if next == Status::Resolved && open > 0 {
             return invalid("the case has open tasks");
         }
+        if next == Status::Resolved && change.resolution_note.is_none() {
+            let l = found["hazard_likelihood"].as_i64().unwrap_or(0);
+            let s = found["hazard_severity"].as_i64().unwrap_or(0);
+            if l * s >= 16 {
+                return invalid("critical safety hazard requires a resolution note");
+            }
+        }
         if next == Status::Cancelled {
             sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
                 .bind(case)
@@ -928,6 +936,86 @@ async fn apply_case_fields(
         set_major_incident(tx, case, major, actor).await?;
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HazardInput {
+    likelihood: i16,
+    severity: i16,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+fn hazard_band(score: i16) -> &'static str {
+    match score {
+        1..=4 => "low",
+        5..=9 => "moderate",
+        10..=15 => "high",
+        _ => "critical",
+    }
+}
+
+/// Record or update an operational safety & hazard assessment (likelihood x severity)
+/// on a change or incident case.
+async fn assess_hazard(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<HazardInput>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    if !(1..=5).contains(&input.likelihood) || !(1..=5).contains(&input.severity) {
+        return invalid("likelihood and severity must each be between 1 and 5");
+    }
+    let summary = input
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if summary.is_some_and(|s| s.chars().count() > 2000) {
+        return invalid("summary is at most 2000 characters");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, true).await?;
+    if access != Access::Agent {
+        return forbidden("only the owning department may record a safety hazard assessment");
+    }
+    if !matches!(found["kind"].as_str(), Some("change" | "incident")) {
+        return invalid("safety hazard assessment applies to change and incident cases");
+    }
+    let score = input.likelihood * input.severity;
+    let band = hazard_band(score);
+    sqlx::query(
+        "UPDATE cases SET hazard_likelihood = $2, hazard_severity = $3, hazard_summary = $4 \
+         WHERE id = $1",
+    )
+    .bind(case)
+    .bind(input.likelihood)
+    .bind(input.severity)
+    .bind(summary)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.hazard_assessed",
+        &case.to_string(),
+        json!({
+            "likelihood": input.likelihood,
+            "severity": input.severity,
+            "score": score,
+            "band": band,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "likelihood": input.likelihood,
+        "severity": input.severity,
+        "score": score,
+        "band": band,
+    }))
 }
 
 async fn set_major_incident(

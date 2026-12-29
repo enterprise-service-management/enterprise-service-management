@@ -3433,3 +3433,115 @@ async fn starter_packs_install_idempotently_and_open_sml_and_foi_cases() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn operational_safety_hazard_scoring_and_critical_resolution_gate() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "chg", "name": "Power switchover", "department": "it", "kind": "change"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "req", "name": "Mouse", "department": "it", "kind": "request"}),
+    )
+    .await;
+    let req_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "req", "subject": "New mouse"}),
+        )
+        .await;
+    let chg_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "chg", "subject": "Generator cutover"}),
+        )
+        .await;
+    let req_id = req_case["id"].as_str().unwrap();
+    let chg_id = chg_case["id"].as_str().unwrap();
+    let hazard_path = format!("/api/cases/{chg_id}/hazard");
+
+    assert_eq!(
+        w.server
+            .put(&format!("/api/cases/{req_id}/hazard"))
+            .add_header("authorization", &it)
+            .json(&json!({"likelihood": 2, "severity": 2}))
+            .await
+            .status_code(),
+        422
+    );
+    assert_eq!(
+        w.server
+            .put(&hazard_path)
+            .add_header("authorization", &employee)
+            .json(&json!({"likelihood": 2, "severity": 2}))
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .put(&hazard_path)
+            .add_header("authorization", &it)
+            .json(&json!({"likelihood": 6, "severity": 3}))
+            .await
+            .status_code(),
+        422
+    );
+
+    let saved = answer(
+        &w.server
+            .put(&hazard_path)
+            .add_header("authorization", &it)
+            .json(&json!({
+                "likelihood": 4,
+                "severity": 5,
+                "summary": "Clinical ward backup power risk; dual electrician sign-off required."
+            }))
+            .await,
+    );
+    assert_eq!(
+        saved,
+        (
+            200,
+            json!({"likelihood": 4, "severity": 5, "score": 20, "band": "critical"})
+        )
+    );
+
+    let case_path = format!("/api/cases/{chg_id}");
+    assert_eq!(
+        w.server
+            .patch(&case_path)
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved"}))
+            .await
+            .status_code(),
+        422
+    );
+    assert_eq!(
+        w.server
+            .patch(&case_path)
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved", "resolution_note": "Cutover verified on both feeders."}))
+            .await
+            .status_code(),
+        200
+    );
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("Clinical ward backup power"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

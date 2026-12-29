@@ -364,6 +364,23 @@ test("an agent declares a major incident and broadcasts to linked children", asy
   await page.getByRole("button", { name: "Clear major incident" }).click();
 });
 
+test("an agent records a safety hazard assessment on an incident", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/cases/44444444-4444-4444-4444-444444444444");
+  await page.getByLabel("Likelihood (1–5)").selectOption("4");
+  await page.getByLabel("Severity (1–5)").selectOption("5");
+  await page
+    .getByLabel("Safety impact & mitigations (optional)")
+    .fill("Backup generator sign-off needed.");
+  await page.getByRole("button", { name: "Save hazard assessment" }).click();
+  await expect(
+    page.getByText("Safety hazard saved: 20/25 (critical)."),
+  ).toBeVisible();
+  await expect(page.getByText("Hazard 20/25 (critical)")).toBeVisible();
+});
+
 test("an administrator installs a department starter pack", async ({
   page,
 }) => {

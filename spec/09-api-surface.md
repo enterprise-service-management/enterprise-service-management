@@ -43,6 +43,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/cases/{id}/tasks/{key} | the task's department |
 | POST /api/cases/{id}/satisfaction | requester on a resolved or closed case, once (`rating` 1–5) |
 | POST /api/cases/{id}/broadcast | owning department agent on a major incident; broadcasts update (and optional child resolution) to linked own-department cases |
+| PUT /api/cases/{id}/hazard | owning department agent on a change or incident; records likelihood × severity (1–5 each) and enforces a resolution note for critical scores (≥ 16) |
 | GET /api/tasks | ready tasks of the caller's departments, named approvals limited to eligible decision makers |
 | GET /api/approval-cover | caller's current and future arrangements |
 | PUT /api/approval-cover | set or replace own cover in one department |

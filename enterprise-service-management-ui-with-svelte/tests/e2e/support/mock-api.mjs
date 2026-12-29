@@ -461,6 +461,28 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "PUT" && url.pathname.endsWith("/hazard")) {
+        const score = body.likelihood * body.severity;
+        const band =
+          score <= 4
+            ? "low"
+            : score <= 9
+              ? "moderate"
+              : score <= 15
+                ? "high"
+                : "critical";
+        if (url.pathname.includes(resolvableId)) {
+          resolvable.hazard_likelihood = body.likelihood;
+          resolvable.hazard_severity = body.severity;
+          resolvable.hazard_summary = body.summary ?? null;
+        }
+        return send(200, {
+          likelihood: body.likelihood,
+          severity: body.severity,
+          score,
+          band,
+        });
+      }
       if (req.method === "POST" && url.pathname.endsWith("/broadcast")) {
         return send(200, {
           children_updated: 1,

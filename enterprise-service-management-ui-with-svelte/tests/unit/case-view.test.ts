@@ -6,6 +6,7 @@ import {
   canRequestErasure,
   caseCode,
   caseStages,
+  hazardBand,
   initials,
   linkView,
   listPath,
@@ -256,5 +257,9 @@ describe("case workspace header and stages", () => {
       "cancelled",
     ]);
     expect(triageStatusChoices("closed")).toEqual([]);
+    expect(hazardBand(4)).toBe("low");
+    expect(hazardBand(9)).toBe("moderate");
+    expect(hazardBand(12)).toBe("high");
+    expect(hazardBand(20)).toBe("critical");
   });
 });

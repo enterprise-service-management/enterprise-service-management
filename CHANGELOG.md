@@ -121,6 +121,12 @@ HR Starter/Mover/Leaver (cross-department onboarding & offboarding), Facilities 
 Finance & Procurement, and Legal/FOI (20-working-day statutory SLA calendar). Browser tests
 used stand-ins.
 
+Added operational safety & hazard risk scoring (`PUT /api/cases/{id}/hazard` with likelihood ×
+severity 1–5 scoring, risk bands `low`/`moderate`/`high`/`critical`, a resolution-note gate for
+critical scores ≥ 16, and UI assessment controls on change and incident cases). Apply migration
+`20261229000008_safety_hazard.sql` before rollout. Browser tests used stand-ins and a production
+upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical
