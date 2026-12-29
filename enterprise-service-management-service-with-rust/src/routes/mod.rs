@@ -17,6 +17,7 @@ mod insight;
 mod knowledge;
 mod macros;
 mod notifications;
+mod packs;
 mod scim;
 
 /// Offset within the rows visible to the caller. Preserve each route's original page size.
@@ -64,6 +65,7 @@ pub fn all() -> Vec<Routes> {
         notifications::routes(),
         knowledge::routes(),
         macros::routes(),
+        packs::routes(),
         insight::routes(),
         channels::routes(),
         email::routes(),

@@ -1314,6 +1314,57 @@
         }
       }
     },
+    "/api/starter-packs": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listStarterPacks",
+        "summary": "List built-in department starter packs",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/StarterPackSummary" }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/starter-packs/{key}/apply": {
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "applyStarterPack",
+        "summary": "Install a built-in department starter pack idempotently",
+        "description": "Administrator access required. Creates missing departments, workflows, catalogue items and SLA policies without overwriting existing records.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StarterPackResult" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/macros": {
       "get": {
         "tags": ["Cases"],
@@ -2731,6 +2782,42 @@
         "properties": {
           "children_updated": { "type": "integer", "minimum": 0 },
           "children_resolved": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "StarterPackSummary": {
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "department",
+          "restricted",
+          "catalogue_keys",
+          "workflow_keys"
+        ],
+        "properties": {
+          "key": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "department": { "type": "string" },
+          "restricted": { "type": "boolean" },
+          "catalogue_keys": { "type": "array", "items": { "type": "string" } },
+          "workflow_keys": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "StarterPackResult": {
+        "type": "object",
+        "required": [
+          "key",
+          "departments_created",
+          "workflows_created",
+          "catalogue_created"
+        ],
+        "properties": {
+          "key": { "type": "string" },
+          "departments_created": { "type": "integer", "minimum": 0 },
+          "workflows_created": { "type": "integer", "minimum": 0 },
+          "catalogue_created": { "type": "integer", "minimum": 0 }
         }
       },
       "MacroInput": {

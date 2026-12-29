@@ -169,6 +169,18 @@ const gets = {
   [`/api/cases/${archived}`]: closed,
   [`/api/cases/${resolvableId}`]: resolvable,
   "/api/departments": departments,
+  "/api/starter-packs": [
+    {
+      key: "legal",
+      name: "Legal, FOI & Statutory Complaints",
+      description:
+        "Restricted legal review, Freedom of Information (20-working-day statutory SLA) and statutory complaint tracking.",
+      department: "legal",
+      restricted: true,
+      catalogue_keys: ["legal-foi", "legal-complaint", "legal-contract"],
+      workflow_keys: ["foi-statutory"],
+    },
+  ],
   "/api/catalogue": catalogue,
   "/api/workflows": [
     {
@@ -469,6 +481,19 @@ http
           resolvable.major_incident = body.major_incident;
         }
         return send(200, {});
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/starter-packs/") &&
+        url.pathname.endsWith("/apply")
+      ) {
+        const key = url.pathname.split("/")[3];
+        return send(200, {
+          key,
+          departments_created: 1,
+          workflows_created: 1,
+          catalogue_created: 3,
+        });
       }
       if (req.method === "POST" && url.pathname === "/api/macros") {
         const created = {

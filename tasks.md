@@ -73,7 +73,7 @@ once stable), and extracting shared code into `axa` and Lily.
   stage stepper, section bar, avatar activity cards — keeping ESM's top nav bar with no sidebar).
 - [x] Quick kind/work queue filters on `/cases` (`My Work`, `Incidents`, `Requests`, `Problems`,
   `Changes`) without adding a sidebar.
-- [ ] Department starter packs (HR, IT, Facilities, Finance, Legal) to counter initial admin
+- [x] Department starter packs (HR, IT, Facilities, Finance, Legal) to counter initial admin
   setup complexity.
 - [x] Major incident mode with child-incident linking and broadcast updates.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
@@ -94,12 +94,12 @@ facilities, legal and IT).
 ### Service catalogs & structured routing
 *Built: unified active/inactive catalogue, conditional forms, first-match routing rules, four record kinds, approval chains with named approvers and cover.*
 - [ ] Multi-level / chained approval policies (e.g. manager then finance above a threshold, or parallel quorum approvals).
-- [ ] Department starter packs (HR, finance, facilities, legal, IT) with pre-built forms, routing rules and workflows.
+- [x] Department starter packs (HR, finance, facilities, legal, IT) with pre-built forms, routing rules and workflows.
 - [ ] Scheduled/recurring service requests and contract/licence/right-to-work expiry triggers.
 
 ### Cross-departmental workflow automation
 *Built: versioned cross-department DAG workflows with conditions, dependencies, pauseable task deadlines, signed outbound webhooks and SCIM user provisioning.*
-- [ ] Starter, mover and leaver (SML) orchestration packs coordinating HR, identity provisioning, hardware assets and facilities access removal.
+- [x] Starter, mover and leaver (SML) orchestration packs coordinating HR, identity provisioning, hardware assets and facilities access removal.
 - [ ] External system-of-record connectors (HRIS, ERP, CRM, IdP) via signed outbound actions or iPaaS webhooks, with idempotent retries and audit trails (OQ-4).
 - [ ] Sub-case / child-request spawning for complex multi-team requests that need independent lifecycles or SLAs.
 
@@ -147,7 +147,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 ### 3. Operational safety & non-IT enterprise workflows
 - [ ] Built-in operational safety & hazard risk scoring (likelihood × severity / clinical or safety impact gates) embedded in Change Management and Major Incident workflows.
 - [ ] Facilities & field-equipment extensions on the asset register: site/building hierarchy, maintenance windows and physical access clearance checks before dispatch (keeping a full CMDB out of scope, §2).
-- [ ] Ready-to-run shared-services ESM templates: HR onboarding/leavers, identity access, Facilities & Estates maintenance, and Freedom of Information (FOI) / statutory complaint tracking built on the business-day + holiday SLA calendar.
+- [x] Ready-to-run shared-services ESM templates: HR onboarding/leavers, identity access, Facilities & Estates maintenance, and Freedom of Information (FOI) / statutory complaint tracking built on the business-day + holiday SLA calendar.
 
 ### 4. Open-source public-sector economics & procurement readiness
 - [ ] Sovereign deployment kits: published container images, Helm chart and Podman Quadlet / on-premises single-command deployment bundles.

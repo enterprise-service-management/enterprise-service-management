@@ -364,6 +364,21 @@ test("an agent declares a major incident and broadcasts to linked children", asy
   await page.getByRole("button", { name: "Clear major incident" }).click();
 });
 
+test("an administrator installs a department starter pack", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin");
+  await page
+    .getByRole("button", { name: "Install Legal, FOI & Statutory Complaints" })
+    .click();
+  await expect(
+    page.getByText(
+      "Installed Legal, FOI & Statutory Complaints: 1 department(s), 1 workflow(s), 3 catalogue item(s) added.",
+    ),
+  ).toBeVisible();
+});
+
 test("an agent links a case and attaches an asset", async ({
   page,
   request,

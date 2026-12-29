@@ -3342,3 +3342,94 @@ async fn major_incident_broadcasts_updates_and_optionally_resolves_linked_childr
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn starter_packs_install_idempotently_and_open_sml_and_foi_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let employee = w.who("bob", "acme", &[]);
+    let legal = w.who("leila", "acme", &["dept=legal"]);
+
+    // Non-admin cannot list or install starter packs.
+    assert_eq!(w.get(&employee, "/api/starter-packs").await.0, 403);
+    assert_eq!(
+        w.post(&employee, "/api/starter-packs/hr/apply", json!({}))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        w.post(&admin, "/api/starter-packs/unknown/apply", json!({}))
+            .await
+            .0,
+        404
+    );
+
+    let (_, list) = w.get(&admin, "/api/starter-packs").await;
+    assert_eq!(list.as_array().unwrap().len(), 5);
+
+    // Install HR (SML) and Legal (FOI) packs.
+    let hr_res = w.ok(&admin, "/api/starter-packs/hr/apply", json!({})).await;
+    assert_eq!(hr_res["departments_created"], 1); // facilities is new; hr and it already exist
+    assert_eq!(hr_res["workflows_created"], 2);
+    assert_eq!(hr_res["catalogue_created"], 3);
+
+    // Re-applying is idempotent and creates nothing new.
+    let repeat = w.ok(&admin, "/api/starter-packs/hr/apply", json!({})).await;
+    assert_eq!(
+        repeat,
+        json!({"key": "hr", "departments_created": 0, "workflows_created": 0, "catalogue_created": 0})
+    );
+
+    let legal_res = w
+        .ok(&admin, "/api/starter-packs/legal/apply", json!({}))
+        .await;
+    assert_eq!(legal_res["departments_created"], 1);
+    assert_eq!(legal_res["workflows_created"], 1);
+    assert_eq!(legal_res["catalogue_created"], 3);
+
+    // Submitting a starter onboarding case spawns cross-department tasks (HR -> IT & Facilities).
+    let starter = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({
+                "catalogue_key": "hr-starter",
+                "subject": "Onboard Priya",
+                "form": {"person": "Priya Patel", "start_date": "2027-02-01", "site": "Cardiff"}
+            }),
+        )
+        .await;
+    let starter_detail = w
+        .get(
+            &employee,
+            &format!("/api/cases/{}", starter["id"].as_str().unwrap()),
+        )
+        .await
+        .1;
+    assert_eq!(starter_detail["tasks"].as_array().unwrap().len(), 3);
+
+    // Submitting an FOI case is restricted to Legal and gets a resolve_due target.
+    let foi = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({
+                "catalogue_key": "legal-foi",
+                "subject": "FOI 2027-01",
+                "form": {"applicant": "Citizen A", "scope": "Contract spend"}
+            }),
+        )
+        .await;
+    let foi_id = foi["id"].as_str().unwrap();
+    // Outside admin cannot see the restricted Legal FOI case.
+    assert_eq!(w.get(&admin, &format!("/api/cases/{foi_id}")).await.0, 404);
+    let foi_detail = w.get(&legal, &format!("/api/cases/{foi_id}")).await.1;
+    assert_eq!(foi_detail["restricted"], true);
+    assert!(foi_detail["resolve_due"].is_string());
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

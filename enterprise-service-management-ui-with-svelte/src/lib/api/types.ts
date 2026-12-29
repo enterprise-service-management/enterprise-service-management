@@ -181,6 +181,16 @@ export interface AgentMacro {
   created_at: string;
 }
 
+export interface StarterPackSummary {
+  key: string;
+  name: string;
+  description: string;
+  department: string;
+  restricted: boolean;
+  catalogue_keys: string[];
+  workflow_keys: string[];
+}
+
 export interface Webhook {
   id: string;
   url: string;

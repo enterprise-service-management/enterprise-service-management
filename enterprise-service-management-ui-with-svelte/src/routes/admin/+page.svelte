@@ -47,6 +47,28 @@
     }
   }
 
+  async function installPack(packKey: string, packName: string) {
+    busy = true;
+    problem = null;
+    saved = "";
+    try {
+      const res = await api<{
+        departments_created: number;
+        workflows_created: number;
+        catalogue_created: number;
+      }>(`/starter-packs/${encodeURIComponent(packKey)}/apply`, {
+        method: "POST",
+        body: {},
+      });
+      saved = `Installed ${packName}: ${res.departments_created} department(s), ${res.workflows_created} workflow(s), ${res.catalogue_created} catalogue item(s) added.`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function add(event: SubmitEvent) {
     event.preventDefault();
     problem = null;
@@ -148,3 +170,34 @@
     <button type="submit" class="button primary">Add department</button>
   </div>
 </form>
+
+<h2>Starter packs</h2>
+<p>
+  Install ready-to-run department templates (departments, workflows, catalogue
+  forms and default business-hour SLAs). Existing items are kept unchanged.
+</p>
+<div class="stack">
+  {#each data.packs as pack (pack.key)}
+    <article class="card stack">
+      <div class="row">
+        <strong>{pack.name}</strong>
+        <span class="muted">
+          {pack.department}{pack.restricted ? " (restricted)" : ""} ·
+          {pack.catalogue_keys.length} items · {pack.workflow_keys.length}
+          {pack.workflow_keys.length === 1 ? "workflow" : "workflows"}
+        </span>
+      </div>
+      <p>{pack.description}</p>
+      <div>
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          onclick={() => installPack(pack.key, pack.name)}
+        >
+          Install {pack.name}
+        </button>
+      </div>
+    </article>
+  {/each}
+</div>

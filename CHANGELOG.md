@@ -115,6 +115,12 @@ and optional resolution to linked non-terminal child cases owned by the caller's
 Apply migration `20261229000007_major_incident.sql` before rollout. Browser tests used stand-ins
 and a production upgrade was not tested.
 
+Added built-in department starter packs (`GET /api/starter-packs`,
+`POST /api/starter-packs/{key}/apply` and installer on `/admin`) covering IT Service Desk,
+HR Starter/Mover/Leaver (cross-department onboarding & offboarding), Facilities & Estates,
+Finance & Procurement, and Legal/FOI (20-working-day statutory SLA calendar). Browser tests
+used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

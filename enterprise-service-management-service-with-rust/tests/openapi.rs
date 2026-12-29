@@ -140,6 +140,7 @@ fn security_and_request_formats_match_the_service() {
                         | "/api/channels/email/replies/{id}/delivered"
                         | "/api/notifications/{id}/read"
                         | "/api/approval-cover/{id}/revoke"
+                        | "/api/starter-packs/{key}/apply"
                 )
             {
                 assert!(body.is_none(), "{method} {path}");

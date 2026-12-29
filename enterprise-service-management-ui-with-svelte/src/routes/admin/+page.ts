@@ -1,8 +1,15 @@
 import type { PageLoad } from "./$types";
 import { read } from "#lib/api/load.js";
-import type { Department } from "#lib/api/types.js";
+import type { Department, StarterPackSummary } from "#lib/api/types.js";
 
-export const load: PageLoad = async ({ fetch }) => ({
-  title: "Departments",
-  departments: await read<Department[]>(fetch, "/departments"),
-});
+export const load: PageLoad = async ({ fetch }) => {
+  const [departments, packs] = await Promise.all([
+    read<Department[]>(fetch, "/departments"),
+    read<StarterPackSummary[]>(fetch, "/starter-packs"),
+  ]);
+  return {
+    title: "Departments",
+    departments,
+    packs,
+  };
+};

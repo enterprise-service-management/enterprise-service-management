@@ -26,6 +26,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | PUT /api/cases/{id}/legal-hold | admin in the owning department |
 | POST /api/cases/{id}/erase | admin in the owning department |
 | GET, POST /api/workflows | any; admin |
+| GET /api/starter-packs; POST /api/starter-packs/{key}/apply | admin; idempotent installer for built-in department starter packs (`it`, `hr`, `facilities`, `finance`, `legal`) |
 | GET, POST /api/catalogue; DELETE /api/catalogue/{key} | any; admin (`GET ?all=true`, with inactive items: admin; `DELETE` requires department membership when restricted and refuses items with cases with 422) |
 | GET, PUT /api/sla-policies | any; admin |
 | GET, POST /api/assets; PUT /api/assets/{id} | staff; admin (`GET ?all=true`, with retired assets: admin) |

@@ -10,6 +10,7 @@ pub mod deflect;
 pub mod email;
 pub mod extract;
 pub mod form;
+pub mod packs;
 pub mod rules;
 pub mod sla;
 pub mod workflow;

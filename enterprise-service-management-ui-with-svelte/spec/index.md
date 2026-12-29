@@ -21,7 +21,7 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/knowledge` | Read published articles; department staff and administrators add, edit, unpublish and republish articles |
 | `/insight` | Figures per department (including satisfaction average when at least 5 responses exist), assistant counts, status-change bottlenecks (staff) |
 | `/documents` | Paste text, show extracted fields (staff) |
-| `/admin` | List and add departments, set or disable automatic case erasure for own departments with confirmation |
+| `/admin` | List and add departments, install built-in department starter packs (IT, HR/SML, Facilities & Estates, Finance, Legal/FOI), and set or disable automatic case erasure for own departments with confirmation |
 | `/admin/workflows` | Step editor: key, title, department, work or approval with optional approver id, depends-on, conditions, due hours; publishes a new version |
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated; confirms deletion of unused items |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
