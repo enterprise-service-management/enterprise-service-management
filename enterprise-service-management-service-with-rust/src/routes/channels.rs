@@ -57,6 +57,7 @@ async fn email(
         subject: mail.subject,
         description: mail.body,
         form: Map::new(),
+        language: None,
     };
     cases::intake(tx, &caller, &requester, "email", request, retry).await
 }

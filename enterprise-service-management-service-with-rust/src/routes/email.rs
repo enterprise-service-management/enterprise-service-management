@@ -131,6 +131,7 @@ async fn route(
             subject: mail.subject,
             description: mail.body,
             form: serde_json::Map::new(),
+            language: None,
         };
         cases::create(tx, name, &gateway.sub, "email", request).await?
     } else {

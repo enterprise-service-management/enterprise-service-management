@@ -21,6 +21,7 @@ pub(super) fn routes() -> Routes {
         .add("/analytics/process", get(process))
         .add("/analytics/trends", get(trends))
         .add("/analytics/export", get(export_summary))
+        .add("/analytics/language-parity", get(language_parity))
         .add("/audit", get(log))
         .add("/audit/verify", get(verify))
         .add("/documents/extract", post(documents))
@@ -223,6 +224,63 @@ async fn export_summary(
         ],
         csv,
     )))
+}
+
+/// Audit-ready response/resolution parity metrics by case language with small-group
+/// suppression (k >= 5) and restricted-department visibility enforcement.
+async fn language_parity(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    staff(&caller)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object( \
+           'language', c.language, \
+           'breached', EXISTS (SELECT 1 FROM escalations e WHERE e.case_id = c.id AND e.level = 'breach'), \
+           'response_seconds', extract(epoch FROM c.first_response_at - c.created_at)::bigint, \
+           'resolve_seconds', extract(epoch FROM c.resolved_at - c.created_at)::bigint) \
+         FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE $1::jsonb ? d.key OR ($2 AND NOT d.restricted) \
+         ORDER BY c.language",
+    )
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let languages: Vec<Value> = rows
+        .chunk_by(|a, b| a["language"] == b["language"])
+        .map(|group| {
+            let lang = group[0]["language"].clone();
+            let total = group.len();
+            if total < analytics::MIN_SURVEY_GROUP {
+                return json!({
+                    "language": lang,
+                    "suppressed": true,
+                    "total": null,
+                    "breached": null,
+                    "median_response_seconds": null,
+                    "median_resolve_seconds": null,
+                });
+            }
+            let breached = group.iter().filter(|c| c["breached"] == true).count();
+            let resp: Vec<i64> = group
+                .iter()
+                .filter_map(|c| c["response_seconds"].as_i64())
+                .collect();
+            let res: Vec<i64> = group
+                .iter()
+                .filter_map(|c| c["resolve_seconds"].as_i64())
+                .collect();
+            json!({
+                "language": lang,
+                "suppressed": false,
+                "total": total,
+                "breached": breached,
+                "median_response_seconds": analytics::percentile(&resp, 50),
+                "median_resolve_seconds": analytics::percentile(&res, 50),
+            })
+        })
+        .collect();
+    format::json(json!({"languages": languages}))
 }
 
 async fn process(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {

@@ -19,6 +19,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | --- | --- |
 | GET /api/openapi.json | any authenticated caller |
 | GET /api/me | any, includes `unread_notifications` |
+| GET, PUT /api/languages | any; admin (tenant primary and optional secondary official language codes) |
 | GET /api/notifications | caller's inbox, newest first, `limit` 1–200 (default 50) and `offset` (default 0) |
 | POST /api/notifications/{id}/read | recipient with write access, 404 if unseen |
 | GET, POST /api/departments | any; admin |
@@ -53,7 +54,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/macros; PUT, DELETE /api/macros/{id} | staff (own departments or admin); department staff or admin (DELETE: admin) |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |
-| GET /api/analytics/summary, /process, /trends, /export | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json` with small-group suppression) |
+| GET /api/analytics/summary, /process, /trends, /export, /language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |
 | GET /api/audit (`after`), /api/audit/verify | admin |
 | POST /api/channels/email | machine peer (`svc`), parsed JSON |
 | POST /api/channels/email/raw?catalogue_key=… | mail gateway (`svc`), MIME bytes and `X-ESM-Sender` |

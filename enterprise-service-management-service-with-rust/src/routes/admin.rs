@@ -19,6 +19,7 @@ pub(super) fn routes() -> Routes {
     Routes::new()
         .prefix("/api")
         .add("/me", get(me))
+        .add("/languages", get(languages).put(set_languages))
         .add("/departments", get(departments).post(add_department))
         .add("/workflows", get(workflows).post(publish_workflow))
         .add("/catalogue", get(catalogue).post(put_item))
@@ -39,6 +40,79 @@ async fn me(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
         "unread_notifications": unread,
         "sub": caller.sub, "tenant": caller.tenant, "departments": caller.departments, "admin": caller.admin,
     }))
+}
+
+fn valid_lang(code: &str) -> bool {
+    let len = code.len();
+    (2..=5).contains(&len)
+        && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+        && !code.starts_with('-')
+        && !code.ends_with('-')
+}
+
+async fn languages(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (primary, secondary): (String, Option<String>) = sqlx::query_as(
+        "SELECT primary_language, secondary_language FROM tenants WHERE id = current_setting('esm.tenant')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    format::json(json!({
+        "primary_language": primary,
+        "secondary_language": secondary,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LanguageSettings {
+    primary_language: String,
+    #[serde(default)]
+    secondary_language: Option<String>,
+}
+
+async fn set_languages(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(input): Json<LanguageSettings>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let primary = input.primary_language.trim().to_ascii_lowercase();
+    if !valid_lang(&primary) {
+        return invalid("primary_language must be a lowercase language code (e.g. en, cy, fr)");
+    }
+    let secondary = input
+        .secondary_language
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    if let Some(sec) = &secondary {
+        if !valid_lang(sec) {
+            return invalid("secondary_language must be a lowercase language code");
+        }
+        if sec == &primary {
+            return invalid("secondary_language must differ from primary_language");
+        }
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    sqlx::query(
+        "UPDATE tenants SET primary_language = $1, secondary_language = $2 \
+         WHERE id = current_setting('esm.tenant')",
+    )
+    .bind(&primary)
+    .bind(secondary.as_deref())
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "tenant.languages_updated",
+        &caller.tenant,
+        json!({"primary_language": primary, "secondary_language": secondary}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
 }
 
 async fn list(ctx: &AppContext, caller: &Caller, query: &'static str) -> Result<Response> {

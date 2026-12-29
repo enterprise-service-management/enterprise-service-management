@@ -65,6 +65,8 @@ pub(super) struct Request {
     pub description: String,
     #[serde(default)]
     pub form: Map<String, Value>,
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// Creates a case, its tasks, targets and audit entry. Gives the id and number.
@@ -116,11 +118,26 @@ pub(super) async fn create(
     )
     .fetch_one(&mut **tx)
     .await?;
+    let language = match request
+        .language
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        Some(l)
+            if (2..=5).contains(&l.len())
+                && l.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') =>
+        {
+            l
+        }
+        Some(_) => return invalid("language must be a lowercase language code"),
+        None => "en".to_owned(),
+    };
     let now = Timestamp::now();
     let case: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO cases (number, catalogue_item_id, department_id, kind, subject, description, form_data, requester, \
-           queue, priority, status, channel, created_at) \
-         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'new', $11, $12::timestamptz) RETURNING id",
+           queue, priority, status, channel, language, created_at) \
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'new', $11, $12, $13::timestamptz) RETURNING id",
     )
     .bind(number)
     .bind(text("id"))
@@ -133,6 +150,7 @@ pub(super) async fn create(
     .bind(&queue)
     .bind(priority.as_str())
     .bind(channel)
+    .bind(&language)
     .bind(now.to_string())
     .fetch_one(&mut **tx)
     .await?;

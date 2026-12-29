@@ -158,6 +158,59 @@
         }
       }
     },
+    "/api/languages": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "getTenantLanguages",
+        "summary": "Read the tenant's official primary and optional secondary language codes",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "setTenantLanguages",
+        "summary": "Configure the tenant's official primary and optional secondary language pair",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["primary_language"],
+                "properties": {
+                  "primary_language": { "type": "string" },
+                  "secondary_language": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/departments": {
       "get": {
         "tags": ["Administration"],
@@ -1838,6 +1891,26 @@
             "content": {
               "text/csv": { "schema": { "type": "string" } },
               "application/json": { "schema": { "type": "object" } }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/analytics/language-parity": {
+      "get": {
+        "tags": ["Insight"],
+        "operationId": "languageParityAnalytics",
+        "summary": "Response and resolution time parity metrics by case language (suppressed below 5 cases)",
+        "description": "Staff only; respects restricted-department visibility and k >= 5 small-group suppression.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
             }
           },
           "429": { "$ref": "#/components/responses/RateLimited" },

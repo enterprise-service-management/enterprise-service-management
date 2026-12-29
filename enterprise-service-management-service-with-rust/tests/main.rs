@@ -3806,3 +3806,130 @@ async fn postgres_full_text_search_respects_rls_and_never_leaks_restricted_cases
     assert_eq!(other_res["cases"], json!([]));
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn statutory_multilingual_parity_tracks_stale_translations_and_parity_analytics() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    // Configure en / cy bilingual pair.
+    assert_eq!(
+        w.server
+            .put("/api/languages")
+            .add_header("authorization", &employee)
+            .json(&json!({"primary_language": "en", "secondary_language": "cy"}))
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .put("/api/languages")
+            .add_header("authorization", &admin)
+            .json(&json!({"primary_language": "en", "secondary_language": "en"}))
+            .await
+            .status_code(),
+        422
+    );
+    assert_eq!(
+        w.server
+            .put("/api/languages")
+            .add_header("authorization", &admin)
+            .json(&json!({"primary_language": "en", "secondary_language": "cy"}))
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(
+        w.get(&employee, "/api/languages").await,
+        (
+            200,
+            json!({"primary_language": "en", "secondary_language": "cy"})
+        )
+    );
+
+    // Bilingual knowledge article: editing primary text automatically marks translation stale.
+    let made = w
+        .ok(
+            &it,
+            "/api/knowledge",
+            json!({
+                "department": "it",
+                "title": "Password reset",
+                "body": "Use the portal.",
+                "secondary_title": "Ailosod cyfrinair",
+                "secondary_body": "Defnyddiwch y porth."
+            }),
+        )
+        .await;
+    let article_id = made["id"].as_str().unwrap();
+    let art_path = format!("/api/knowledge/{article_id}");
+    assert_eq!(
+        w.server
+            .put(&art_path)
+            .add_header("authorization", &it)
+            .json(&json!({
+                "department": "it",
+                "title": "Password reset v2",
+                "body": "Use the updated portal."
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    let (_, after_primary) = w.get(&it, "/api/knowledge").await;
+    assert_eq!(after_primary[0]["translation_stale"], true);
+    // Updating the secondary translation clears translation_stale.
+    assert_eq!(
+        w.server
+            .put(&art_path)
+            .add_header("authorization", &it)
+            .json(&json!({
+                "department": "it",
+                "title": "Password reset v2",
+                "body": "Use the updated portal.",
+                "secondary_title": "Ailosod cyfrinair v2",
+                "secondary_body": "Defnyddiwch y porth newydd."
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    let (_, after_secondary) = w.get(&it, "/api/knowledge").await;
+    assert_eq!(after_secondary[0]["translation_stale"], false);
+
+    // Language parity analytics: 5 en, 5 cy (reported), 2 fr (suppressed k < 5).
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "help", "name": "Help", "department": "it"}),
+    )
+    .await;
+    for (lang, count) in [("en", 5), ("cy", 5), ("fr", 2)] {
+        for i in 0..count {
+            w.ok(
+                &employee,
+                "/api/requests",
+                json!({"catalogue_key": "help", "subject": format!("{lang} {i}"), "language": lang}),
+            )
+            .await;
+        }
+    }
+    let (status, parity) = w.get(&admin, "/api/analytics/language-parity").await;
+    assert_eq!(status, 200);
+    let langs = parity["languages"].as_array().unwrap();
+    let find = |code: &str| langs.iter().find(|l| l["language"] == code).unwrap();
+    assert_eq!(find("en")["suppressed"], false);
+    assert_eq!(find("en")["total"], 5);
+    assert_eq!(find("cy")["suppressed"], false);
+    assert_eq!(find("cy")["total"], 5);
+    assert_eq!(find("fr")["suppressed"], true);
+    assert_eq!(find("fr")["total"], Value::Null);
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

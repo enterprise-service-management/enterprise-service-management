@@ -150,6 +150,13 @@ catalogue items, published knowledge articles, and visible cases under forced te
 Apply migration `20261229000011_full_text_search.sql` before rollout. Production upgrade was
 not tested.
 
+Added statutory multilingual parity support: tenant official language pair configuration
+(`GET`/`PUT /api/languages`), paired secondary-language fields and automatic
+`translation_stale` detection on knowledge articles, `language` tagging on cases, and
+small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics/language-parity`).
+Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
+secondary-language fields and production upgrade were not built/tested yet.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

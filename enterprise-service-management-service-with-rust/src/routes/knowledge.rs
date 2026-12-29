@@ -87,6 +87,10 @@ struct Article {
     department: String,
     #[serde(default)]
     review_due_at: Option<String>,
+    #[serde(default)]
+    secondary_title: Option<String>,
+    #[serde(default)]
+    secondary_body: Option<String>,
 }
 
 /// An article is written by its department's staff, and is readable by the whole tenant.
@@ -102,16 +106,29 @@ async fn add(
         return invalid("title and body are required");
     }
     let review_due = parse_review_date(a.review_due_at.as_deref())?;
+    let sec_title = a
+        .secondary_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let sec_body = a
+        .secondary_body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let department = department_id(&mut tx, &a.department).await?;
     let id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO knowledge_articles (department_id, title, body, review_due_at) \
-         VALUES ($1, $2, $3, $4::date) RETURNING id",
+        "INSERT INTO knowledge_articles \
+           (department_id, title, body, review_due_at, secondary_title, secondary_body, translation_stale) \
+         VALUES ($1, $2, $3, $4::date, $5, $6, false) RETURNING id",
     )
     .bind(department)
     .bind(&a.title)
     .bind(&a.body)
     .bind(review_due)
+    .bind(sec_title)
+    .bind(sec_body)
     .fetch_one(&mut *tx)
     .await?;
     audit::record(
@@ -135,6 +152,10 @@ struct ArticleUpdate {
     published: Option<bool>,
     #[serde(default)]
     review_due_at: Option<String>,
+    #[serde(default)]
+    secondary_title: Option<String>,
+    #[serde(default)]
+    secondary_body: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -145,6 +166,9 @@ struct ExistingArticle {
     body: String,
     published: bool,
     review_due_at: Option<String>,
+    secondary_title: Option<String>,
+    secondary_body: Option<String>,
+    translation_stale: bool,
 }
 
 /// Edits, unpublishes or republishes an existing article.
@@ -163,7 +187,8 @@ async fn edit(
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let existing: Option<ExistingArticle> = sqlx::query_as(
         "SELECT a.department_id, d.key AS department_key, a.title, a.body, a.published, \
-           to_char(a.review_due_at, 'YYYY-MM-DD') AS review_due_at \
+           to_char(a.review_due_at, 'YYYY-MM-DD') AS review_due_at, \
+           a.secondary_title, a.secondary_body, a.translation_stale \
          FROM knowledge_articles a LEFT JOIN departments d ON d.id = a.department_id \
          WHERE a.id = $1 FOR UPDATE OF a",
     )
@@ -189,22 +214,42 @@ async fn edit(
     } else {
         existing.review_due_at.clone()
     };
-    if (
-        existing.department_id,
-        existing.title.as_str(),
-        existing.body.as_str(),
-        existing.published,
-        existing.review_due_at.as_deref(),
-    ) != (
-        Some(department),
-        title,
-        body,
-        published,
-        next_review.as_deref(),
-    ) {
+    let next_sec_title = match &a.secondary_title {
+        Some(v) => {
+            let t = v.trim();
+            (!t.is_empty()).then(|| t.to_owned())
+        }
+        None => existing.secondary_title.clone(),
+    };
+    let next_sec_body = match &a.secondary_body {
+        Some(v) => {
+            let t = v.trim();
+            (!t.is_empty()).then(|| t.to_owned())
+        }
+        None => existing.secondary_body.clone(),
+    };
+    let primary_changed = existing.title != title || existing.body != body;
+    let secondary_changed =
+        existing.secondary_title != next_sec_title || existing.secondary_body != next_sec_body;
+    let has_secondary = next_sec_title.is_some() || next_sec_body.is_some();
+    let next_stale = if secondary_changed {
+        false
+    } else if primary_changed && has_secondary {
+        true
+    } else {
+        existing.translation_stale
+    };
+    let changed = existing.department_id != Some(department)
+        || primary_changed
+        || existing.published != published
+        || existing.review_due_at != next_review
+        || secondary_changed
+        || existing.translation_stale != next_stale;
+    if changed {
         sqlx::query(
             "UPDATE knowledge_articles \
-             SET department_id = $2, title = $3, body = $4, published = $5, review_due_at = $6::date \
+             SET department_id = $2, title = $3, body = $4, published = $5, review_due_at = $6::date, \
+               secondary_title = $7, secondary_body = $8, translation_stale = $9 \
              WHERE id = $1",
         )
         .bind(id)
@@ -213,6 +258,9 @@ async fn edit(
         .bind(body)
         .bind(published)
         .bind(next_review)
+        .bind(next_sec_title)
+        .bind(next_sec_body)
+        .bind(next_stale)
         .execute(&mut *tx)
         .await?;
         audit::record(
@@ -220,7 +268,7 @@ async fn edit(
             &caller.sub,
             "article.updated",
             &id.to_string(),
-            json!({"department": a.department, "published": published}),
+            json!({"department": a.department, "published": published, "translation_stale": next_stale}),
         )
         .await?;
     }
