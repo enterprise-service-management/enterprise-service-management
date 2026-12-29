@@ -8,13 +8,15 @@ All ten items in [§13](spec/13-tasks.md) and the in-repo small gaps are checked
 limitations. The latest changes add asset register editing and retirement (`PUT /api/assets/{id}`,
 `GET /api/assets?all=true`), webhook editing (`PUT /api/webhooks/{id}`), active user directory
 listing for assignee suggestions (`GET /api/users`), deletion of unused catalogue items
-(`DELETE /api/catalogue/{key}`), and bump the Rust workspace MSRV to `1.99` (`n-2`). Apply
+(`DELETE /api/catalogue/{key}`), the case access inspector (`GET /api/cases/{id}/access`),
+and bump the Rust workspace MSRV to `1.99` (`n-2`). Apply
 `20261229000003_protect_associations.sql` and `20261229000004_asset_retirement.sql` with the
 service's `db migrate` before rollout. See [§6.1](spec/06-functional-requirements.md),
 [§6.3](spec/06-functional-requirements.md), [§6.7](spec/06-functional-requirements.md),
-[§6.8](spec/06-functional-requirements.md) and [§9](spec/09-api-surface.md).
+[§6.8](spec/06-functional-requirements.md), [§6.11](spec/06-functional-requirements.md) and
+[§9](spec/09-api-surface.md).
 
-`PW_PORT=14593 make test` passed locally with 64 Rust tests (including the PostgreSQL
+`PW_PORT=14593 make test` passed locally with 65 Rust tests (including the PostgreSQL
 restore drill), 139 UI unit tests and 29 Chromium tests. The OpenAPI 3.1 validator passed.
 Browser tests used stand-ins. Live UI-to-service edits, live external webhook delivery and a
 production upgrade remain unverified. No deployment or push was made.

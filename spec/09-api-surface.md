@@ -34,6 +34,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/requests | any |
 | GET /api/cases (`status`, `queue`, `mine`) | visible cases, at most 200 |
 | GET, PATCH /api/cases/{id} | §7.2 |
+| GET /api/cases/{id}/access | owning department, or admin on unrestricted cases (`404` if unseen) |
 | POST /api/cases/{id}/comments, /links, /assets | §7.2 |
 | DELETE /api/cases/{id}/links/{to}/{relation} | remove this outgoing link under the access rules in §6.7 |
 | DELETE /api/cases/{id}/assets/{asset} | detach one asset by UUID, administrator in the owning department |

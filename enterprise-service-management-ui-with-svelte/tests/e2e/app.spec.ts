@@ -204,6 +204,11 @@ test("a case offers its actions; a tasks-only restricted case does not", async (
   await expect(
     page.getByText("Named approver is lead. You can decide on their behalf."),
   ).toBeVisible();
+  await page.getByText("Who can see this case", { exact: true }).click();
+  await expect(
+    page.getByText("Owning department it: full access and may work the case."),
+  ).toBeVisible();
+  await expect(page.getByText(/ada covers lead in it until/)).toBeVisible();
   await expect(page.getByText("(internal note)")).toBeVisible();
   await page.getByLabel("Note for Approve laptop").fill("Private draft");
   await page.getByRole("link", { name: "Case 2" }).click();

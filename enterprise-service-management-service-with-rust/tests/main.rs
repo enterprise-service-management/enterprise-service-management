@@ -2698,3 +2698,93 @@ async fn deleting_a_catalogue_item_requires_no_cases_and_protects_restricted_dep
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn case_access_inspector_explains_visibility_without_leaking_restricted_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let requester = w.who("mo", "acme", &[]);
+    let stranger = w.who("sam", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/workflows",
+        json!({"key": "onboard", "name": "Onboarding", "steps": [
+            {"key": "approve", "title": "Approve", "department": "hr", "kind": "approval", "approver": "hana"},
+            {"key": "laptop", "title": "Laptop", "department": "it", "depends_on": ["approve"]},
+        ]}),
+    )
+    .await;
+    let end = (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(4)).to_string();
+    let cover = w
+        .server
+        .put("/api/approval-cover")
+        .add_header("authorization", &hr)
+        .json(&json!({"department": "hr", "deputy": "deputy-hr", "ends_at": end}))
+        .await;
+    assert_eq!(cover.status_code(), 200);
+
+    let made = w
+        .ok(
+            &requester,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": "Ada"}}),
+        )
+        .await;
+    let access_path = format!("/api/cases/{}/access", made["id"].as_str().unwrap());
+
+    // Unseen restricted case returns 404 to strangers and outside administrators.
+    assert_eq!(w.get(&stranger, &access_path).await.0, 404);
+    assert_eq!(w.get(&admin, &access_path).await.0, 404);
+    // Requester and task-only IT agent get 403.
+    assert_eq!(w.get(&requester, &access_path).await.0, 403);
+    assert_eq!(w.get(&it, &access_path).await.0, 403);
+
+    // Owning HR agent sees the full visibility rules and active cover, and the read is audited.
+    let (status, report) = w.get(&hr, &access_path).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["department"], "hr");
+    assert_eq!(report["restricted"], true);
+    assert_eq!(report["requester"], "mo");
+    assert_eq!(report["administrators_see"], false);
+    assert_eq!(
+        report["task_departments"],
+        json!([{"department": "it", "scope": "tasks_only"}])
+    );
+    assert_eq!(report["active_approval_cover"].as_array().unwrap().len(), 1);
+    assert_eq!(report["active_approval_cover"][0]["approver"], "hana");
+    assert_eq!(report["active_approval_cover"][0]["deputy"], "deputy-hr");
+
+    // On an unrestricted IT case, an outside administrator can also inspect access.
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "fault", "name": "Fault", "department": "it"}),
+    )
+    .await;
+    let open = w
+        .ok(
+            &requester,
+            "/api/requests",
+            json!({"catalogue_key": "fault"}),
+        )
+        .await;
+    let open_access = format!("/api/cases/{}/access", open["id"].as_str().unwrap());
+    let (status, open_report) = w.get(&admin, &open_access).await;
+    assert_eq!(status, 200);
+    assert_eq!(open_report["restricted"], false);
+    assert_eq!(open_report["administrators_see"], true);
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(log.as_array().unwrap().iter().any(|e| {
+        e["action"] == "case.read"
+            && e["actor"] == "hana"
+            && e["detail"] == json!({"via": "access_inspector"})
+    }));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

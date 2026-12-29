@@ -75,7 +75,10 @@ Delivery state is in [§14](14-implementation-status.md).
   line. Nothing is stored.
 - **6.10 Audit.** Every change, and each read of a restricted case by anyone but its requester, appends to a per-tenant
   hash chain that can be verified.
-- **6.11 Access.** See §7.2.
+- **6.11 Access.** See §7.2. Owning department agents, and administrators for unrestricted cases,
+  can inspect the visibility rules in effect on a case (owning department, requester, restricted
+  status, task departments and their scope, and active approval cover for named approvals).
+  Inspecting a restricted case is audited as a read.
 - **6.12 Knowledge.** A department's staff write its articles; everyone in the tenant may read them.
 - **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time; assistant
   outcomes; a directly-follows map of status changes ordered by median wait.

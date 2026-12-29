@@ -819,6 +819,29 @@
         }
       }
     },
+    "/api/cases/{id}/access": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "inspectCaseAccess",
+        "summary": "Explain who can see this case and under what scope",
+        "description": "Owning department agents, or administrators on unrestricted cases. An unseen case returns 404. Restricted inspections are audited.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseAccess" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/comments": {
       "post": {
         "tags": ["Cases"],
@@ -2399,6 +2422,47 @@
           }
         },
         "additionalProperties": false
+      },
+      "CaseAccess": {
+        "type": "object",
+        "required": [
+          "department",
+          "restricted",
+          "requester",
+          "administrators_see",
+          "task_departments",
+          "active_approval_cover"
+        ],
+        "properties": {
+          "department": { "type": "string" },
+          "restricted": { "type": "boolean" },
+          "requester": { "type": "string" },
+          "administrators_see": { "type": "boolean" },
+          "task_departments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["department", "scope"],
+              "properties": {
+                "department": { "type": "string" },
+                "scope": { "type": "string", "enum": ["tasks_only", "read_only"] }
+              }
+            }
+          },
+          "active_approval_cover": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["department", "approver", "deputy", "ends_at"],
+              "properties": {
+                "department": { "type": "string" },
+                "approver": { "type": "string" },
+                "deputy": { "type": "string" },
+                "ends_at": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
       },
       "CaseChange": {
         "type": "object",

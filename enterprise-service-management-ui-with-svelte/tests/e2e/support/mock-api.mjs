@@ -225,6 +225,21 @@ const gets = {
     { user_name: "sam", display_name: "Sam Taylor" },
   ],
   [`/api/cases/${id}`]: full,
+  [`/api/cases/${id}/access`]: {
+    department: "it",
+    restricted: false,
+    requester: "bob",
+    administrators_see: true,
+    task_departments: [],
+    active_approval_cover: [
+      {
+        department: "it",
+        approver: "lead",
+        deputy: "ada",
+        ends_at: "2027-01-06T17:00:00Z",
+      },
+    ],
+  },
   [`/api/cases/${restricted}`]: tasksOnly,
   "/api/tasks": [{ ...task, case_number: 1, approver: "lead" }],
   "/api/knowledge": [

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { goto, invalidateAll } from "$app/navigation";
   import { api, messageOf, submissionKeys } from "#lib/api/client.js";
-  import type { Priority, Relation, Status, Task } from "#lib/api/types.js";
+  import type {
+    CaseAccess,
+    Priority,
+    Relation,
+    Status,
+    Task,
+  } from "#lib/api/types.js";
   import {
     assignmentChange,
     canComment,
@@ -41,6 +47,27 @@
   let notes = $state<Record<string, string>>({});
   let problem = $state<string | null>(null);
   let busy = $state(false);
+
+  const canInspectAccess = $derived(
+    found.can_work || Boolean(me?.admin && !found.restricted),
+  );
+  let accessReport = $state<CaseAccess | null>(null);
+  let accessLoading = $state(false);
+  let accessProblem = $state<string | null>(null);
+
+  async function loadAccess(event: Event) {
+    const details = event.currentTarget as HTMLDetailsElement;
+    if (!details.open || accessReport || accessLoading) return;
+    accessLoading = true;
+    accessProblem = null;
+    try {
+      accessReport = await api<CaseAccess>(`/cases/${found.id}/access`);
+    } catch (e) {
+      accessProblem = messageOf(e);
+    } finally {
+      accessLoading = false;
+    }
+  }
 
   const keys = submissionKeys();
 
@@ -207,6 +234,48 @@
     The clock stops while the case waits. The times above move on when work
     resumes.
   </p>
+{/if}
+
+{#if canInspectAccess}
+  <details class="card" ontoggle={loadAccess}>
+    <summary>Who can see this case</summary>
+    {#if accessLoading}
+      <p>Checking access rules…</p>
+    {:else if accessProblem}
+      <ErrorNotice message={accessProblem} />
+    {:else if accessReport}
+      <ul>
+        <li>
+          Owning department <strong>{accessReport.department}</strong>: full
+          access and may work the case.
+        </li>
+        <li>
+          Requester <strong>{accessReport.requester}</strong>: everything except
+          internal notes.
+        </li>
+        <li>
+          Administrators outside {accessReport.department}: {accessReport.administrators_see
+            ? "read-only access."
+            : "no access (restricted department)."}
+        </li>
+        {#each accessReport.task_departments as entry (entry.department)}
+          <li>
+            Task department <strong>{entry.department}</strong>: {entry.scope ===
+            "tasks_only"
+              ? "heading and own tasks only (restricted)."
+              : "read-only access."}
+          </li>
+        {/each}
+        {#each accessReport.active_approval_cover as cover (`${cover.department}-${cover.approver}-${cover.deputy}`)}
+          <li>
+            Active approval cover: <strong>{cover.deputy}</strong> covers
+            <strong>{cover.approver}</strong> in {cover.department} until
+            {dateTime(cover.ends_at)}.
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </details>
 {/if}
 
 {#if found.description}

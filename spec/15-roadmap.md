@@ -15,7 +15,7 @@ agent, telephony), included AI with the customer's own model tenant for data res
 | Approval bound to what was approved | FreeITSM | Built (content is fixed) |
 | Starter packs per department | Request Tracker | Onboarding demo data only |
 | View-only referral to another department | osTicket | Partly: task-only view |
-| "Why can this person see this?" inspector | Request Tracker | Planned |
+| "Why can this person see this?" inspector | Request Tracker | Built (case visibility rules and active approval cover; no directory group lookup) |
 | Starter, mover and leaver packs with access removal | FreeITSM | Planned |
 | Delegation and substitute chains | Zammad | Direct approval cover built. No chains |
 | Triggers, schedules and agent macros | Zammad | Planned |

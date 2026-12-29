@@ -35,6 +35,7 @@ pub(super) fn routes() -> Routes {
         .add("/requests", post(submit))
         .add("/cases", get(list))
         .add("/cases/{id}", get(show).patch(change))
+        .add("/cases/{id}/access", get(inspect_access))
         .add("/cases/{id}/comments", post(comment))
         .add("/cases/{id}/links", post(associations::link))
         .add(
@@ -604,6 +605,70 @@ async fn show(
     found["assets"] = assets.into();
     found["can_work"] = (access == Access::Agent).into();
     format::json(found)
+}
+
+/// Explains the visibility rules in effect for a case (§6.11, §7.2).
+async fn inspect_access(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, false).await?;
+    if !matches!(access, Access::Agent | Access::Observer) {
+        return forbidden("only the owning department or an administrator may inspect case access");
+    }
+    let restricted = found["restricted"] == true;
+    let department = found["department"].as_str().unwrap_or_default().to_owned();
+    let requester = found["requester"].as_str().unwrap_or_default().to_owned();
+    let task_scope = if restricted {
+        "tasks_only"
+    } else {
+        "read_only"
+    };
+    let task_departments: Vec<Value> = sqlx::query_scalar(
+        "SELECT DISTINCT td.key FROM tasks t JOIN departments td ON td.id = t.department_id \
+         WHERE t.case_id = $1 AND td.key <> $2 ORDER BY td.key",
+    )
+    .bind(case)
+    .bind(&department)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|dept: String| json!({"department": dept, "scope": task_scope}))
+    .collect();
+    let active_approval_cover: Vec<Value> = sqlx::query_scalar(
+        "SELECT DISTINCT jsonb_build_object('department', td.key, 'approver', t.approver, \
+           'deputy', a.deputy, 'ends_at', a.ends_at) \
+         FROM tasks t JOIN departments td ON td.id = t.department_id \
+         JOIN approval_cover a ON a.department_id = t.department_id AND a.delegator = t.approver \
+         WHERE t.case_id = $1 AND t.kind = 'approval' AND t.approver IS NOT NULL \
+           AND a.starts_at <= statement_timestamp() AND statement_timestamp() < a.ends_at \
+         ORDER BY 1",
+    )
+    .bind(case)
+    .fetch_all(&mut *tx)
+    .await?;
+    if restricted {
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "case.read",
+            &case.to_string(),
+            json!({"via": "access_inspector"}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    format::json(json!({
+        "department": department,
+        "restricted": restricted,
+        "requester": requester,
+        "administrators_see": !restricted,
+        "task_departments": task_departments,
+        "active_approval_cover": active_approval_cover,
+    }))
 }
 
 #[derive(Deserialize, Serialize)]

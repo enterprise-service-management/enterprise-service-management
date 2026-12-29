@@ -176,6 +176,20 @@ export interface Webhook {
   events: string[];
 }
 
+export interface CaseAccess {
+  department: string;
+  restricted: boolean;
+  requester: string;
+  administrators_see: boolean;
+  task_departments: { department: string; scope: "tasks_only" | "read_only" }[];
+  active_approval_cover: {
+    department: string;
+    approver: string;
+    deputy: string;
+    ends_at: string;
+  }[];
+}
+
 export interface CaseDetail {
   legal_hold?: boolean;
   id: string;
