@@ -14,10 +14,19 @@
   let item = $state(emptyItem());
   let problem = $state<string | null>(null);
   let saved = $state("");
+  let busy = $state(false);
 
   const fieldKeys = $derived(item.form.map((f) => f.key).filter(Boolean));
   const workflows = $derived([...new Set(data.workflows.map((w) => w.key))]);
   const priorities = ["low", "normal", "high", "urgent"];
+
+  function canDelete(existing: CatalogueItem): boolean {
+    const dept = data.departments.find((d) => d.key === existing.department);
+    return (
+      !dept?.restricted ||
+      Boolean(data.me?.departments.includes(existing.department))
+    );
+  }
 
   function edit(existing: CatalogueItem) {
     item = itemDraft(existing);
@@ -25,8 +34,33 @@
     problem = null;
   }
 
+  async function remove(existing: CatalogueItem) {
+    if (
+      !confirm(
+        `Delete "${existing.name}"? Only unused catalogue items can be deleted.`,
+      )
+    )
+      return;
+    busy = true;
+    problem = null;
+    saved = "";
+    try {
+      await api(`/catalogue/${encodeURIComponent(existing.key)}`, {
+        method: "DELETE",
+      });
+      if (item.key === existing.key) item = emptyItem();
+      saved = `Deleted ${existing.name}.`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    busy = true;
     problem = null;
     saved = "";
     try {
@@ -36,6 +70,8 @@
       await invalidateAll();
     } catch (e) {
       problem = messageOf(e);
+    } finally {
+      busy = false;
     }
   }
 </script>
@@ -47,9 +83,24 @@
       {existing.name} ({existing.department_name}){existing.active
         ? ""
         : ", inactive"}
-      <button type="button" class="button" onclick={() => edit(existing)}>
+      <button
+        type="button"
+        class="button"
+        disabled={busy}
+        onclick={() => edit(existing)}
+      >
         Edit {existing.name}
       </button>
+      {#if canDelete(existing)}
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          onclick={() => remove(existing)}
+        >
+          Delete {existing.name}
+        </button>
+      {/if}
     </li>
   {:else}
     <li>No items yet.</li>

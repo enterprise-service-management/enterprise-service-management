@@ -367,6 +367,37 @@
         }
       }
     },
+    "/api/catalogue/{key}": {
+      "delete": {
+        "tags": ["Administration"],
+        "operationId": "removeCatalogueItem",
+        "summary": "Delete an unused catalogue item",
+        "description": "Administrator access required; restricted departments also require department membership. Items referenced by cases return 422.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/sla-policies": {
       "get": {
         "tags": ["Administration"],

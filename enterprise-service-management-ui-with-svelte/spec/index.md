@@ -22,7 +22,7 @@ Retry-After and Idempotent-Replayed.
 | `/documents` | Paste text, show extracted fields (staff) |
 | `/admin` | List and add departments, set or disable automatic case erasure for own departments with confirmation |
 | `/admin/workflows` | Step editor: key, title, department, work or approval with optional approver id, depends-on, conditions, due hours; publishes a new version |
-| `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated |
+| `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated; confirms deletion of unused items |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
 | `/admin/assets` | List (including retired), register, edit, retire and reactivate assets (ordered by tag) |
 | `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks |

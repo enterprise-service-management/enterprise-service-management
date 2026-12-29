@@ -449,7 +449,7 @@ test("an administrator registers and edits an asset", async ({
   });
 });
 
-test("an inactive catalogue item can be seen and reactivated", async ({
+test("an inactive catalogue item can be seen, reactivated and deleted when unused", async ({
   page,
   request,
 }) => {
@@ -461,14 +461,34 @@ test("an inactive catalogue item can be seen and reactivated", async ({
   await expect(page.getByText("Old item")).toHaveCount(0);
   await page.goto("/admin/catalogue");
   await expect(page.getByText("(Human resources), inactive")).toBeVisible();
+  // ada is not in restricted hr, so Delete is not offered for hr items.
+  await expect(
+    page.getByRole("button", { name: "Delete Old item" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Old item" }).click();
   await page.getByLabel("Active", { exact: true }).check();
   await page.getByRole("button", { name: "Save item" }).click();
   await expect(page.getByRole("status")).toContainText("Saved Old item.");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete Unused IT item" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Deleted Unused IT item.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Delete Unused IT item" }),
+  ).toHaveCount(0);
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(
     seen.findLast((s: { path: string }) => s.path === "/api/catalogue")?.body,
   ).toMatchObject({ key: "old", active: true });
+  expect(seen).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        method: "DELETE",
+        path: "/api/catalogue/unused-it",
+      }),
+    ]),
+  );
 });
 
 test("an administrator adds, edits and removes a webhook", async ({

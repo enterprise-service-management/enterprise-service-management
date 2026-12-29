@@ -67,6 +67,10 @@ Staff can list active provisioned users (`GET /api/users`, user names and displa
 and the case assignment field suggests them by name while still accepting any subject id.
 Browser tests used stand-ins.
 
+Administrators can delete unused catalogue items (`DELETE /api/catalogue/{key}`). Restricted
+departments also require department membership so outside administrators cannot probe whether
+cases exist. Items referenced by cases return 422. Browser tests used stand-ins.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

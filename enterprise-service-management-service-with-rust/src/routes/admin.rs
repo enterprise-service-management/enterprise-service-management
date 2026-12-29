@@ -22,6 +22,7 @@ pub(super) fn routes() -> Routes {
         .add("/departments", get(departments).post(add_department))
         .add("/workflows", get(workflows).post(publish_workflow))
         .add("/catalogue", get(catalogue).post(put_item))
+        .add("/catalogue/{key}", delete(remove_item))
         .add("/sla-policies", get(policies).put(put_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
@@ -282,6 +283,55 @@ async fn put_item(
     .await?;
     tx.commit().await?;
     format::json(json!({"key": item.key}))
+}
+
+/// Deletes an unused catalogue item. Restricted departments also require membership so callers
+/// outside the department cannot probe whether restricted cases exist.
+async fn remove_item(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(key): Path<String>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let mut tx = db::begin_retention(&ctx.db, &caller.tenant).await?;
+    let existing: Option<(uuid::Uuid, String, bool)> = sqlx::query_as(
+        "SELECT c.id, d.key, d.restricted FROM catalogue_items c \
+         JOIN departments d ON d.id = c.department_id WHERE c.key = $1 FOR UPDATE OF c",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((id, department, restricted)) = existing else {
+        return Err(Error::NotFound);
+    };
+    if restricted && !caller.works_in(&department) {
+        return crate::auth::forbidden(
+            "only an administrator in a restricted department may delete its catalogue items",
+        );
+    }
+    let deleted = sqlx::query("DELETE FROM catalogue_items WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
+    match deleted {
+        Ok(_) => {}
+        Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23503") => {
+            return invalid(
+                "this catalogue item is used by existing cases; mark it inactive instead",
+            );
+        }
+        Err(err) => return Err(err.into()),
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "catalogue.deleted",
+        &key,
+        json!({"department": department}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::empty_json()
 }
 
 async fn policies(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {

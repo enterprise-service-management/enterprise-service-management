@@ -265,6 +265,17 @@ const gets = {
   "/api/audit/verify": { intact: true, entries: 1 },
 };
 
+const adminExtras = [
+  { ...catalogue[0], key: "old", name: "Old item", active: false },
+  {
+    ...catalogue[0],
+    key: "unused-it",
+    name: "Unused IT item",
+    department: "it",
+    department_name: "Information technology",
+    active: false,
+  },
+];
 let seen = [];
 const covers = new Map();
 const readBy = new Set();
@@ -364,10 +375,7 @@ http
           url.pathname === "/api/catalogue" &&
           url.searchParams.get("all") === "true"
         )
-          return send(200, [
-            ...catalogue,
-            { ...catalogue[0], key: "old", name: "Old item", active: false },
-          ]);
+          return send(200, [...catalogue, ...adminExtras]);
         // A queue long enough for two pages.
         if (url.searchParams.get("queue") === "busy") {
           const all = Array.from({ length: 60 }, (_, i) => ({
@@ -386,6 +394,15 @@ http
       }
       if (req.method === "PUT" && url.pathname === `/api/assets/${laptop.id}`) {
         Object.assign(laptop, body);
+        return send(200, {});
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/catalogue/")
+      ) {
+        const key = url.pathname.slice("/api/catalogue/".length);
+        const index = adminExtras.findIndex((item) => item.key === key);
+        if (index !== -1) adminExtras.splice(index, 1);
         return send(200, {});
       }
       if (req.method === "PUT" && url.pathname.startsWith("/api/webhooks/")) {

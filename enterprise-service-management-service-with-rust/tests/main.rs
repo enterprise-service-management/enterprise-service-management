@@ -2621,3 +2621,80 @@ async fn staff_can_list_active_users_without_emails_or_other_tenants() {
     assert_eq!(w.get(&staff, "/api/users?limit=501").await.0, 422);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn deleting_a_catalogue_item_requires_no_cases_and_protects_restricted_departments() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let outside_admin = w.who("ada", "acme", &["access=admin"]);
+    let hr_admin = w.who("hana", "acme", &["access=admin", "dept=hr"]);
+    let staff = w.who("sam", "acme", &["dept=it"]);
+    let other = w.who("gus", "globex", &["access=admin", "dept=hr"]);
+
+    w.ok(
+        &outside_admin,
+        "/api/catalogue",
+        json!({"key": "temp-it", "name": "Temp IT", "department": "it"}),
+    )
+    .await;
+    w.ok(
+        &outside_admin,
+        "/api/catalogue",
+        json!({"key": "temp-hr", "name": "Temp HR", "department": "hr"}),
+    )
+    .await;
+    w.ok(
+        &hr_admin,
+        "/api/requests",
+        json!({"catalogue_key": "new-starter", "form": {"name": "Al"}}),
+    )
+    .await;
+
+    let remove = async |who: &str, key: &str| {
+        w.server
+            .delete(&format!("/api/catalogue/{key}"))
+            .add_header("authorization", who)
+            .await
+            .status_code()
+            .as_u16()
+    };
+
+    assert_eq!(remove(&staff, "temp-it").await, 403);
+    assert_eq!(remove(&other, "temp-it").await, 404);
+    assert_eq!(remove(&outside_admin, "missing").await, 404);
+    // An admin outside restricted HR gets 403 on both used and unused HR items (no case existence leak).
+    assert_eq!(remove(&outside_admin, "new-starter").await, 403);
+    assert_eq!(remove(&outside_admin, "temp-hr").await, 403);
+    // An admin inside HR gets 422 for the used item and 200 for the unused one.
+    assert_eq!(remove(&hr_admin, "new-starter").await, 422);
+    assert_eq!(remove(&hr_admin, "temp-hr").await, 200);
+    // Unrestricted IT item can be deleted by any admin when unused.
+    assert_eq!(remove(&outside_admin, "temp-it").await, 200);
+    assert_eq!(remove(&outside_admin, "temp-it").await, 404);
+
+    let (_, listed) = w.get(&outside_admin, "/api/catalogue?all=true").await;
+    let keys: Vec<_> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["key"].as_str())
+        .collect();
+    assert_eq!(keys, ["new-starter"]);
+
+    let log = w.get(&outside_admin, "/api/audit").await.1;
+    assert_eq!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == "catalogue.deleted")
+            .count(),
+        2
+    );
+    assert_eq!(
+        w.get(&outside_admin, "/api/audit/verify").await.1["intact"],
+        true
+    );
+    w.database.close().await;
+}
