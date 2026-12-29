@@ -60,8 +60,10 @@ Delivery state is in [§14](14-implementation-status.md).
   all links and asset attachments
   on the held case (§6.15). Audit each addition and removal once, recording both ids and,
   for links, the relation.
-- **6.8 Integrations.** An administrator adds and removes webhooks; the signing secret is shown once, and removal
-  also drops undelivered events. Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
+- **6.8 Integrations.** An administrator adds, edits and removes webhooks; the signing secret is
+  shown once and kept on edits. Removal drops undelivered events, and editing drops undelivered
+  events for unsubscribed event kinds while redirecting remaining pending events to the updated URL.
+  Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
   ids only. SCIM 2.0 user provisioning.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
   line. Nothing is stored.

@@ -25,7 +25,7 @@ Retry-After and Idempotent-Replayed.
 | `/admin/catalogue` | Item editor: form fields with conditions, routing rules, workflow, priority, active; lists inactive items so they can be reactivated |
 | `/admin/sla` | List and set policies, with optional working hours and local holiday dates |
 | `/admin/assets` | List, register and edit assets (ordered by tag) |
-| `/admin/webhooks` | List, add (secret shown once) and remove webhooks |
+| `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.
@@ -52,7 +52,7 @@ Case list filters follow the URL when moving through browser history.
 - Languages other than English.
 - Choosing an assignee by name. The case to link is picked from the case
   list, so from the first 200 cases it returns.
-- Retiring assets; editing a webhook.
+- Retiring assets.
 - Charts or a drawn process map (insight is tables).
 - No table export. Only the case list has filters.
 - An unsaved-changes warning in the editors.

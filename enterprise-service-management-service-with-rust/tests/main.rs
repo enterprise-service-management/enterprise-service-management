@@ -2357,3 +2357,134 @@ async fn editing_an_asset_preserves_its_id_attachments_and_tenant_isolation() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn editing_a_webhook_keeps_its_secret_and_drops_unsubscribed_outbox_events() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin", "dept=hr"]);
+    let staff = w.who("sam", "acme", &["dept=hr"]);
+    let other = w.who("gus", "globex", &["access=admin"]);
+
+    let made = w
+        .ok(
+            &admin,
+            "/api/webhooks",
+            json!({
+                "url": "https://hooks.example.org/v1",
+                "events": ["case.created", "case.status_changed"]
+            }),
+        )
+        .await;
+    let id = made["id"].as_str().unwrap();
+    let secret = made["secret"].as_str().unwrap();
+
+    // Queue both a case.created and a case.status_changed event in outbox.
+    let case = w
+        .ok(
+            &admin,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "form": {"name": "Al"}}),
+        )
+        .await;
+    let case_path = format!("/api/cases/{}", case["id"].as_str().unwrap());
+    let moved = w
+        .server
+        .patch(&case_path)
+        .add_header("authorization", &admin)
+        .json(&json!({"status": "in_progress"}))
+        .await;
+    assert_eq!(moved.status_code(), 200);
+
+    let edit = async |who: &str, target: &str, body: Value| {
+        answer(
+            &w.server
+                .put(&format!("/api/webhooks/{target}"))
+                .add_header("authorization", who)
+                .json(&body)
+                .await,
+        )
+    };
+    let next = json!({
+        "url": " https://hooks.example.org/v2 ",
+        "events": ["case.created", "case.created"]
+    });
+    assert_eq!(edit(&staff, id, next.clone()).await.0, 403);
+    assert_eq!(edit(&other, id, next.clone()).await.0, 404);
+    assert_eq!(edit(&admin, "not-a-uuid", next.clone()).await.0, 404);
+    assert_eq!(
+        edit(
+            &admin,
+            id,
+            json!({"url": "ftp://hooks.example.org/v2", "events": ["case.created"]})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        edit(
+            &admin,
+            id,
+            json!({"url": "https://hooks.example.org/v2", "events": []})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        edit(
+            &admin,
+            id,
+            json!({"url": "https://hooks.example.org/v2", "events": ["unknown.event"]})
+        )
+        .await
+        .0,
+        422
+    );
+
+    assert_eq!(edit(&admin, id, next.clone()).await, (200, json!({})));
+    assert_eq!(edit(&admin, id, next).await, (200, json!({})));
+
+    let (_, listed) = w.get(&admin, "/api/webhooks").await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], id);
+    assert_eq!(listed[0]["url"], "https://hooks.example.org/v2");
+    assert_eq!(listed[0]["events"], json!(["case.created"]));
+    assert!(listed[0].get("secret").is_none());
+
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let stored_secret: String =
+        sqlx::query_scalar("SELECT secret FROM webhooks WHERE id = $1::uuid")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(stored_secret, secret);
+    let queued: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM outbox WHERE webhook_id = $1::uuid AND delivered_at IS NULL ORDER BY kind",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(queued, ["case.created"]);
+    drop(tx);
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert_eq!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["action"] == "webhook.updated"
+                && e["subject"] == id
+                && e["detail"] == json!({"events": ["case.created"]}))
+            .count(),
+        1
+    );
+    assert!(!log.to_string().contains("hooks.example.org"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

@@ -26,7 +26,7 @@ pub(super) fn routes() -> Routes {
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
         .add("/webhooks", get(webhooks).post(add_webhook))
-        .add("/webhooks/{id}", delete(remove_webhook))
+        .add("/webhooks/{id}", put(edit_webhook).delete(remove_webhook))
 }
 
 async fn me(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
@@ -481,26 +481,38 @@ const EVENTS: [&str; 5] = [
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewWebhook {
+struct WebhookInput {
     url: String,
     events: Vec<String>,
 }
 
-/// The signing secret is returned once.
-async fn add_webhook(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Json(hook): Json<NewWebhook>,
-) -> Result<Response> {
-    caller.require_admin()?;
-    if !(hook.url.starts_with("https://")
-        || (!ctx.environment.is_production_like() && hook.url.starts_with("http://")))
+fn validate_webhook(ctx: &AppContext, hook: WebhookInput) -> Result<(String, Vec<String>)> {
+    let url = hook.url.trim().to_owned();
+    if !(url.starts_with("https://")
+        || (!ctx.environment.is_production_like() && url.starts_with("http://")))
     {
         return invalid("the url must be https");
     }
     if hook.events.is_empty() || hook.events.iter().any(|e| !EVENTS.contains(&e.as_str())) {
         return invalid(format!("events must be from: {}", EVENTS.join(", ")));
     }
+    let mut events = Vec::with_capacity(hook.events.len());
+    for event in hook.events {
+        if !events.contains(&event) {
+            events.push(event);
+        }
+    }
+    Ok((url, events))
+}
+
+/// The signing secret is returned once.
+async fn add_webhook(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(hook): Json<WebhookInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let (url, events) = validate_webhook(&ctx, hook)?;
     let mut key = [0_u8; 32];
     getrandom::fill(&mut key).map_err(|e| Error::string(&e.to_string()))?;
     let secret = format!(
@@ -511,9 +523,9 @@ async fn add_webhook(
     let id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO webhooks (url, secret, events) VALUES ($1, $2, $3) RETURNING id",
     )
-    .bind(&hook.url)
+    .bind(&url)
     .bind(&secret)
-    .bind(Value::from(hook.events.clone()))
+    .bind(Value::from(events.clone()))
     .fetch_one(&mut *tx)
     .await?;
     audit::record(
@@ -521,11 +533,59 @@ async fn add_webhook(
         &caller.sub,
         "webhook.created",
         &id.to_string(),
-        json!({"events": hook.events}),
+        json!({"events": events}),
     )
     .await?;
     tx.commit().await?;
     format::json(json!({"id": id, "secret": secret}))
+}
+
+/// Updates URL and subscribed events while keeping the existing signing secret.
+async fn edit_webhook(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(hook): Json<WebhookInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let id = parse_id(&id)?;
+    let (url, events) = validate_webhook(&ctx, hook)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let existing: Option<(String, Value)> =
+        sqlx::query_as("SELECT url, events FROM webhooks WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((old_url, old_events)) = existing else {
+        return Err(Error::NotFound);
+    };
+    let new_events = Value::from(events.clone());
+    if old_url != url || old_events != new_events {
+        sqlx::query("UPDATE webhooks SET url = $2, events = $3 WHERE id = $1")
+            .bind(id)
+            .bind(&url)
+            .bind(&new_events)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM outbox WHERE webhook_id = $1 AND delivered_at IS NULL \
+             AND NOT ($2::jsonb ? kind)",
+        )
+        .bind(id)
+        .bind(&new_events)
+        .execute(&mut *tx)
+        .await?;
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "webhook.updated",
+            &id.to_string(),
+            json!({"events": events}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    format::empty_json()
 }
 
 /// Stops deliveries to a webhook, including those still waiting.

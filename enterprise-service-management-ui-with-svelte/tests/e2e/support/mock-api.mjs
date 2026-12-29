@@ -378,6 +378,13 @@ http
         Object.assign(laptop, body);
         return send(200, {});
       }
+      if (req.method === "PUT" && url.pathname.startsWith("/api/webhooks/")) {
+        const id = url.pathname.slice("/api/webhooks/".length);
+        const hook = gets["/api/webhooks"].find((w) => w.id === id);
+        if (!hook) return send(404, { detail: "not found" });
+        Object.assign(hook, body);
+        return send(200, {});
+      }
       if (url.pathname === "/api/webhooks")
         return send(200, { id: "w2", secret: "whsec_dGVzdA==" });
       if (url.pathname === "/api/requests") {

@@ -15,12 +15,29 @@
     "approval.decided",
     "sla.escalated",
   ];
+  let editing = $state<string | null>(null);
   let url = $state("");
   let chosen = $state<string[]>([]);
   let secret = $state("");
   let problem = $state<string | null>(null);
   let saved = $state("");
   let busy = $state(false);
+
+  function edit(hook: Webhook) {
+    editing = hook.id;
+    url = hook.url;
+    chosen = [...hook.events];
+    secret = "";
+    problem = null;
+    saved = "";
+  }
+
+  function reset() {
+    editing = null;
+    url = "";
+    chosen = [];
+    problem = null;
+  }
 
   async function run(work: () => Promise<void>) {
     busy = true;
@@ -36,18 +53,23 @@
     }
   }
 
-  async function add(event: SubmitEvent) {
+  async function save(event: SubmitEvent) {
     event.preventDefault();
     secret = "";
     await run(async () => {
-      const made = await api<{ id: string; secret: string }>("/webhooks", {
-        method: "POST",
-        body: { url: url.trim(), events: $state.snapshot(chosen) },
-      });
-      secret = made.secret;
-      saved = "Webhook added.";
-      url = "";
-      chosen = [];
+      const body = { url: url.trim(), events: $state.snapshot(chosen) };
+      if (editing) {
+        await api(`/webhooks/${editing}`, { method: "PUT", body });
+        saved = "Webhook saved.";
+      } else {
+        const made = await api<{ id: string; secret: string }>("/webhooks", {
+          method: "POST",
+          body,
+        });
+        secret = made.secret;
+        saved = "Webhook added.";
+      }
+      reset();
     });
   }
 
@@ -56,6 +78,7 @@
     secret = "";
     await run(async () => {
       await api(`/webhooks/${hook.id}`, { method: "DELETE" });
+      if (editing === hook.id) reset();
       saved = "Webhook removed.";
     });
   }
@@ -87,15 +110,26 @@
       {#each data.webhooks as hook (hook.id)}
         <tr>
           <th scope="row">{hook.url}</th><td>{hook.events.join(", ")}</td><td>
-            <button
-              type="button"
-              class="button"
-              disabled={busy}
-              aria-label="Remove {hook.url}"
-              onclick={() => remove(hook)}
-            >
-              Remove
-            </button>
+            <div class="row">
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                aria-label="Edit {hook.url}"
+                onclick={() => edit(hook)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                aria-label="Remove {hook.url}"
+                onclick={() => remove(hook)}
+              >
+                Remove
+              </button>
+            </div>
           </td>
         </tr>
       {:else}
@@ -105,8 +139,11 @@
   </table>
 </div>
 
-<h2>Add a webhook</h2>
-<form onsubmit={add} class="stack">
+<h2>{editing ? "Edit webhook" : "Add a webhook"}</h2>
+{#if editing}
+  <p>The existing signing secret is kept and is not shown again.</p>
+{/if}
+<form onsubmit={save} class="stack">
   <label class="field">
     Address (https) <input type="url" required bind:value={url} />
   </label>
@@ -119,13 +156,18 @@
       </label>
     {/each}
   </fieldset>
-  <div>
+  <div class="row">
     <button
       type="submit"
       class="button primary"
       disabled={busy || chosen.length === 0}
     >
-      Add webhook
+      {editing ? "Save webhook" : "Add webhook"}
     </button>
+    {#if editing}
+      <button type="button" class="button" disabled={busy} onclick={reset}>
+        Cancel
+      </button>
+    {/if}
   </div>
 </form>

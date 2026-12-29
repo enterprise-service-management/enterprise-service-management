@@ -54,6 +54,10 @@ Administrators can edit assets in the register (`PUT /api/assets/{id}`), includi
 tags while keeping asset ids and existing case attachments. Retiring assets is not built.
 Browser tests used stand-ins.
 
+Administrators can edit webhook URLs and subscribed events (`PUT /api/webhooks/{id}`). The
+signing secret stays unchanged and is not shown again; undelivered events for unsubscribed
+kinds are dropped. Browser tests used stand-ins and live webhook delivery was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

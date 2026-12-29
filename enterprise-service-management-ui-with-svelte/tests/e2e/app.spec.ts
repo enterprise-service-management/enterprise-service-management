@@ -465,7 +465,7 @@ test("an inactive catalogue item can be seen and reactivated", async ({
   ).toMatchObject({ key: "old", active: true });
 });
 
-test("an administrator adds and removes a webhook", async ({
+test("an administrator adds, edits and removes a webhook", async ({
   page,
   request,
 }) => {
@@ -475,14 +475,33 @@ test("an administrator adds and removes a webhook", async ({
   await page.getByLabel("case.created").check();
   await page.getByRole("button", { name: "Add webhook" }).click();
   await expect(page.getByLabel("Signing secret")).toHaveValue("whsec_dGVzdA==");
+  await page
+    .getByRole("button", { name: "Edit https://erp.example.org/in" })
+    .click();
+  await expect(page.getByLabel("Signing secret")).toHaveCount(0);
+  await page.getByLabel("Address (https)").fill("https://erp.example.org/v2");
+  await page.getByLabel("case.status_changed").check();
+  await page.getByRole("button", { name: "Save webhook" }).click();
+  await expect(page.getByRole("status")).toContainText("Webhook saved.");
+  await expect(
+    page.getByRole("rowheader", { name: "https://erp.example.org/v2" }),
+  ).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await page
-    .getByRole("button", { name: "Remove https://erp.example.org/in" })
+    .getByRole("button", { name: "Remove https://erp.example.org/v2" })
     .click();
   await expect(page.getByRole("status")).toContainText("Webhook removed.");
   const seen = await (await request.get(`${API}/__seen`)).json();
   expect(seen).toEqual(
     expect.arrayContaining([
+      expect.objectContaining({
+        method: "PUT",
+        path: "/api/webhooks/w1",
+        body: {
+          url: "https://erp.example.org/v2",
+          events: ["case.created", "case.status_changed"],
+        },
+      }),
       expect.objectContaining({
         method: "DELETE",
         path: "/api/webhooks/w1",

@@ -53,7 +53,7 @@ sign-on review and deployment checks below are still open.
 
 - [x] Administrators in the owning department can remove outgoing links and detach assets.
 - [x] Edit assets in the register.
-- [ ] Edit webhook settings.
+- [x] Edit webhook settings.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
 - [x] Task due times pause while a case waits.
 - [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md).
