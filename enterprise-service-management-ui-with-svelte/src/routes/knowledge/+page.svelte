@@ -13,9 +13,32 @@
   let body = $state("");
   let department = $state("");
   let published = $state(true);
+  let reviewDueAt = $state("");
+  let feedbackNotice = $state("");
   let problem = $state<string | null>(null);
   let saved = $state("");
   let busy = $state(false);
+  const today = new Date().toISOString().slice(0, 10);
+  const isStale = (a: Article) =>
+    Boolean(a.review_due_at && a.review_due_at <= today);
+
+  async function vote(article: Article, helpful: boolean) {
+    busy = true;
+    problem = null;
+    feedbackNotice = "";
+    try {
+      await api(`/knowledge/${article.id}/feedback`, {
+        method: "POST",
+        body: { helpful },
+      });
+      feedbackNotice = `Feedback recorded for "${article.title}".`;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   const writable = $derived(
     data.departments.filter(
@@ -36,6 +59,7 @@
     department =
       data.departments.find((d) => d.id === article.department_id)?.key ?? "";
     published = article.published !== false;
+    reviewDueAt = article.review_due_at ?? "";
     problem = null;
     saved = "";
   }
@@ -44,6 +68,7 @@
     editing = null;
     title = body = "";
     published = true;
+    reviewDueAt = "";
     problem = null;
   }
 
@@ -53,6 +78,7 @@
     problem = null;
     saved = "";
     const trimmedTitle = title.trim();
+    const review_due_at = reviewDueAt.trim() || null;
     try {
       if (editing) {
         await api(`/knowledge/${editing}`, {
@@ -62,13 +88,19 @@
             body: body.trim(),
             department,
             published,
+            review_due_at,
           },
         });
         saved = `Article "${trimmedTitle}" saved.`;
       } else {
         await api("/knowledge", {
           method: "POST",
-          body: { title: trimmedTitle, body: body.trim(), department },
+          body: {
+            title: trimmedTitle,
+            body: body.trim(),
+            department,
+            review_due_at,
+          },
         });
         saved = `Article "${trimmedTitle}" added.`;
       }
@@ -83,26 +115,71 @@
 </script>
 
 <h1>Knowledge</h1>
+{#if data.isStaff}
+  <nav aria-label="Knowledge views" class="action-bar">
+    <a
+      class={["pill-action", !data.stale && "pill-active"]}
+      aria-current={!data.stale ? "page" : undefined}
+      href="/knowledge"
+    >
+      All articles
+    </a>
+    <a
+      class={["pill-action", data.stale && "pill-active"]}
+      aria-current={data.stale ? "page" : undefined}
+      href="/knowledge?stale=true"
+    >
+      Review due
+    </a>
+  </nav>
+{/if}
+{#if feedbackNotice}<p role="status">{feedbackNotice}</p>{/if}
 {#each data.articles.rows as article (article.id)}
   <details class="card">
     <summary>
       {article.title} ({nameOf(article.department_id)}){article.published ===
       false
         ? " — unpublished"
-        : ""}
+        : ""}{isStale(article) ? " — review due" : ""}
     </summary>
     <pre>{article.body}</pre>
-    {#if canEdit(article)}
-      <button
-        type="button"
-        class="button"
-        disabled={busy}
-        aria-label="Edit {article.title}"
-        onclick={() => edit(article)}
-      >
-        Edit
-      </button>
+    {#if article.review_due_at}
+      <p class="muted">Review due: {article.review_due_at}</p>
     {/if}
+    <div class="row">
+      {#if article.published !== false}
+        <span>Did this article help?</span>
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          aria-label="Yes, {article.title} helped"
+          onclick={() => vote(article, true)}
+        >
+          Yes ({article.helpful_yes ?? 0})
+        </button>
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          aria-label="No, {article.title} did not help"
+          onclick={() => vote(article, false)}
+        >
+          No ({article.helpful_no ?? 0})
+        </button>
+      {/if}
+      {#if canEdit(article)}
+        <button
+          type="button"
+          class="button"
+          disabled={busy}
+          aria-label="Edit {article.title}"
+          onclick={() => edit(article)}
+        >
+          Edit
+        </button>
+      {/if}
+    </div>
   </details>
 {:else}
   <p>No articles yet.</p>
@@ -131,6 +208,10 @@
     </label>
     <label class="field">
       Text <textarea rows="8" required bind:value={body}></textarea>
+    </label>
+    <label class="field">
+      Review due date (optional)
+      <input type="date" bind:value={reviewDueAt} />
     </label>
     {#if editing}
       <label>

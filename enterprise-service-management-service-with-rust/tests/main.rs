@@ -3545,3 +3545,68 @@ async fn operational_safety_hazard_scoring_and_critical_resolution_gate() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn knowledge_feedback_and_stale_review_queue() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    // Invalid date returns 422.
+    assert_eq!(
+        w.post(
+            &it,
+            "/api/knowledge",
+            json!({"department": "it", "title": "Bad date", "body": "x", "review_due_at": "not-a-date"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    let stale = w
+        .ok(
+            &it,
+            "/api/knowledge",
+            json!({"department": "it", "title": "VPN setup", "body": "Use WireGuard.", "review_due_at": "2020-01-01"}),
+        )
+        .await;
+    let fresh = w
+        .ok(
+            &it,
+            "/api/knowledge",
+            json!({"department": "it", "title": "Printer guide", "body": "Floor 2.", "review_due_at": "2099-01-01"}),
+        )
+        .await;
+    let stale_id = stale["id"].as_str().unwrap();
+    let _fresh_id = fresh["id"].as_str().unwrap();
+
+    // Stale queue is staff-only and scoped to own departments (or admin).
+    assert_eq!(w.get(&employee, "/api/knowledge?stale=true").await.0, 403);
+    assert_eq!(w.get(&hr, "/api/knowledge?stale=true").await.1, json!([]));
+    let (_, it_stale) = w.get(&it, "/api/knowledge?stale=true").await;
+    assert_eq!(it_stale.as_array().unwrap().len(), 1);
+    assert_eq!(it_stale[0]["title"], "VPN setup");
+
+    // Any employee can vote helpful / not helpful (updatable, no double-counting).
+    let fb_path = format!("/api/knowledge/{stale_id}/feedback");
+    assert_eq!(
+        w.post(&employee, &fb_path, json!({"helpful": true})).await,
+        (200, json!({"helpful_yes": 1, "helpful_no": 0}))
+    );
+    assert_eq!(
+        w.post(&employee, &fb_path, json!({"helpful": false})).await,
+        (200, json!({"helpful_yes": 0, "helpful_no": 1}))
+    );
+    assert_eq!(
+        w.post(&hr, &fb_path, json!({"helpful": true})).await,
+        (200, json!({"helpful_yes": 1, "helpful_no": 1}))
+    );
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

@@ -1504,6 +1504,13 @@
             "schema": { "type": "boolean", "default": false },
             "description": "Staff and administrators can include unpublished drafts of departments they manage."
           },
+          {
+            "name": "stale",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Staff and administrators can filter to own-department articles whose review_due_at is on or before today."
+          },
           { "$ref": "#/components/parameters/CatalogueLimit" },
           { "$ref": "#/components/parameters/Offset" }
         ],
@@ -1577,6 +1584,35 @@
           "403": { "$ref": "#/components/responses/Problem" },
           "404": { "$ref": "#/components/responses/Problem" },
           "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/knowledge/{id}/feedback": {
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "voteArticleFeedback",
+        "summary": "Record whether a published knowledge article helped",
+        "description": "Any authenticated user in the tenant; one vote per user per article (updatable).",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArticleFeedbackInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArticleFeedbackCounts" }
+              }
+            }
+          },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
@@ -3166,6 +3202,20 @@
           "deputy": { "type": "string" },
           "starts_at": { "type": "string", "format": "date-time" },
           "ends_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ArticleFeedbackInput": {
+        "type": "object",
+        "required": ["helpful"],
+        "properties": { "helpful": { "type": "boolean" } },
+        "additionalProperties": false
+      },
+      "ArticleFeedbackCounts": {
+        "type": "object",
+        "required": ["helpful_yes", "helpful_no"],
+        "properties": {
+          "helpful_yes": { "type": "integer", "minimum": 0 },
+          "helpful_no": { "type": "integer", "minimum": 0 }
         }
       },
       "ArticleInput": {

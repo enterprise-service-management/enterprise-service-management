@@ -553,6 +553,21 @@ http
         if (index !== -1) adminExtras.splice(index, 1);
         return send(200, {});
       }
+      if (
+        req.method === "POST" &&
+        url.pathname.startsWith("/api/knowledge/") &&
+        url.pathname.endsWith("/feedback")
+      ) {
+        const articleId = url.pathname.split("/")[3];
+        const article = gets["/api/knowledge"].find((a) => a.id === articleId);
+        if (!article) return send(404, { detail: "not found" });
+        if (body.helpful) article.helpful_yes = (article.helpful_yes ?? 0) + 1;
+        else article.helpful_no = (article.helpful_no ?? 0) + 1;
+        return send(200, {
+          helpful_yes: article.helpful_yes ?? 0,
+          helpful_no: article.helpful_no ?? 0,
+        });
+      }
       if (req.method === "PUT" && url.pathname.startsWith("/api/knowledge/")) {
         const articleId = url.pathname.slice("/api/knowledge/".length);
         const article = gets["/api/knowledge"].find((a) => a.id === articleId);

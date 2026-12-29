@@ -127,6 +127,12 @@ critical scores ≥ 16, and UI assessment controls on change and incident cases)
 `20261229000008_safety_hazard.sql` before rollout. Browser tests used stand-ins and a production
 upgrade was not tested.
 
+Added knowledge article helpfulness feedback (`POST /api/knowledge/{id}/feedback`), optional
+`review_due_at` dates, and a staff-only stale-article review queue (`GET /api/knowledge?stale=true`
+and `Review due` filter on `/knowledge`). Apply migration
+`20261229000009_knowledge_feedback_review.sql` before rollout. Browser tests used stand-ins
+and a production upgrade was not tested.
+
 ## 0.1.0 - 2026-12-28
 
 First version: service catalogue with conditional forms, cases, workflows and approvals, SLA escalation, lexical

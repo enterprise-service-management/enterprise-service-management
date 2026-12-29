@@ -257,6 +257,9 @@ export interface Article {
   body: string;
   department_id: string | null;
   published?: boolean;
+  review_due_at?: string | null;
+  helpful_yes?: number;
+  helpful_no?: number;
 }
 
 export interface Assistance {

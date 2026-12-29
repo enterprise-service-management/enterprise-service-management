@@ -106,7 +106,7 @@ facilities, legal and IT).
 ### Knowledge management & self-service
 *Built: department-authored knowledge articles with editing and publish/unpublish controls, lexical deflection with feedback tracking.*
 - [ ] Guided troubleshooting / interactive decision-tree self-service flows that walk employees to a fix or pre-fill a request when unresolved.
-- [ ] Article feedback ("did this article help?"), review-date reminders and stale-article queues for department authors.
+- [x] Article feedback ("did this article help?"), review-date reminders and stale-article queues for department authors.
 - [ ] Attachment and rich-media support for knowledge articles and cases (with malware scanning and retention/erasure coverage).
 
 ### AI-powered triage, deflection & execution
