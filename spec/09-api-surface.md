@@ -49,6 +49,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/cases/{id}/broadcast | owning department agent on a major incident; broadcasts update (and optional child resolution) to linked own-department cases |
 | PUT /api/cases/{id}/hazard | owning department agent on a change or incident; records likelihood × severity (1–5 each) and enforces a resolution note for critical scores (≥ 16) |
 | POST /api/cases/{id}/subcases | owning department agent; spawns an independent child case linked via `caused_by` |
+| GET, POST /api/cases/{id}/presence; GET /api/cases/{id}/events | owning department agent (`404` if unseen); privacy-safe viewing/replying collision presence and SSE stream (`text/event-stream`, opaque actor/activity only) |
 | GET /api/tasks | ready tasks of the caller's departments, named approvals limited to eligible decision makers |
 | GET /api/approval-cover | caller's current and future arrangements |
 | PUT /api/approval-cover | set or replace own cover in one department |

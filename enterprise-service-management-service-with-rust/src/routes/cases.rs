@@ -1,6 +1,7 @@
 //! Requests, cases, tasks and approvals (spec §6.3 to §6.6).
 
 mod associations;
+mod presence;
 pub(super) mod retention;
 
 use std::collections::BTreeMap;
@@ -52,6 +53,11 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/broadcast", post(broadcast))
         .add("/cases/{id}/hazard", put(assess_hazard))
         .add("/cases/{id}/subcases", post(spawn_subcase))
+        .add(
+            "/cases/{id}/presence",
+            get(presence::read).post(presence::heartbeat),
+        )
+        .add("/cases/{id}/events", get(presence::events))
         .add("/tasks", get(my_tasks))
 }
 

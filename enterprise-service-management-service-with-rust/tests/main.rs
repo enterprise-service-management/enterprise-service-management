@@ -4474,3 +4474,79 @@ async fn scheduled_requests_fire_recurring_and_one_off_expiry_triggers_idempoten
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn case_presence_and_sse_detect_agent_collisions_without_leaking_restricted_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it1 = w.who("ian", "acme", &["dept=it"]);
+    let it2 = w.who("iris", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT help", "department": "it"}),
+    )
+    .await;
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-help", "subject": "Wifi issue"}),
+        )
+        .await;
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Private HR", "form": {"name": "Al"}}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+    let hr_id = hr_case["id"].as_str().unwrap();
+    let path = format!("/api/cases/{case_id}/presence");
+
+    assert_eq!(
+        w.post(
+            &admin,
+            &format!("/api/cases/{hr_id}/presence"),
+            json!({"activity": "viewing"})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        w.post(&employee, &path, json!({"activity": "viewing"}))
+            .await
+            .0,
+        403
+    );
+
+    assert_eq!(
+        w.post(&it1, &path, json!({"activity": "viewing"})).await,
+        (200, json!({"others": []}))
+    );
+    assert_eq!(
+        w.post(&it2, &path, json!({"activity": "replying"})).await,
+        (
+            200,
+            json!({"others": [{"actor": "ian", "activity": "viewing"}]})
+        )
+    );
+    let sse = w
+        .server
+        .get(&format!("/api/cases/{case_id}/events?once=true"))
+        .add_header("authorization", &it1)
+        .await;
+    assert_eq!(sse.status_code(), 200);
+    let body = sse.text();
+    assert!(body.contains("event: presence"));
+    assert!(body.contains("\"actor\":\"iris\""));
+    assert!(body.contains("\"activity\":\"replying\""));
+    assert!(!body.contains("Wifi issue"));
+    w.database.close().await;
+}

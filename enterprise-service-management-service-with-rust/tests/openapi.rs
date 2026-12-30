@@ -103,10 +103,10 @@ fn check_responses(doc: &Value, operation: &Value) {
         if status == "204" {
             assert!(response.get("content").is_none());
         } else if status.starts_with('2') {
-            assert!(
-                response["content"]["application/json"]["schema"].is_object(),
-                "{operation}"
-            );
+            let content = &response["content"];
+            let has_schema = content["application/json"]["schema"].is_object()
+                || content["text/event-stream"]["schema"].is_object();
+            assert!(has_schema, "{operation}");
         }
     }
 }

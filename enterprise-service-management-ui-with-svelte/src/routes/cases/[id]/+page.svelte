@@ -77,6 +77,7 @@
   let internal = $state(false);
   let emailReply = $state(false);
   let emailQueued = $state(false);
+  let peers = $state<{ actor: string; activity: string }[]>([]);
   let broadcastBody = $state("");
   let broadcastResolveChildren = $state(false);
   let broadcastStatus = $state<string | null>(null);
@@ -104,6 +105,34 @@
     internal = chosen.internal;
     if (internal) emailReply = false;
   }
+
+  $effect(() => {
+    if (!found.can_work) {
+      peers = [];
+      return;
+    }
+    const id = found.id;
+    let active = true;
+    const ping = async () => {
+      try {
+        const res = await api<{
+          others: { actor: string; activity: string }[];
+        }>(`/cases/${id}/presence`, {
+          method: "POST",
+          body: { activity: body.trim() ? "replying" : "viewing" },
+        });
+        if (active) peers = res.others;
+      } catch {
+        // Presence is advisory; never block case work.
+      }
+    };
+    void ping();
+    const timer = setInterval(() => void ping(), 20_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  });
 
   async function spawnSubcase(event: SubmitEvent) {
     event.preventDefault();
@@ -431,6 +460,13 @@
     </StatusTag>
   </div>
 </header>
+
+{#if peers.length > 0}
+  <p role="status" class="card">
+    Also active on this case:
+    {peers.map((p) => `${p.actor} (${p.activity})`).join(", ")}
+  </p>
+{/if}
 
 {#if found.can_work && found.kind === "incident"}
   <section class="card stack" aria-labelledby="major-incident-heading">

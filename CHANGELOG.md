@@ -157,6 +157,12 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added privacy-safe agent collision presence (`GET`/`POST /api/cases/{id}/presence`), a
+Server-Sent Events stream (`GET /api/cases/{id}/events`, emitting only opaque actor/activity
+pairs after `load()` visibility checks — never restricted case content), and live peer
+collision notices on `/cases/[id]`. Apply migration `20261230000005_case_presence.sql` before
+rollout. Live multi-browser SSE streaming was not tested; browser tests used stand-ins.
+
 Extended Slack slash commands (`POST /api/channels/slack/command`) with `create <catalogue_key> <subject>`
 and requester-scoped `status <number>` commands, and wired the portal assistant's suggested
 catalogue links to pre-fill subject and description on `/request/[key]`. Live Slack workspace

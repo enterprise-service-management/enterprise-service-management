@@ -1321,6 +1321,78 @@
         }
       }
     },
+    "/api/cases/{id}/presence": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "readCasePresence",
+        "summary": "List other owning-department agents currently viewing or replying to this case",
+        "description": "Owning department agent only; unseen cases return 404.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "reportCasePresence",
+        "summary": "Report viewing or replying presence on a case and receive active peers",
+        "description": "Owning department agent only; unseen cases return 404.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["activity"],
+                "properties": {
+                  "activity": { "type": "string", "enum": ["viewing", "replying"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/events": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "streamCaseEvents",
+        "summary": "Server-Sent Events stream of opaque agent presence updates for a case",
+        "description": "Owning department agent only; never emits restricted case content.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "once",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream",
+            "content": { "text/event-stream": { "schema": { "type": "string" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/subcases": {
       "post": {
         "tags": ["Cases"],

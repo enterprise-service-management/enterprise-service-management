@@ -496,6 +496,9 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "POST" && url.pathname.endsWith("/presence")) {
+        return send(200, { others: [] });
+      }
       if (req.method === "POST" && url.pathname.endsWith("/subcases")) {
         return send(200, { id: archived, number: 99 });
       }
