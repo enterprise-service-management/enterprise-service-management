@@ -46,7 +46,8 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | DELETE /api/cases/{id}/assets/{asset} | detach one asset by UUID, administrator in the owning department |
 | POST /api/cases/{id}/tasks/{key} | the task's department |
 | POST /api/cases/{id}/satisfaction | requester on a resolved or closed case, once (`rating` 1–5) |
-| POST /api/cases/{id}/broadcast | owning department agent on a major incident; broadcasts update (and optional child resolution) to linked own-department cases |
+| POST /api/cases/{id}/broadcast | owning department agent on a major incident or problem record; broadcasts update (and optional child resolution) to linked own-department cases |
+| PUT /api/cases/{id}/workaround | owning department agent on a `problem` case (`404` if unseen); records Known Error Database (KEDB) flag and approved workaround, surfaced automatically as `linked_known_errors` on visible linked cases |
 | POST /api/cases/{id}/draft-article | owning department agent on a resolved or closed case (`404` if unseen); creates an unpublished KB draft from the latest public resolution note (excluding internal notes) |
 | PUT /api/cases/{id}/hazard | owning department agent on a change or incident; records likelihood × severity (1–5 each) and enforces a resolution note for critical scores (≥ 16) |
 | POST /api/cases/{id}/subcases | owning department agent; spawns an independent child case linked via `caused_by` |

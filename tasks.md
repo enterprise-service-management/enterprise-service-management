@@ -86,7 +86,7 @@ remain unverified. No deployment or push was made.
   setup complexity.
 - [x] Major incident mode with child-incident linking and broadcast updates.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
-- [ ] Known Error Database (KEDB) workaround field on `problem` cases surfaced automatically on linked incidents, plus opt-in bulk broadcast/resolve of linked own-department incidents when a problem resolves.
+- [x] Known Error Database (KEDB) workaround field on `problem` cases (`PUT /api/cases/{id}/workaround`, surfaced automatically as `linked_known_errors` on visible linked incidents) plus opt-in bulk broadcast/resolve via `POST /api/cases/{id}/broadcast` on `problem` cases (UI panel on `/cases/[id]` still pending).
 - [ ] Change Calendar, `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows, tenant change-freeze/blackout periods, and concurrent-asset conflict warnings.
 - [ ] Opt-in Post-Incident Review (PIR) auto-initiation on major incident resolution (attaching a designated PIR runbook or spawning a linked `problem` case).
 - [x] Point-of-resolution Knowledge Capture (`POST /api/cases/{id}/draft-article` creating an unpublished draft in the owning department from the latest public resolution note, excluding internal notes; UI button on `/cases/[id]` still pending).

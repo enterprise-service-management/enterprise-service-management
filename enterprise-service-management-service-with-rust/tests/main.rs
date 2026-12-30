@@ -6172,3 +6172,103 @@ async fn draft_article_captures_unpublished_kb_from_public_resolution_only() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn known_error_workarounds_surface_on_linked_incidents_and_problem_broadcast_resolves() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-prob", "name": "IT Problem", "department": "it", "kind": "problem"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-inc", "name": "IT Incident", "department": "it", "kind": "incident"}),
+    )
+    .await;
+
+    let prob = w
+        .ok(
+            &it,
+            "/api/requests",
+            json!({"catalogue_key": "it-prob", "subject": "SSO token clock skew"}),
+        )
+        .await;
+    let prob_id = prob["id"].as_str().unwrap();
+    let inc = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-inc", "subject": "Cannot sign in to payroll"}),
+        )
+        .await;
+    let inc_id = inc["id"].as_str().unwrap();
+
+    // Non-problem case refuses workaround (422).
+    assert_eq!(
+        w.server
+            .put(&format!("/api/cases/{inc_id}/workaround"))
+            .add_header("authorization", &it)
+            .json(&json!({"known_error": true, "workaround": "Restart browser"}))
+            .await
+            .status_code(),
+        422
+    );
+
+    // Record Known Error workaround on the problem case and link incident -> problem.
+    assert_eq!(
+        w.server
+            .put(&format!("/api/cases/{prob_id}/workaround"))
+            .add_header("authorization", &it)
+            .json(&json!({
+                "known_error": true,
+                "workaround": "Sync NTP clock and re-authenticate."
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    w.ok(
+        &it,
+        &format!("/api/cases/{inc_id}/links"),
+        json!({"to": prob_id, "relation": "caused_by"}),
+    )
+    .await;
+
+    // Viewing the linked incident surfaces the Known Error workaround automatically.
+    let detail = w.get(&it, &format!("/api/cases/{inc_id}")).await.1;
+    assert_eq!(detail["linked_known_errors"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        detail["linked_known_errors"][0]["workaround"],
+        "Sync NTP clock and re-authenticate."
+    );
+
+    // Broadcasting from the problem case with resolve_children resolves linked own-department incidents.
+    let b = w
+        .ok(
+            &it,
+            &format!("/api/cases/{prob_id}/broadcast"),
+            json!({"body": "Permanent NTP fix deployed.", "resolve_children": true}),
+        )
+        .await;
+    assert_eq!(b["children_updated"], 1);
+    assert_eq!(b["children_resolved"], 1);
+    assert_eq!(
+        w.get(&it, &format!("/api/cases/{inc_id}")).await.1["status"],
+        "resolved"
+    );
+
+    // Audit never stores workaround body text.
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("Sync NTP clock"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

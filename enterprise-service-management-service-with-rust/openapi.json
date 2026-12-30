@@ -1572,6 +1572,39 @@
         }
       }
     },
+    "/api/cases/{id}/workaround": {
+      "put": {
+        "tags": ["Cases"],
+        "operationId": "setKnownErrorWorkaround",
+        "summary": "Record or update a Known Error Database (KEDB) flag and approved workaround on a problem case",
+        "description": "Owning department agent on a problem case (`404` if unseen). Workarounds surface automatically on visible linked incidents.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["known_error"],
+                "properties": {
+                  "known_error": { "type": "boolean" },
+                  "workaround": { "type": ["string", "null"], "maxLength": 4000 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Known error updated",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/satisfaction": {
       "post": {
         "tags": ["Cases"],

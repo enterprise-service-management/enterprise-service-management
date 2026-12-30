@@ -52,6 +52,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/cases/{id}/broadcast", post(broadcast))
         .add("/cases/{id}/draft-article", post(draft_article))
+        .add("/cases/{id}/workaround", put(set_workaround))
         .add("/cases/{id}/hazard", put(assess_hazard))
         .add("/cases/{id}/subcases", post(spawn_subcase))
         .add(
@@ -620,6 +621,60 @@ pub(super) async fn notification_number(
     found["number"].as_i64().ok_or(Error::NotFound)
 }
 
+/// Filters case links to only those pointing to cases visible to `caller`, and collects
+/// Known Error Database (KEDB) workarounds from visible linked `problem` cases.
+async fn visible_links_and_kedb(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    text: &str,
+    access: Access,
+) -> Result<(Vec<Value>, Vec<Value>)> {
+    let links = db::rows(
+        tx,
+        "SELECT (to_jsonb(l) - 'tenant') || jsonb_build_object('from_number', f.number, 'to_number', t.number) \
+         FROM case_links l JOIN cases f ON f.id = l.from_case JOIN cases t ON t.id = l.to_case \
+         WHERE l.from_case = $1::uuid OR l.to_case = $1::uuid ORDER BY f.number, t.number, l.relation",
+        &[text],
+    )
+    .await?;
+    let mut visible = Vec::with_capacity(links.len());
+    let mut known_errors = Vec::new();
+    let mut seen_kedb = std::collections::BTreeSet::new();
+    for mut link in links {
+        let other = ["from_case", "to_case"]
+            .iter()
+            .filter_map(|k| link[*k].as_str())
+            .find(|id| *id != text);
+        let Some(other) = other.map(ToOwned::to_owned) else {
+            continue;
+        };
+        let (other_case, other_access) = match load(tx, caller, parse_id(&other)?, false).await {
+            Ok(pair) => pair,
+            Err(Error::NotFound) => continue,
+            Err(error) => return Err(error),
+        };
+        link["can_unlink"] = (caller.admin
+            && link["from_case"] == text
+            && associations::may_link(access, other_access))
+        .into();
+        if other_access != Access::Tasks
+            && other_case["kind"] == "problem"
+            && other_case["known_error"] == true
+            && let Some(wa) = other_case["workaround"].as_str().filter(|s| !s.is_empty())
+            && seen_kedb.insert(other)
+        {
+            known_errors.push(json!({
+                "case_id": other_case["id"],
+                "case_number": other_case["number"],
+                "subject": other_case["subject"],
+                "workaround": wa,
+            }));
+        }
+        visible.push(link);
+    }
+    Ok((visible, known_errors))
+}
+
 async fn show(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -657,34 +712,14 @@ async fn show(
     let mut comments = Vec::new();
     let mut links = Vec::new();
     let mut assets = Vec::new();
+    let mut linked_known_errors = Vec::new();
     if !hidden {
         comments = db::rows(&mut tx, "SELECT to_jsonb(c) - 'tenant' FROM comments c WHERE case_id = $1::uuid ORDER BY created_at", &[&text]).await?;
         if access == Access::Requester {
             comments.retain(|c| c["internal"] == false);
         }
-        links = db::rows(&mut tx, "SELECT (to_jsonb(l) - 'tenant') || jsonb_build_object('from_number', f.number, 'to_number', t.number) \
-            FROM case_links l JOIN cases f ON f.id = l.from_case JOIN cases t ON t.id = l.to_case \
-            WHERE l.from_case = $1::uuid OR l.to_case = $1::uuid ORDER BY f.number, t.number, l.relation", &[&text]).await?;
-        // A link to a case the caller may not see would say that it exists.
-        let mut visible = Vec::with_capacity(links.len());
-        for mut link in links {
-            let other = ["from_case", "to_case"]
-                .iter()
-                .filter_map(|k| link[*k].as_str())
-                .find(|id| *id != text);
-            let Some(other) = other else { continue };
-            let other_access = match load(&mut tx, &caller, parse_id(other)?, false).await {
-                Ok((_, role)) => role,
-                Err(Error::NotFound) => continue,
-                Err(error) => return Err(error),
-            };
-            link["can_unlink"] = (caller.admin
-                && link["from_case"] == text
-                && associations::may_link(access, other_access))
-            .into();
-            visible.push(link);
-        }
-        links = visible;
+        (links, linked_known_errors) =
+            visible_links_and_kedb(&mut tx, &caller, &text, access).await?;
         assets = db::rows(&mut tx, "SELECT to_jsonb(a) - 'tenant' FROM assets a JOIN case_assets ca ON ca.asset_id = a.id WHERE ca.case_id = $1::uuid ORDER BY a.tag", &[&text]).await?;
     }
     // Data access to a restricted case is itself recorded (spec §12).
@@ -723,6 +758,9 @@ async fn show(
     found["comments"] = comments.into();
     found["links"] = links.into();
     found["assets"] = assets.into();
+    if !linked_known_errors.is_empty() {
+        found["linked_known_errors"] = linked_known_errors.into();
+    }
     found["can_work"] = (access == Access::Agent).into();
     format::json(found)
 }
@@ -1222,8 +1260,8 @@ async fn broadcast(
     if access != Access::Agent {
         return forbidden("only the owning department may broadcast on a major incident");
     }
-    if found["major_incident"] != true {
-        return invalid("only major incidents can broadcast updates");
+    if found["major_incident"] != true && found["kind"] != "problem" {
+        return invalid("only major incidents or problem records can broadcast updates");
     }
     let cid = add_comment(&mut tx, case, &caller.sub, text, false).await?;
     responded(&mut tx, case).await?;
@@ -1393,6 +1431,62 @@ async fn draft_article(
         "title": title,
         "department": dept_key,
         "published": false,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkaroundInput {
+    known_error: bool,
+    #[serde(default)]
+    workaround: Option<String>,
+}
+
+/// Records or updates a Known Error Database (KEDB) flag and approved workaround on a problem case.
+async fn set_workaround(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<WorkaroundInput>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let workaround = input
+        .workaround
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if workaround.is_some_and(|w| w.chars().count() > 4000) {
+        return invalid("workaround is at most 4000 characters");
+    }
+    if input.known_error && workaround.is_none() {
+        return invalid("a known error requires a workaround description");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, true).await?;
+    if access != Access::Agent {
+        return forbidden("only owning department staff may update known error workarounds");
+    }
+    if found["kind"] != "problem" {
+        return invalid("known error workarounds apply only to problem cases");
+    }
+    sqlx::query("UPDATE cases SET known_error = $2, workaround = $3 WHERE id = $1")
+        .bind(case)
+        .bind(input.known_error)
+        .bind(workaround)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.workaround_updated",
+        &case.to_string(),
+        json!({"known_error": input.known_error}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "known_error": input.known_error,
+        "workaround": workaround,
     }))
 }
 
