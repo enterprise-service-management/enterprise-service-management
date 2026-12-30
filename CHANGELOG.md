@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added the `/admin/ai` administration screen to configure opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`) and tenant-owned AI/LLM policy, restricted-case gate, tool allow-lists, and daily caps (`GET`/`PUT /api/ai/policy`). Browser tests used stand-ins.
+
 Added the collapsible Attachments panel (`GET`/`POST /api/cases/{id}/attachments`, download & delete) and the Opt-In AI Assist & Guardrailed Actions approval panel (`POST /api/cases/{id}/ai/assist`, `GET`/`POST /api/cases/{id}/ai/actions`, approve/reject) to `/cases/[id]`. Browser tests used stand-ins.
 
 Added opt-in tenant-owned AI/LLM policy, OpenAI-compatible adapter, and guardrailed human-in-the-loop agentic actions (`GET`/`PUT /api/ai/policy`, `POST /api/cases/{id}/ai/assist`, `GET`/`POST /api/cases/{id}/ai/actions`, `POST /api/cases/{id}/ai/actions/{action_id}/decide`, OQ-3). Off by default; excludes restricted-department cases unless `allow_restricted` is explicitly opted in; never sends internal staff notes; seals API keys with AES-256-GCM (covered by `POST /api/compliance/rotate-secrets`); enforces SSRF protection, tool allow-lists, daily caps, human approval gates, and ids-only audit logging. Apply migration `20261230000021_ai_policy_and_actions.sql` before rollout. Tested against a local mock OpenAI-compatible server; live external LLM providers and an admin AI policy UI screen remain untested/unbuilt.

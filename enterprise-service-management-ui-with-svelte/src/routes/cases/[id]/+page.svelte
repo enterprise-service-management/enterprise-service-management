@@ -1903,14 +1903,14 @@
           <label class="field">
             Allow-listed tool
             <select bind:value={aiTool}>
-              <option value="set_priority">Set priority</option>
+              <option value="set_priority">Adjust urgency level</option>
               <option value="comment_draft">Add internal comment draft</option>
               <option value="draft_kb">Draft unpublished KB article</option>
             </select>
           </label>
           {#if aiTool === "set_priority"}
             <label class="field">
-              Target priority
+              Proposed urgency level
               <select bind:value={aiPriorityArg}>
                 {#each priorities as p (p)}
                   <option value={p}>{words(p)}</option>

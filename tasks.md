@@ -35,8 +35,8 @@ Apply migrations `20261229000003_protect_associations.sql` through
 `20261230000021_ai_policy_and_actions.sql` with the service's `db migrate` before rollout.
 
 `PW_PORT=14593 make test` passed locally with 125 Rust tests (18 unit + 73 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 32 domain), 142 UI unit tests and 46 Chromium tests
-(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 26
+the PostgreSQL restore drill + 2 OpenAPI + 32 domain), 142 UI unit tests and 48 Chromium tests
+(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 27
 routes). Browser tests used stand-ins; ClamAV, Microsoft Graph, OpenAI-compatible LLM, federation
 and connector HTTP workers were tested against local loopback mocks. Live UI-to-service edits,
 live external webhook/federation/connector/LLM/OCR/ClamAV/Graph/Slack/Teams relays, live external
@@ -102,7 +102,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 - [x] Permission-safe internal `@mention` notifications inside agent case comments (`case.mentioned` inbox entry, gated by `inbox_for` department membership so unpermitted users never learn restricted cases exist, with colleague `@mention` quick-insert picker on `/cases/[id]`).
 - [x] Opt-in public Service Status / Outage advisory banner (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}`, `/admin/status` publishing screen, and accessible banner on `/` self-service portal — explicitly published advisories only, never auto-exposing internal or restricted case subjects).
 - [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.
-- [x] Opt-in, tenant-controlled AI insights (`GET`/`PUT /api/ai/policy`, `POST /api/cases/{id}/ai/assist` for `triage`/`summary`/`draft_reply`/`draft_kb`, default off, restricted cases excluded unless explicitly opted in, internal notes never sent; tested against a mock OpenAI-compatible server — live external LLM provider and UI panel remain untested/unbuilt, OQ-3).
+- [x] Opt-in, tenant-controlled AI insights (`GET`/`PUT /api/ai/policy`, `POST /api/cases/{id}/ai/assist` for `triage`/`summary`/`draft_reply`/`draft_kb`, default off, restricted cases excluded unless explicitly opted in, internal notes never sent, `/admin/ai` policy UI, and `/cases/[id]` AI assist & action approval panel; tested against a mock OpenAI-compatible server — live external LLM provider untested, OQ-3).
 
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
 

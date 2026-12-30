@@ -1,27 +1,27 @@
 ## 14. Implementation status
 
-Working tree after version 0.1.0, released 2026-12-28. "Partly" says what is missing.
+Working tree after version 0.1.0 (2026-12-30). "Partly" says what is missing or unverified in live environments.
 
 | Brief | State |
 | --- | --- |
-| Unified service catalogue | Built |
-| AI-powered self-service and deflection | Partly: lexical suggestions and a Slack slash command. No language model, no agentic actions, no Microsoft Teams |
-| Omnichannel case management | Partly: portal, Slack suggestions, and gateway email intake with MIME parsing, threads and agent replies. No direct SMTP or attachment handling. In-app notifications. No live chat, telephony or push alerts |
-| Intelligent document processing | Partly: patterns over pasted text. No OCR, no file upload, no learning |
-| Low-code workflow builder | Built for steps, named approvals with absence cover, conditions, forms and routing rules. No drag-and-drop canvas, no custom actions |
-| Cross-departmental orchestration | Built |
-| Automated SLA management | Partly: warnings and breaches recorded and published. Case and task targets pause while waiting. Holiday dates set manually. In-app alerts for agents. No holiday feeds |
-| Pre-built enterprise integrations | Signed webhooks and an API with a tested [OpenAPI document](09-api-surface.md). No SAP, ServiceNow, CRM or HCM connector |
-| SSO, provisioning, RBAC | Partly: magic-link and OpenID Connect sign-on, token attributes and SCIM users. No SAML; no SCIM groups; direct OIDC sessions are held in one UI process |
-| Audit trails and compliance | Case retention, holds, erasure and audit verification, within §12's limits |
-| High availability and multi-tenancy | Tenant isolation, shared request limits, case retry records, logical backup and a [tested local restore drill](../RECOVERY.md). No HA deployment manifests, automatic failover or production recovery test |
-| Real-time analytics and process mining | Partly: figures computed on request and a status-transition map. No live dashboard |
-| Request, incident, problem, change and assets | Partly: case kinds, adding and removing links, registering, editing, retiring, attaching and detaching assets. No change calendar, CAB, or CMDB relationships |
+| Unified service catalogue | Built: active/inactive catalogue, conditional forms, routing rules, paired bilingual `secondary_name`/`secondary_description` with `translation_stale` detection, bilingual FTS, department starter packs (IT, HR SML, Facilities, Finance, Legal/FOI), and scheduled/recurring requests |
+| AI-powered self-service and deflection | Built (opt-in): lexical assistant, PostgreSQL `tsvector` search & local-first similar-case triage, opt-in local semantic duplicate detection (zero external API), interactive guided troubleshooting decision-tree flows (`/knowledge` runner & `/admin/flows` editor), caller-scoped MCP JSON-RPC 2.0 server (`POST /api/mcp`), and default-off tenant-owned AI policy, OpenAI-compatible adapter & human-in-the-loop guardrailed agentic actions (`/admin/ai`, `/cases/[id]`). Live external LLM providers and external MCP clients remain untested |
+| Omnichannel case management | Built: portal with natural-language front-door prefill & conversational chat handoff, Slack (`create`/`status`/suggestions), Microsoft Teams Adaptive Cards webhook, gateway email intake with MIME parsing, bilingual thank-you detection, threads and replies, built-in opt-in Microsoft Graph mail worker, case & KB attachments with magic-byte/EICAR/optional ClamAV checks, in-app notifications with `@mention` support, and presence/SSE collision warnings. Live Slack/Teams/Graph relays and IMAP/SMTP worker remain untested/unbuilt; telephony and push alerts are out of scope |
+| Intelligent document processing | Partly: staff paste-text and file-upload extraction (`POST /api/documents/extract/upload` supporting `.txt`, `.csv`, pure-Rust PDF text streams, and optional `ESM_OCR_URL` sidecar; bytes never stored). Live external OCR sidecars remain untested |
+| Low-code workflow builder | Built: versioned DAG steps, named approvals with absence cover, N-of-M quorum approval pools, conditional branches, forms, routing rules, reusable operational runbooks, agent macros, and visual guided flow editor. No drag-and-drop canvas |
+| Cross-departmental orchestration | Built: cross-department tasks, independent sub-case spawning, SML orchestration packs, signed cross-entity federation brokering with SSRF-safe background HTTP push worker, and signed outbound external system-of-record connectors with SSRF-safe delivery worker. Live external peer/ERP/HRIS delivery remains untested |
+| Automated SLA management | Built: department SLA policies, tenant fallback default SLAs, internal department OLAs, business calendars with holidays, pauseable case & task deadlines, warnings/breaches, and low-CSAT escalation webhooks. Holidays are entered manually (no external holiday feed) |
+| Pre-built enterprise integrations | Built: signed Standard Webhooks, signed external system-of-record connectors & worker, signed federation brokering & worker, inbound MDM/RMM asset sync (`POST /api/assets/sync`), caller-scoped MCP server, SCIM 2.0 directory sync, and a contract-tested [OpenAPI document](09-api-surface.md). Live external HRIS/ERP/MDM/Entra integrations remain untested |
+| SSO, provisioning, RBAC | Partly: magic-link and OpenID Connect sign-on (shared via `axa-sveltekit-bff@0.1.0`), token attributes, SCIM 2.0 users with department/location/manager/language metadata, Active Offer language-skill routing, and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`). No SAML; no SCIM groups; direct OIDC sessions use one UI process; live Entra ID sign-on and key rotation remain unverified |
+| Audit trails and compliance | Built: hash-chained audit log, verification, WORM tail anchor (`GET /api/audit/anchor`), restricted-safe DSAR export (`GET /api/compliance/dsar/{subject}`), optional AES-256-GCM at-rest secret encryption with zero-downtime key rotation, legal holds, opt-in retention/erasure (including attachment cascade), and procurement assurance pack (`docs/assurance/`). Independent security review remains open |
+| High availability and multi-tenancy | Partly: forced PostgreSQL RLS, shared request limits, idempotent retry receipts, `FOR UPDATE SKIP LOCKED` background workers, logical backup & [tested local restore drill](../RECOVERY.md), and in-repo Podman Compose / Quadlet / Helm deployment kits (`deploy/`). Published container images and live Kubernetes/Quadlet/failover tests remain open |
+| Real-time analytics and process mining | Built: per-department summaries, time-series trends, cross-department OLA handoff latency, statutory language parity (`k >= 5` suppressed), process map, and audited CSV/JSON exports with restricted-department suppression |
+| Request, incident, problem, change and assets | Built: four case kinds, major incident mode & broadcast, opt-in Post-Incident Reviews, Known Error Database (KEDB) workarounds, Change Calendar & freeze-window conflict detection (`/changes`), operational safety hazard scoring, public service-status advisories, accessible Kanban status board on `/cases`, and asset register with facilities/clearance/maintenance fields and acyclic dependency impact graph |
 
-The UI's browser tests use stand-ins for every backend; sign-on was run by hand against the real authentication
-service and Keycloak (§11). One manual run against the real service (sign-in, request, approval, the main
-pages) was made on 2026-12-28. A second the same day, with a stand-in only for sign-on, covered assignee and priority,
-linking, assets, webhooks and withdrawing a catalogue item. Neither is automated. Only Chromium at desktop width was
-tried.
+Automated verification (`PW_PORT=14593 make test`) exercises 125 Rust tests (including forced-RLS PostgreSQL integration
+tests and the local restore drill), 142 UI unit tests, and 48 Playwright Chromium tests (including `375×812` mobile and
+axe WCAG 2.2 AA in light and dark modes across all 27 routes). Browser tests use stand-ins, and external HTTP/TCP
+integrations (ClamAV, Microsoft Graph, OpenAI-compatible LLM, federation, connectors) are tested against local loopback
+mocks. Live external providers, non-Chromium browsers, independent security review, and production upgrades remain open.
 
-Mobile apps, translations and a documentation site: not built.
+Mobile apps and a standalone documentation site: not built.

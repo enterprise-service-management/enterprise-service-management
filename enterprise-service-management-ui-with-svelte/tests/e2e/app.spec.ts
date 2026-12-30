@@ -1083,6 +1083,28 @@ test("staff views the change calendar and an administrator adds a freeze window"
   ).toBeVisible();
 });
 
+test("an administrator configures opt-in AI policy and local semantic deduplication", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/ai");
+  await page
+    .getByLabel("Enable local semantic duplicate-ticket detection")
+    .check();
+  await page.getByRole("button", { name: "Save semantic setting" }).click();
+  await expect(
+    page.getByText("Enabled local semantic duplicate detection."),
+  ).toBeVisible();
+
+  await page.getByLabel("Enable tenant-owned AI assistance").check();
+  await page
+    .getByLabel("OpenAI-compatible endpoint URL (HTTPS)")
+    .fill("https://llm.example.org/v1/chat/completions");
+  await page.getByLabel("Model identifier").fill("sovereign-llm-v1");
+  await page.getByRole("button", { name: "Save AI policy" }).click();
+  await expect(page.getByText("Saved tenant AI policy.")).toBeVisible();
+});
+
 test("an agent manages attachments and approves an opt-in AI action on a case", async ({
   page,
 }) => {
@@ -1212,6 +1234,7 @@ const pages = [
   "/admin/status",
   "/admin/federation",
   "/admin/connectors",
+  "/admin/ai",
   "/admin/webhooks",
   "/audit",
 ];
