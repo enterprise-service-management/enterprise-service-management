@@ -26,6 +26,18 @@
   let busyId = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let viewMode = $state<"table" | "board">("table");
+
+  const boardColumns: { id: string; label: string; statuses: Status[] }[] = [
+    { id: "new", label: "New", statuses: ["new"] },
+    { id: "in_progress", label: "In progress", statuses: ["in_progress"] },
+    { id: "waiting", label: "Waiting", statuses: ["waiting"] },
+    {
+      id: "done",
+      label: "Resolved & closed",
+      statuses: ["resolved", "closed", "rejected", "cancelled"],
+    },
+  ];
 
   const priorities: Priority[] = ["low", "normal", "high", "urgent"];
   const showTriage = $derived(Boolean(data.me && data.me.departments.length));
@@ -116,6 +128,13 @@
     showTriage
       ? [...baseColumns, { id: "triage", header: "Triage", cell: triageCell }]
       : baseColumns,
+  );
+
+  const boardGroups = $derived(
+    boardColumns.map((col) => ({
+      ...col,
+      items: data.cases.filter((c) => col.statuses.includes(c.status)),
+    })),
   );
 </script>
 
@@ -223,13 +242,98 @@
   <button type="submit" class="button">Apply filters</button>
 </form>
 
-<DataTable
-  label="Cases, most urgent first"
-  {columns}
-  rows={data.cases}
-  rowId={(r) => String(r.id)}
-  emptyText="No cases match."
-/>
+<div role="group" aria-label="Case layout" class="action-bar">
+  <button
+    type="button"
+    class={["pill-action", viewMode === "table" && "pill-active"]}
+    aria-pressed={viewMode === "table"}
+    onclick={() => (viewMode = "table")}
+  >
+    Table
+  </button>
+  <button
+    type="button"
+    class={["pill-action", viewMode === "board" && "pill-active"]}
+    aria-pressed={viewMode === "board"}
+    onclick={() => (viewMode = "board")}
+  >
+    Board
+  </button>
+</div>
+
+{#if viewMode === "table"}
+  <DataTable
+    label="Cases, most urgent first"
+    {columns}
+    rows={data.cases}
+    rowId={(r) => String(r.id)}
+    emptyText="No cases match."
+  />
+{:else}
+  <div class="kanban-board" role="region" aria-label="Cases by status">
+    {#each boardGroups as col (col.id)}
+      <section class="kanban-column" aria-labelledby="kanban-col-{col.id}">
+        <h2 id="kanban-col-{col.id}">{col.label} ({col.items.length})</h2>
+        <ul class="kanban-cards">
+          {#each col.items as item (item.id)}
+            <li class="kanban-card">
+              <div>
+                <a href="/cases/{item.id}">
+                  <strong>#{item.number}</strong>
+                  {#if item.major_incident}<strong>[Major]</strong>{/if}
+                  {item.subject}
+                </a>
+              </div>
+              <div class="case-meta-pills">
+                <span class="meta-pill">{words(item.kind)}</span>
+                <span class="meta-pill">{words(item.priority)}</span>
+                <span class="meta-pill">{item.queue}</span>
+              </div>
+              <div class="muted">
+                {item.assignee ? `Assigned: ${item.assignee}` : "Unassigned"}
+                {#if item.resolve_due}
+                  · Due {dateTime(item.resolve_due)}
+                {/if}
+              </div>
+              {#if canInlineTriage(item, data.me)}
+                <div class="triage-inline">
+                  {#if data.me && item.assignee !== data.me.sub}
+                    <button
+                      type="button"
+                      class="button"
+                      aria-label="Take case {item.number}"
+                      disabled={busyId === item.id}
+                      onclick={() => triage(item, { assignee: data.me!.sub })}
+                    >
+                      Take
+                    </button>
+                  {/if}
+                  <select
+                    aria-label="Move case {item.number} to status"
+                    value={item.status}
+                    disabled={busyId === item.id}
+                    onchange={(e) => {
+                      const value = e.currentTarget.value as Status;
+                      if (value !== item.status)
+                        void triage(item, { status: value });
+                    }}
+                  >
+                    <option value={item.status}>{words(item.status)}</option>
+                    {#each triageStatusChoices(item.status) as s (s)}
+                      <option value={s}>{words(s)}</option>
+                    {/each}
+                  </select>
+                </div>
+              {/if}
+            </li>
+          {:else}
+            <li class="muted">No cases.</li>
+          {/each}
+        </ul>
+      </section>
+    {/each}
+  </div>
+{/if}
 {#if data.page > 1 || data.more}
   <nav aria-label="Pages of cases" class="row">
     {#if data.page > 1}

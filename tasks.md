@@ -62,7 +62,7 @@ remain unverified. No deployment or push was made.
 
 - [ ] Sign-on with Microsoft Entra ID, and the SSO link federated by the authentication service.
 - [ ] Token refresh and signing-key rotation against a real provider.
-- [ ] Browsers other than Chromium, and narrow screens.
+- [ ] Browsers other than Chromium (narrow screens at `375×812` are now tested in Chromium with axe WCAG 2.2 AA).
 - [x] Local PostgreSQL backup and restore drill with synthetic data ([guide](RECOVERY.md)).
 - [ ] Load, failover and restore from protected backups in a production-like environment.
 
@@ -91,7 +91,7 @@ remain unverified. No deployment or push was made.
 
 *Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
 - [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation; admin UI editor still pending).
-- [ ] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar.
+- [x] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar (tested in Chromium desktop and `375×812` mobile viewports with axe WCAG 2.2 AA).
 - [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates and audit trails; authoring UI still pending).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).

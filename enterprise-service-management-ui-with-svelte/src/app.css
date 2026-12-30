@@ -255,7 +255,8 @@ a.pill-action:hover,
 button.pill-action:hover {
   background: var(--esm-surface);
 }
-a.pill-action.pill-active {
+a.pill-action.pill-active,
+button.pill-action.pill-active {
   color: var(--esm-stage-ink);
   background: var(--esm-stage-done);
   border-color: var(--esm-stage-done);
@@ -495,7 +496,41 @@ a.pill-action.pill-active {
 
 .split-pane {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
   gap: 1rem;
   align-items: start;
+}
+
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.85rem;
+  align-items: start;
+}
+.kanban-column {
+  background: var(--esm-surface);
+  border: 1px solid var(--esm-border);
+  border-radius: var(--esm-radius);
+  padding: 0.75rem;
+}
+.kanban-column h2 {
+  font-size: 1rem;
+  margin: 0 0 0.6rem;
+}
+.kanban-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.kanban-card {
+  background: var(--esm-bg);
+  border: 1px solid var(--esm-border);
+  border-radius: var(--esm-radius);
+  padding: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }

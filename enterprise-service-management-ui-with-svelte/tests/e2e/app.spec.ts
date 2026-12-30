@@ -965,6 +965,59 @@ test("an administrator registers a federation peer and sees the secret once", as
   ).toBeVisible();
 });
 
+test("cases can be viewed on an accessible kanban board by status", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/cases");
+  await page.getByRole("button", { name: "Board" }).click();
+  await expect(
+    page.getByRole("button", { name: "Board", pressed: true }),
+  ).toBeVisible();
+  const board = page.getByRole("region", { name: "Cases by status" });
+  await expect(board.getByRole("heading", { name: /^New \(/ })).toBeVisible();
+  await expect(
+    board.getByRole("heading", { name: /^In progress \(/ }),
+  ).toBeVisible();
+  await expect(
+    board.getByRole("heading", { name: /^Waiting \(/ }),
+  ).toBeVisible();
+  await expect(
+    board.getByRole("heading", { name: /^Resolved & closed \(/ }),
+  ).toBeVisible();
+  await expect(
+    board.getByRole("link", { name: /Laptop please/ }),
+  ).toBeVisible();
+  await expect(board.getByRole("link", { name: /New starter/ })).toBeVisible();
+  await page.getByRole("button", { name: "Table" }).click();
+  await expect(
+    page.getByRole("button", { name: "Table", pressed: true }),
+  ).toBeVisible();
+});
+
+test("narrow screens stay usable and pass axe", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signIn(page);
+  for (const path of ["/cases", `/cases/${CASE}`, "/admin/assets"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    if (path === "/cases") {
+      await page.getByRole("button", { name: "Board" }).click();
+      await expect(
+        page.getByRole("region", { name: "Cases by status" }),
+      ).toBeVisible();
+    }
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(
+      results.violations.map(
+        (v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`,
+      ),
+    ).toEqual([]);
+  }
+});
+
 const pages = [
   "/",
   "/request/starter",
