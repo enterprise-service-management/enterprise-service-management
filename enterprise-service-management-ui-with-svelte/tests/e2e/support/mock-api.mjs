@@ -170,6 +170,19 @@ const gets = {
   [`/api/cases/${archived}`]: closed,
   [`/api/cases/${resolvableId}`]: resolvable,
   "/api/departments": departments,
+  "/api/status-notices": {
+    items: [
+      {
+        id: "sn1",
+        title: "Planned VPN maintenance",
+        body: "Brief reconnect window Sunday 02:00 UTC.",
+        severity: "maintenance",
+        active: true,
+        created_by: "ada",
+        created_at: "2027-01-04T08:00:00Z",
+      },
+    ],
+  },
   "/api/schedules": [
     {
       id: "sc1",

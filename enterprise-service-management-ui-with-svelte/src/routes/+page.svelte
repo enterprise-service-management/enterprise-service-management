@@ -2,6 +2,7 @@
   import { api, messageOf } from "#lib/api/client.js";
   import type { Assistance, CatalogueItem } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import { words } from "#lib/format.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -52,6 +53,20 @@
 
 <h1>Service portal</h1>
 <ErrorNotice message={problem} />
+
+{#if data.notices.length > 0}
+  <section class="card stack" aria-labelledby="status-notices-heading">
+    <h2 id="status-notices-heading">Service status</h2>
+    <ul>
+      {#each data.notices as notice (notice.id)}
+        <li>
+          <span class="meta-pill">{words(notice.severity)}</span>
+          <strong>{notice.title}</strong> — {notice.body}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
 
 <section aria-labelledby="ask-heading">
   <h2 id="ask-heading">Ask the assistant</h2>

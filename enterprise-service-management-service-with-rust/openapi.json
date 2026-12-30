@@ -1716,6 +1716,67 @@
         }
       }
     },
+    "/api/status-notices": {
+      "get": {
+        "tags": ["Portal"],
+        "operationId": "listStatusNotices",
+        "summary": "List active published service-status / outage advisories",
+        "parameters": [
+          { "name": "all", "in": "query", "required": false, "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Portal"],
+        "operationId": "createStatusNotice",
+        "summary": "Publish a service-status or outage advisory banner for the portal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "body", "severity"],
+                "properties": {
+                  "title": { "type": "string", "maxLength": 200 },
+                  "body": { "type": "string", "maxLength": 2000 },
+                  "severity": { "type": "string", "enum": ["info", "maintenance", "degraded", "outage"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Identifier" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/status-notices/{id}": {
+      "delete": {
+        "tags": ["Portal"],
+        "operationId": "deleteStatusNotice",
+        "summary": "Delete a service-status advisory",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/satisfaction": {
       "post": {
         "tags": ["Cases"],

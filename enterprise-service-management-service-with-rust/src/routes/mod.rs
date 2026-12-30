@@ -27,6 +27,7 @@ mod runbooks;
 pub(crate) mod schedules;
 mod scim;
 mod search;
+mod status;
 
 /// Offset within the rows visible to the caller. Preserve each route's original page size.
 #[derive(serde::Deserialize)]
@@ -80,6 +81,7 @@ pub fn all() -> Vec<Routes> {
         runbooks::routes(),
         schedules::routes(),
         search::routes(),
+        status::routes(),
         insight::routes(),
         channels::routes(),
         connectors::routes(),

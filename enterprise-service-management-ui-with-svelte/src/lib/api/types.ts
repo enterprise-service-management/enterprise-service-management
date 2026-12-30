@@ -450,6 +450,16 @@ export interface AuditAnchor {
   anchored_at: string;
 }
 
+export interface StatusNotice {
+  id: string;
+  title: string;
+  body: string;
+  severity: "info" | "maintenance" | "degraded" | "outage";
+  active: boolean;
+  created_by: string;
+  created_at: string;
+}
+
 export interface DsarExport {
   subject: string;
   exported_at: string;

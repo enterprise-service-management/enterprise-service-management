@@ -92,7 +92,7 @@ remain unverified. No deployment or push was made.
 - [x] Point-of-resolution Knowledge Capture (`POST /api/cases/{id}/draft-article` creating an unpublished draft in the owning department from the latest public resolution note, excluding internal notes; UI button on `/cases/[id]` still pending).
 - [x] Deterministic bilingual (`en`/`cy`/`fr`) "Thank You" detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads log a comment without reopening the case, while substantive follow-ups reopen it to `in_progress` (no live mail gateway tested).
 - [x] Permission-safe internal `@mention` notifications inside agent case comments (`case.mentioned` inbox entry, gated by `inbox_for` department membership so unpermitted users never learn restricted cases exist; `@` autocomplete picker UI still pending).
-- [ ] Opt-in public Service Status / Outage advisory banner on `/` (explicitly published advisories only — never auto-exposing internal or restricted case subjects).
+- [x] Opt-in public Service Status / Outage advisory banner (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}`, and accessible banner on `/` self-service portal — explicitly published advisories only, never auto-exposing internal or restricted case subjects; admin authoring UI still pending).
 - [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 

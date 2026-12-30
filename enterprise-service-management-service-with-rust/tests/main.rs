@@ -6404,3 +6404,65 @@ async fn change_calendar_detects_freeze_blackouts_and_concurrent_asset_conflicts
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn status_notices_publish_portal_advisories_under_tenant_rls() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other_emp = w.who("gus", "globex", &[]);
+
+    // Employees cannot publish advisories (403).
+    assert_eq!(
+        w.post(
+            &employee,
+            "/api/status-notices",
+            json!({"title": "Outage", "body": "Down", "severity": "outage"}),
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Staff publishes an outage notice.
+    let (status, created) = w
+        .post(
+            &it,
+            "/api/status-notices",
+            json!({
+                "title": "VPN gateway maintenance",
+                "body": "Brief reconnect expected between 22:00 and 22:15 UTC.",
+                "severity": "maintenance"
+            }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let id = created["id"].as_str().unwrap();
+
+    // Employees in acme see it; employees in globex do not.
+    let acme_list = w.get(&employee, "/api/status-notices").await.1;
+    assert_eq!(acme_list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(acme_list["items"][0]["title"], "VPN gateway maintenance");
+    assert_eq!(
+        w.get(&other_emp, "/api/status-notices").await.1["items"],
+        json!([])
+    );
+
+    // Admin deletes the advisory; audit never leaks body text.
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/status-notices/{id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        204
+    );
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("Brief reconnect expected"));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

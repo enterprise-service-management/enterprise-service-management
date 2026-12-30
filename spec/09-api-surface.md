@@ -19,6 +19,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | --- | --- |
 | GET /api/openapi.json | any authenticated caller |
 | GET /api/me | any, includes `unread_notifications` |
+| GET, POST /api/status-notices; DELETE /api/status-notices/{id} | any (`GET` active published portal advisories); staff or admin (`POST`); admin (`DELETE`); explicitly authored advisories only |
 | GET, PUT /api/languages | any; admin (tenant primary and optional secondary official language codes) |
 | GET /api/notifications | caller's inbox, newest first, `limit` 1–200 (default 50) and `offset` (default 0) |
 | POST /api/notifications/{id}/read | recipient with write access, 404 if unseen |
