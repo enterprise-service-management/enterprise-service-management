@@ -2707,6 +2707,120 @@
         }
       }
     },
+    "/api/runbooks": {
+      "get": {
+        "tags": ["Runbooks"],
+        "operationId": "listRunbooks",
+        "summary": "List reusable agent operational runbooks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": { "items": { "type": "array", "items": { "type": "object" } } }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Runbooks"],
+        "operationId": "saveRunbook",
+        "summary": "Create or update a reusable operational runbook with checklist steps and optional approval gates",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["key", "title", "department", "steps"],
+                "properties": {
+                  "key": { "type": "string" },
+                  "title": { "type": "string" },
+                  "description": { "type": "string" },
+                  "department": { "type": "string" },
+                  "steps": { "type": "array", "items": { "$ref": "#/components/schemas/Step" } }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "key"],
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "key": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/runbooks/{id}": {
+      "delete": {
+        "tags": ["Runbooks"],
+        "operationId": "deleteRunbook",
+        "summary": "Delete an operational runbook",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/runbooks/{key}/apply": {
+      "post": {
+        "tags": ["Runbooks"],
+        "operationId": "applyRunbookToCase",
+        "summary": "Attach a reusable runbook's steps and approval gates to an active case",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runbook applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["runbook", "steps_added"],
+                  "properties": {
+                    "runbook": { "type": "string" },
+                    "steps_added": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/triage": {
       "post": {
         "tags": ["Search"],

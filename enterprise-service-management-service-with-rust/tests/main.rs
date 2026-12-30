@@ -5264,3 +5264,101 @@ async fn local_triage_suggests_similar_visible_cases_without_leaking_restricted_
     assert_eq!(other_res["similar_cases"].as_array().unwrap().len(), 0);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn reusable_agent_runbooks_attach_checklist_steps_and_approvals_to_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "db-change", "name": "Database change", "department": "it", "kind": "change"}),
+    )
+    .await;
+
+    let saved = w
+        .ok(
+            &it,
+            "/api/runbooks",
+            json!({
+                "key": "db-failover",
+                "title": "PostgreSQL failover checklist",
+                "department": "it",
+                "steps": [
+                    {"key": "approve", "title": "Peer review failover plan", "department": "it", "kind": "approval"},
+                    {"key": "snapshot", "title": "Take WAL snapshot", "department": "it", "depends_on": ["approve"], "due_hours": 2}
+                ]
+            }),
+        )
+        .await;
+    let rb_id = saved["id"].as_str().unwrap();
+    assert_eq!(
+        w.get(&it, "/api/runbooks").await.1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "db-change", "subject": "Primary failover drill"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+
+    // Non-agent cannot apply runbook.
+    assert_eq!(
+        w.server
+            .post(&format!("/api/cases/{case_id}/runbooks/db-failover/apply"))
+            .add_header("authorization", &employee)
+            .await
+            .status_code(),
+        403
+    );
+
+    // Owning agent applies runbook: appends prefixed tasks with dependencies intact.
+    let applied = w
+        .server
+        .post(&format!("/api/cases/{case_id}/runbooks/db-failover/apply"))
+        .add_header("authorization", &it)
+        .await;
+    assert_eq!(applied.status_code(), 200);
+    assert_eq!(applied.json::<Value>()["steps_added"], 2);
+
+    // Re-applying the same runbook returns 422.
+    assert_eq!(
+        w.server
+            .post(&format!("/api/cases/{case_id}/runbooks/db-failover/apply"))
+            .add_header("authorization", &it)
+            .await
+            .status_code(),
+        422
+    );
+
+    let detail = w.get(&it, &format!("/api/cases/{case_id}")).await.1;
+    let tasks = detail["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[0]["key"], "rb:db-failover:approve");
+    assert_eq!(tasks[0]["state"], "ready");
+    assert_eq!(tasks[1]["key"], "rb:db-failover:snapshot");
+    assert_eq!(tasks[1]["state"], "pending");
+
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/runbooks/{rb_id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        204
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

@@ -59,6 +59,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/search (`q`, `limit`) | any; PostgreSQL `tsvector` search over active catalogue items, published knowledge articles and full-visibility cases (never leaking restricted subjects) |
 | POST /api/cases/triage | any; local PostgreSQL `tsvector` suggestion of matching catalogue item, knowledge articles, and similar visible cases with latest public fix note (never leaking restricted cases or internal notes; zero external LLM call) |
 | GET, POST /api/macros; PUT, DELETE /api/macros/{id} | staff (own departments or admin); department staff or admin (DELETE: admin) |
+| GET, POST /api/runbooks; DELETE /api/runbooks/{id}; POST /api/cases/{id}/runbooks/{key}/apply | staff (own departments or admin); DELETE: admin; owning department agent attaches reusable checklist/approval steps to an active case (`404` if unseen) |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |
 | GET /api/analytics/summary, /process, /trends, /export, /language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |

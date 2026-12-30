@@ -92,7 +92,7 @@ remain unverified. No deployment or push was made.
 *Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
 - [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation; admin UI editor still pending).
 - [ ] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar.
-- [ ] Reusable agent runbooks (operational step checklists with optional approval gates, attachable to incidents and changes with audit trails).
+- [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates and audit trails; authoring UI still pending).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
 - [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes).

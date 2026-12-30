@@ -149,6 +149,7 @@ fn security_and_request_formats_match_the_service() {
                         | "/api/approval-cover/{id}/revoke"
                         | "/api/starter-packs/{key}/apply"
                         | "/api/schedules/run"
+                        | "/api/cases/{id}/runbooks/{key}/apply"
                 )
             {
                 assert!(body.is_none(), "{method} {path}");
