@@ -2630,6 +2630,96 @@
         }
       }
     },
+    "/api/flows": {
+      "get": {
+        "tags": ["Knowledge"],
+        "operationId": "listGuidedFlows",
+        "summary": "List guided troubleshooting decision-tree flows",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": { "items": { "type": "array", "items": { "type": "object" } } }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "saveGuidedFlow",
+        "summary": "Create or update an acyclic guided troubleshooting decision-tree flow",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["key", "title", "department", "start_node", "nodes"],
+                "properties": {
+                  "key": { "type": "string" },
+                  "title": { "type": "string" },
+                  "description": { "type": "string" },
+                  "department": { "type": "string" },
+                  "fallback_catalogue_key": { "type": ["string", "null"] },
+                  "start_node": { "type": "string" },
+                  "nodes": { "type": "array", "items": { "type": "object" } },
+                  "published": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "key"],
+                  "properties": {
+                    "id": { "type": "string", "format": "uuid" },
+                    "key": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/flows/{id}": {
+      "delete": {
+        "tags": ["Knowledge"],
+        "operationId": "deleteGuidedFlow",
+        "summary": "Delete a guided troubleshooting flow",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/federation/peers": {
       "get": {
         "tags": ["Federation"],

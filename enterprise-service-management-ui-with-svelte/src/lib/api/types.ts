@@ -358,3 +358,29 @@ export interface Found {
   value: string;
   line: number;
 }
+
+export interface FlowOption {
+  label: string;
+  next: string;
+}
+
+export interface FlowNode {
+  id: string;
+  prompt: string;
+  options?: FlowOption[];
+  resolution?: string | null;
+  catalogue_key?: string | null;
+}
+
+export interface GuidedFlow {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  department: string;
+  department_name: string;
+  fallback_catalogue_key?: string | null;
+  start_node: string;
+  nodes: FlowNode[];
+  published: boolean;
+}

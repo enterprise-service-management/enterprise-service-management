@@ -311,6 +311,41 @@ const gets = {
       published: true,
     },
   ],
+  "/api/flows": {
+    items: [
+      {
+        id: "f1",
+        key: "vpn-check",
+        title: "VPN troubleshooter",
+        description: "Check common VPN issues first.",
+        department: "it",
+        department_name: "Information technology",
+        fallback_catalogue_key: "starter",
+        start_node: "start",
+        published: true,
+        nodes: [
+          {
+            id: "start",
+            prompt: "Can you open external websites?",
+            options: [
+              { label: "Yes", next: "escalate" },
+              { label: "No", next: "wifi" },
+            ],
+          },
+          {
+            id: "wifi",
+            prompt: "Reconnect to Wi-Fi",
+            resolution: "Reconnect to your local Wi-Fi network first.",
+          },
+          {
+            id: "escalate",
+            prompt: "Still unable to connect after approving MFA?",
+            catalogue_key: "starter",
+          },
+        ],
+      },
+    ],
+  },
   "/api/analytics/summary": {
     departments: [
       {

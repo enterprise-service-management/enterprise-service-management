@@ -877,6 +877,26 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   ).toBeVisible();
 });
 
+test("employees step through guided troubleshooting to a pre-filled request", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/knowledge");
+  await page.getByRole("button", { name: "Start: VPN troubleshooter" }).click();
+  await expect(page.getByText("Can you open external websites?")).toBeVisible();
+  await page.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(
+    page.getByText("Still unable to connect after approving MFA?"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Open pre-filled request" }).click();
+  await expect(page).toHaveURL(
+    /\/request\/starter\?.*subject=VPN\+troubleshooter/,
+  );
+  await expect(page.getByLabel("Summary (optional)")).toHaveValue(
+    "VPN troubleshooter",
+  );
+});
+
 const pages = [
   "/",
   "/request/starter",

@@ -2,11 +2,66 @@
   import Pages from "#lib/components/Pages.svelte";
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { Article } from "#lib/api/types.js";
+  import type { Article, GuidedFlow } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
+
+  let activeFlowId = $state<string | null>(null);
+  let trail = $state<{ nodeId: string; choice?: string }[]>([]);
+
+  const activeFlow = $derived(
+    data.flows.find((f: GuidedFlow) => f.id === activeFlowId) ?? null,
+  );
+  const currentNode = $derived.by(() => {
+    const last = trail.at(-1);
+    if (!activeFlow || !last) return null;
+    return activeFlow.nodes.find((n) => n.id === last.nodeId) ?? null;
+  });
+
+  function startFlow(flow: GuidedFlow) {
+    activeFlowId = flow.id;
+    trail = [{ nodeId: flow.start_node }];
+  }
+
+  function chooseOption(label: string, next: string) {
+    const last = trail.at(-1);
+    if (!last) return;
+    trail = [
+      ...trail.slice(0, -1),
+      { nodeId: last.nodeId, choice: label },
+      { nodeId: next },
+    ];
+  }
+
+  function stepBack() {
+    if (trail.length <= 1) return;
+    const prev = trail.at(-2);
+    if (!prev) return;
+    trail = [...trail.slice(0, -2), { nodeId: prev.nodeId }];
+  }
+
+  function closeFlow() {
+    activeFlowId = null;
+    trail = [];
+  }
+
+  function prefillHref(flow: GuidedFlow, catalogueKey: string): string {
+    const summary = trail
+      .map((step) => {
+        const node = flow.nodes.find((n) => n.id === step.nodeId);
+        return step.choice
+          ? `${node?.prompt ?? step.nodeId} -> ${step.choice}`
+          : (node?.prompt ?? step.nodeId);
+      })
+      .join("\n");
+    const params = new URLSearchParams({
+      subject: flow.title,
+      description: `Guided troubleshooting steps:\n${summary}`,
+    });
+    return `/request/${catalogueKey}?${params.toString()}`;
+  }
 
   let editing = $state<string | null>(null);
   let title = $state("");
@@ -127,6 +182,65 @@
 </script>
 
 <h1>Knowledge</h1>
+{#if data.flows.length > 0}
+  <section class="card stack" aria-label="Guided troubleshooting">
+    <h2>Guided troubleshooting</h2>
+    {#if activeFlow && currentNode}
+      <p class="muted">
+        {activeFlow.title} ({activeFlow.department_name})
+      </p>
+      <p><strong>{currentNode.prompt}</strong></p>
+      {#if currentNode.options && currentNode.options.length > 0}
+        <div class="row">
+          {#each currentNode.options as opt (opt.next + opt.label)}
+            <button
+              type="button"
+              class="button"
+              onclick={() => chooseOption(opt.label, opt.next)}
+            >
+              {opt.label}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        {#if currentNode.resolution}
+          <p>{currentNode.resolution}</p>
+        {/if}
+        {#if currentNode.catalogue_key || activeFlow.fallback_catalogue_key}
+          <p>
+            <a
+              class="button"
+              href={prefillHref(
+                activeFlow,
+                currentNode.catalogue_key ??
+                  activeFlow.fallback_catalogue_key ??
+                  "",
+              )}
+            >
+              Open pre-filled request
+            </a>
+          </p>
+        {/if}
+      {/if}
+      <div class="row">
+        {#if trail.length > 1}
+          <button type="button" class="button" onclick={stepBack}>Back</button>
+        {/if}
+        <button type="button" class="button" onclick={closeFlow}>
+          Close guide
+        </button>
+      </div>
+    {:else}
+      <div class="row">
+        {#each data.flows as flow (flow.id)}
+          <button type="button" class="button" onclick={() => startFlow(flow)}>
+            Start: {flow.title}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </section>
+{/if}
 {#if data.isStaff}
   <nav aria-label="Knowledge views" class="action-bar">
     <a

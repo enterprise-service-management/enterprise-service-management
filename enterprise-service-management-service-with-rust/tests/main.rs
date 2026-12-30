@@ -4752,3 +4752,104 @@ async fn signed_federation_brokers_cases_across_tenants_without_weakening_rls_or
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn guided_troubleshooting_flows_validate_acyclic_trees_and_visibility() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    // Cyclic tree is refused with 422.
+    assert_eq!(
+        w.post(
+            &it,
+            "/api/flows",
+            json!({
+                "key": "bad-loop",
+                "title": "Loop",
+                "department": "it",
+                "start_node": "a",
+                "nodes": [
+                    {"id": "a", "prompt": "A?", "options": [{"label": "Next", "next": "b"}]},
+                    {"id": "b", "prompt": "B?", "options": [{"label": "Back", "next": "a"}]}
+                ]
+            })
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Valid published flow saved by IT staff.
+    let saved = w
+        .ok(
+            &it,
+            "/api/flows",
+            json!({
+                "key": "vpn-troubleshooter",
+                "title": "VPN troubleshooter",
+                "description": "Check common VPN issues before opening a ticket.",
+                "department": "it",
+                "fallback_catalogue_key": "vpn-access",
+                "start_node": "start",
+                "nodes": [
+                    {
+                        "id": "start",
+                        "prompt": "Can you reach external websites?",
+                        "options": [
+                            {"label": "Yes", "next": "mfa"},
+                            {"label": "No", "next": "wifi"}
+                        ]
+                    },
+                    {
+                        "id": "wifi",
+                        "prompt": "Reconnect to Wi-Fi first",
+                        "resolution": "Check your local internet connection, then reconnect VPN."
+                    },
+                    {
+                        "id": "mfa",
+                        "prompt": "Still blocked after approving MFA?",
+                        "catalogue_key": "vpn-access"
+                    }
+                ]
+            }),
+        )
+        .await;
+    let flow_id = saved["id"].as_str().unwrap();
+
+    // Unpublished draft is hidden from employees but visible to staff with ?all=true.
+    w.ok(
+        &it,
+        "/api/flows",
+        json!({
+            "key": "draft-flow",
+            "title": "Draft",
+            "department": "it",
+            "published": false,
+            "start_node": "only",
+            "nodes": [{"id": "only", "prompt": "Draft", "resolution": "WIP"}]
+        }),
+    )
+    .await;
+
+    let emp_flows = w.get(&employee, "/api/flows").await.1;
+    assert_eq!(emp_flows["items"].as_array().unwrap().len(), 1);
+    assert_eq!(emp_flows["items"][0]["key"], "vpn-troubleshooter");
+
+    let staff_flows = w.get(&it, "/api/flows?all=true").await.1;
+    assert_eq!(staff_flows["items"].as_array().unwrap().len(), 2);
+
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/flows/{flow_id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        204
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
