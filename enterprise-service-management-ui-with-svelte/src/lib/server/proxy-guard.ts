@@ -4,4 +4,4 @@ export {
   forwardedRequestHeaders,
   readBoundedBody,
   upstreamUrl,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";

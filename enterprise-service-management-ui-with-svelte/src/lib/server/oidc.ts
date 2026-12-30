@@ -19,4 +19,4 @@ export {
   type OidcConfig,
   type ProviderMetadata,
   type TokenResponse,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";

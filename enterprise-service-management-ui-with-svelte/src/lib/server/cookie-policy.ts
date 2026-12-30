@@ -1,4 +1,4 @@
-// ESM-prefixed adapter over `@axa/sveltekit-bff`'s parameterised cookie policy.
+// ESM-prefixed adapter over `axa-sveltekit-bff`'s parameterised cookie policy.
 
 import {
   cookiePolicy as baseCookiePolicy,
@@ -6,7 +6,7 @@ import {
   localHttpCookies as baseLocalHttpCookies,
   type CookiePolicy,
   type CookiePolicySettings,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";
 
 export type { CookiePolicy };
 

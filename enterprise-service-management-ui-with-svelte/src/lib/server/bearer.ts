@@ -1,6 +1,6 @@
 // The one place a request's sign-in becomes the bearer token sent to the API.
 
-import { createBearerResolver } from "@axa/sveltekit-bff/kit";
+import { createBearerResolver } from "axa-sveltekit-bff/kit";
 import { authClient } from "./auth";
 import { oidcConfig } from "./config";
 import { sessions } from "./session-store-instance";

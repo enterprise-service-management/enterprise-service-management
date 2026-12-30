@@ -13,4 +13,4 @@ export {
   type LoginTransaction,
   type NewSession,
   type OidcSession,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";

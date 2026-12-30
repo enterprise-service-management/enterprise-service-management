@@ -73,7 +73,7 @@ remain unverified. No deployment or push was made.
 - [x] Edit webhook settings.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
 - [x] Task due times pause while a case waits.
-- [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md) (SvelteKit BFF kit extracted into `@axa/sveltekit-bff` and wired locally into ESM; npm publishing, Rust `axa` crates, Lily components, and PPM adoption remain open).
+- [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md) (SvelteKit BFF kit extracted into `axa-sveltekit-bff` on GitHub and wired locally into ESM; npm 2FA publish, Rust `axa` crates, Lily components, and PPM adoption remain open).
 
 ## Ideas from HaloITSM ([assessment](spec/lessons/halo/index.md))
 

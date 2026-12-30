@@ -3,4 +3,4 @@ export {
   SECURITY_HEADERS,
   applySecurityHeaders,
   isHttps,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";

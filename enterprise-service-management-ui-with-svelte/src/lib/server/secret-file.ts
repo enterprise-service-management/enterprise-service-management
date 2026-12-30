@@ -1,1 +1,1 @@
-export { readEnvOrFile } from "@axa/sveltekit-bff";
+export { readEnvOrFile } from "axa-sveltekit-bff";

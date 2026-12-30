@@ -20,7 +20,7 @@
     "lint": "prettier --check src tests scripts playwright.config.ts vite.config.ts eslint.config.js && eslint --max-warnings 0 src tests"
   },
   "dependencies": {
-    "@axa/sveltekit-bff": "file:../../../publicprojects-io/axa-sveltekit-bff",
+    "axa-sveltekit-bff": "file:../../../publicprojects-io/axa-sveltekit-bff",
     "@lilydesignsystem/svelte-data-grid": "0.12.2",
     "@lilydesignsystem/svelte-headless": "0.24.0",
     "@lilydesignsystem/svelte-text-size-picker": "0.5.0",

@@ -3,4 +3,4 @@ export {
   SESSION_COOKIE,
   cookieFromResponse,
   parseCookie,
-} from "@axa/sveltekit-bff";
+} from "axa-sveltekit-bff";

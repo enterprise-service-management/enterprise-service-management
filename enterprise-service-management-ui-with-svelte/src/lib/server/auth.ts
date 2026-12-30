@@ -1,6 +1,6 @@
-// BFF server-side calls to the authentication service, backed by `@axa/sveltekit-bff`.
+// BFF server-side calls to the authentication service, backed by `axa-sveltekit-bff`.
 
-import { AuthUnavailable, createAuthClient } from "@axa/sveltekit-bff";
+import { AuthUnavailable, createAuthClient } from "axa-sveltekit-bff";
 import { authApiUrl } from "./config";
 
 export { AuthUnavailable };

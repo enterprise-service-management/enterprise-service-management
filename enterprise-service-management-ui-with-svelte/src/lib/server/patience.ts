@@ -1,1 +1,1 @@
-export { within } from "@axa/sveltekit-bff";
+export { within } from "axa-sveltekit-bff";

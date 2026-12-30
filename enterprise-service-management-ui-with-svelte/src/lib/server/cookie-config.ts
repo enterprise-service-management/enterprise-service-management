@@ -1,7 +1,7 @@
-// The cookie policy for a request, from this server's settings via `@axa/sveltekit-bff/kit`.
+// The cookie policy for a request, from this server's settings via `axa-sveltekit-bff/kit`.
 
 import * as env from "$app/env/private";
-import { createCookieHelpers } from "@axa/sveltekit-bff/kit";
+import { createCookieHelpers } from "axa-sveltekit-bff/kit";
 
 const helpers = createCookieHelpers(
   () => ({
