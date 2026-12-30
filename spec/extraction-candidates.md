@@ -21,7 +21,7 @@ Paths: `svc` is `*-service-with-rust`, `ui` is `*-ui-with-svelte`.
 
 ## Into a shared SvelteKit library (backend-for-frontend) — **Extracted to `@axa/sveltekit-bff`**
 
-Extracted on 2026-12-30 into `/Users/jph/git/publicprojects-io/axa-lily-sveltekit-bff` (`@axa/sveltekit-bff`,
+Extracted on 2026-12-30 into `/Users/jph/git/publicprojects-io/axa-sveltekit-bff` (`@axa/sveltekit-bff`,
 with `@axa/sveltekit-bff`, `@axa/sveltekit-bff/kit`, and `@axa/sveltekit-bff/server` entry points) and wired
 into ESM locally via a `file:` dependency. Not yet published to npm (so standalone container builds from
 `enterprise-service-management-ui-with-svelte/Containerfile` still need the published package once released)
