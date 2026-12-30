@@ -539,18 +539,19 @@ test("an administrator registers and edits an asset", async ({
   await expect(page.getByRole("rowheader", { name: "LT-1" })).toBeVisible();
   await page.getByLabel("Tag").fill("LT-2");
   await page.getByLabel("Name").fill("Laptop 2");
-  await page.getByLabel("Kind").fill("laptop");
+  await page.getByLabel("Kind", { exact: true }).fill("laptop");
   await page.getByRole("button", { name: "Add asset" }).click();
   await expect(page.getByRole("status")).toContainText('Asset "LT-2" added.');
   await page.getByRole("button", { name: "Edit LT-1" }).click();
   await page.getByLabel("Tag").fill("LT-1A");
   await page.getByLabel("Name").fill("Workstation 1");
-  await page.getByLabel("Kind").fill("desktop");
+  await page.getByLabel("Kind", { exact: true }).fill("desktop");
   await page.getByLabel("Owner (user id, optional)").fill("ada");
   await page.getByLabel("Site (optional)").fill("North Campus");
   await page
     .getByLabel("Physical access clearance (optional)")
     .fill("Escort required");
+  await page.getByLabel("Maintenance mode (planned servicing window)").check();
   await page.getByLabel("Retired (cannot be attached to new cases)").check();
   await page.getByRole("button", { name: "Save asset" }).click();
   await expect(page.getByRole("status")).toContainText('Asset "LT-1A" saved.');
@@ -560,6 +561,10 @@ test("an administrator registers and edits an asset", async ({
   await expect(
     page.getByRole("cell", { name: "Escort required" }),
   ).toBeVisible();
+  await page.getByLabel("Filter site").fill("North Campus");
+  await page.getByLabel("Filter maintenance").selectOption("true");
+  await page.getByRole("button", { name: "Filter" }).click();
+  await expect(page.getByRole("rowheader", { name: "LT-1A" })).toBeVisible();
   await page.getByRole("button", { name: "Cases for LT-1A" }).click();
   await expect(
     page.getByRole("link", { name: "Case 1: Laptop please" }),
@@ -576,6 +581,7 @@ test("an administrator registers and edits an asset", async ({
     building: null,
     maintenance_window: null,
     access_clearance: null,
+    maintenance_mode: false,
   });
   expect(
     seen.findLast(
@@ -591,6 +597,7 @@ test("an administrator registers and edits an asset", async ({
     building: null,
     maintenance_window: null,
     access_clearance: "Escort required",
+    maintenance_mode: true,
     retired: true,
   });
 });

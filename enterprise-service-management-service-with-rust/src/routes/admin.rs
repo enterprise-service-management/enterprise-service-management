@@ -31,6 +31,7 @@ pub(super) fn routes() -> Routes {
         )
         .add("/ola-policies", get(ola_policies).put(put_ola_policy))
         .add("/assets", get(assets).post(add_asset))
+        .add("/assets/sync", post(sync_assets))
         .add("/assets/{id}", put(edit_asset))
         .add("/assets/{id}/cases", get(asset_cases))
         .add(
@@ -598,6 +599,9 @@ struct AssetFilter {
     offset: u32,
     #[serde(default)]
     all: bool,
+    kind: Option<String>,
+    site: Option<String>,
+    maintenance: Option<bool>,
 }
 
 /// Active assets are visible to department staff and administrators; with `all`, administrators see retired ones too.
@@ -616,11 +620,29 @@ async fn assets(
         offset: filter.offset,
     }
     .bounds(500)?;
+    let kind = filter
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let site = filter
+        .site
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(a) - 'tenant' FROM assets a WHERE NOT a.retired OR $1 ORDER BY tag LIMIT $2 OFFSET $3",
+        "SELECT to_jsonb(a) - 'tenant' FROM assets a \
+         WHERE (NOT a.retired OR $1) \
+           AND ($2::text IS NULL OR lower(a.kind) = lower($2)) \
+           AND ($3::text IS NULL OR lower(COALESCE(a.site, '')) = lower($3)) \
+           AND ($4::boolean IS NULL OR a.maintenance_mode = $4) \
+         ORDER BY tag LIMIT $5 OFFSET $6",
     )
     .bind(filter.all)
+    .bind(kind)
+    .bind(site)
+    .bind(filter.maintenance)
     .bind(limit)
     .bind(offset)
     .fetch_all(&mut *tx)
@@ -643,6 +665,8 @@ struct AssetInput {
     maintenance_window: Option<String>,
     #[serde(default)]
     access_clearance: Option<String>,
+    #[serde(default)]
+    maintenance_mode: bool,
 }
 
 fn opt_text<'a>(value: Option<&'a str>, field: &str) -> Result<Option<&'a str>> {
@@ -670,8 +694,8 @@ async fn add_asset(
     let access_clearance = opt_text(a.access_clearance.as_deref(), "access_clearance")?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let id: Option<uuid::Uuid> = sqlx::query_scalar(
-        "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+        "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance, maintenance_mode) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (tenant, tag) DO NOTHING RETURNING id",
     )
     .bind(tag)
@@ -682,6 +706,7 @@ async fn add_asset(
     .bind(building)
     .bind(maintenance_window)
     .bind(access_clearance)
+    .bind(a.maintenance_mode)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(id) = id else {
@@ -692,7 +717,7 @@ async fn add_asset(
         &caller.sub,
         "asset.created",
         &id.to_string(),
-        json!({"tag": tag}),
+        json!({"tag": tag, "maintenance_mode": a.maintenance_mode}),
     )
     .await?;
     tx.commit().await?;
@@ -715,6 +740,8 @@ struct AssetUpdate {
     maintenance_window: Option<String>,
     #[serde(default)]
     access_clearance: Option<String>,
+    #[serde(default)]
+    maintenance_mode: Option<bool>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -728,6 +755,7 @@ struct ExistingAsset {
     building: Option<String>,
     maintenance_window: Option<String>,
     access_clearance: Option<String>,
+    maintenance_mode: bool,
 }
 
 async fn edit_asset(
@@ -749,7 +777,7 @@ async fn edit_asset(
     let access_clearance = opt_text(a.access_clearance.as_deref(), "access_clearance")?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let existing: Option<ExistingAsset> = sqlx::query_as(
-        "SELECT tag, name, kind, owner, retired, site, building, maintenance_window, access_clearance \
+        "SELECT tag, name, kind, owner, retired, site, building, maintenance_window, access_clearance, maintenance_mode \
          FROM assets WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -759,6 +787,7 @@ async fn edit_asset(
         return Err(Error::NotFound);
     };
     let retired = a.retired.unwrap_or(old.retired);
+    let maintenance_mode = a.maintenance_mode.unwrap_or(old.maintenance_mode);
     let unchanged = old.tag == tag
         && old.name == name
         && old.kind == kind
@@ -767,11 +796,13 @@ async fn edit_asset(
         && old.site.as_deref() == site
         && old.building.as_deref() == building
         && old.maintenance_window.as_deref() == maintenance_window
-        && old.access_clearance.as_deref() == access_clearance;
+        && old.access_clearance.as_deref() == access_clearance
+        && old.maintenance_mode == maintenance_mode;
     if !unchanged {
         let updated = sqlx::query(
             "UPDATE assets SET tag = $2, name = $3, kind = $4, owner = $5, retired = $6, \
-               site = $7, building = $8, maintenance_window = $9, access_clearance = $10 \
+               site = $7, building = $8, maintenance_window = $9, access_clearance = $10, \
+               maintenance_mode = $11 \
              WHERE id = $1",
         )
         .bind(id)
@@ -784,6 +815,7 @@ async fn edit_asset(
         .bind(building)
         .bind(maintenance_window)
         .bind(access_clearance)
+        .bind(maintenance_mode)
         .execute(&mut *tx)
         .await;
         match updated {
@@ -793,17 +825,130 @@ async fn edit_asset(
             }
             Err(err) => return Err(err.into()),
         }
+        let mut detail = json!({"tag": tag, "retired": retired});
+        if maintenance_mode || maintenance_mode != old.maintenance_mode {
+            detail["maintenance_mode"] = json!(maintenance_mode);
+        }
         audit::record(
             &mut tx,
             &caller.sub,
             "asset.updated",
             &id.to_string(),
-            json!({"tag": tag, "retired": retired}),
+            detail,
         )
         .await?;
     }
     tx.commit().await?;
     format::empty_json()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetSyncInput {
+    source: String,
+    assets: Vec<AssetSyncItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetSyncItem {
+    tag: String,
+    name: String,
+    kind: String,
+    #[serde(default)]
+    owner: Option<String>,
+    #[serde(default)]
+    site: Option<String>,
+    #[serde(default)]
+    building: Option<String>,
+    #[serde(default)]
+    maintenance_window: Option<String>,
+    #[serde(default)]
+    access_clearance: Option<String>,
+    #[serde(default)]
+    maintenance_mode: Option<bool>,
+    #[serde(default)]
+    retired: Option<bool>,
+}
+
+/// Idempotent inbound inventory sync for external MDM/RMM tools (Intune, Jamf, Fleet, etc.).
+async fn sync_assets(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(input): Json<AssetSyncInput>,
+) -> Result<Response> {
+    if !caller.admin && !caller.service {
+        return crate::auth::forbidden("administrators or sync services only");
+    }
+    let source = input.source.trim();
+    if source.is_empty() || source.chars().count() > 100 {
+        return invalid("source must be 1 to 100 characters");
+    }
+    if input.assets.is_empty() || input.assets.len() > 200 {
+        return invalid("assets must contain 1 to 200 items");
+    }
+    let mut seen_tags = std::collections::HashSet::with_capacity(input.assets.len());
+    for item in &input.assets {
+        let (tag, name, kind) = (item.tag.trim(), item.name.trim(), item.kind.trim());
+        if tag.is_empty() || name.is_empty() || kind.is_empty() {
+            return invalid("every asset requires tag, name and kind");
+        }
+        if !seen_tags.insert(tag) {
+            return invalid(format!("duplicate asset tag '{tag}' in sync batch"));
+        }
+        let _ = opt_text(item.owner.as_deref(), "owner")?;
+        let _ = opt_text(item.site.as_deref(), "site")?;
+        let _ = opt_text(item.building.as_deref(), "building")?;
+        let _ = opt_text(item.maintenance_window.as_deref(), "maintenance_window")?;
+        let _ = opt_text(item.access_clearance.as_deref(), "access_clearance")?;
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let mut created: usize = 0;
+    let mut updated: usize = 0;
+    for item in &input.assets {
+        let inserted: bool = sqlx::query_scalar(
+            "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance, maintenance_mode, retired) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, false), COALESCE($10, false)) \
+             ON CONFLICT (tenant, tag) DO UPDATE SET \
+               name = EXCLUDED.name, \
+               kind = EXCLUDED.kind, \
+               owner = EXCLUDED.owner, \
+               site = EXCLUDED.site, \
+               building = EXCLUDED.building, \
+               maintenance_window = EXCLUDED.maintenance_window, \
+               access_clearance = EXCLUDED.access_clearance, \
+               maintenance_mode = COALESCE($9, assets.maintenance_mode), \
+               retired = COALESCE($10, assets.retired) \
+             RETURNING (xmax = 0)",
+        )
+        .bind(item.tag.trim())
+        .bind(item.name.trim())
+        .bind(item.kind.trim())
+        .bind(opt_text(item.owner.as_deref(), "owner")?)
+        .bind(opt_text(item.site.as_deref(), "site")?)
+        .bind(opt_text(item.building.as_deref(), "building")?)
+        .bind(opt_text(item.maintenance_window.as_deref(), "maintenance_window")?)
+        .bind(opt_text(item.access_clearance.as_deref(), "access_clearance")?)
+        .bind(item.maintenance_mode)
+        .bind(item.retired)
+        .fetch_one(&mut *tx)
+        .await?;
+        if inserted {
+            created += 1;
+        } else {
+            updated += 1;
+        }
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "assets.synced",
+        source,
+        json!({"created": created, "updated": updated}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"source": source, "created": created, "updated": updated}))
 }
 
 async fn asset_dependencies(

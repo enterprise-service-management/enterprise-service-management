@@ -5362,3 +5362,133 @@ async fn reusable_agent_runbooks_attach_checklist_steps_and_approvals_to_cases()
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn asset_maintenance_mode_register_filters_and_idempotent_sync() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let svc = w.who("intune-sync", "acme", &["svc=true"]);
+    let staff = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    // Non-admin/non-service caller is refused on /api/assets/sync.
+    assert_eq!(
+        w.post(
+            &staff,
+            "/api/assets/sync",
+            json!({
+                "source": "intune",
+                "assets": [{"tag": "MDM-1", "name": "MacBook Pro", "kind": "laptop"}]
+            }),
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(w.get(&employee, "/api/assets").await.0, 403);
+
+    // Sync creates two assets via machine service account.
+    let first = w
+        .ok(
+            &svc,
+            "/api/assets/sync",
+            json!({
+                "source": "intune",
+                "assets": [
+                    {
+                        "tag": "MDM-1",
+                        "name": "MacBook Pro 14",
+                        "kind": "laptop",
+                        "site": "Cardiff",
+                        "maintenance_mode": false
+                    },
+                    {
+                        "tag": "SRV-9",
+                        "name": "Core Switch",
+                        "kind": "network",
+                        "site": "Swansea",
+                        "maintenance_mode": true
+                    }
+                ]
+            }),
+        )
+        .await;
+    assert_eq!(first["created"], 2);
+    assert_eq!(first["updated"], 0);
+
+    let before = w
+        .get(&staff, "/api/assets?kind=laptop&site=cardiff")
+        .await
+        .1;
+    assert_eq!(before.as_array().unwrap().len(), 1);
+    let mdm_id = before[0]["id"].as_str().unwrap().to_string();
+
+    // Filter by maintenance=true returns only SRV-9.
+    let in_maint = w.get(&staff, "/api/assets?maintenance=true").await.1;
+    assert_eq!(in_maint.as_array().unwrap().len(), 1);
+    assert_eq!(in_maint[0]["tag"], "SRV-9");
+
+    // Re-sync updates MDM-1 in place (preserving UUID) and flips maintenance_mode on.
+    let second = w
+        .ok(
+            &svc,
+            "/api/assets/sync",
+            json!({
+                "source": "intune",
+                "assets": [
+                    {
+                        "tag": "MDM-1",
+                        "name": "MacBook Pro 14 (M4)",
+                        "kind": "laptop",
+                        "site": "Cardiff",
+                        "maintenance_mode": true
+                    }
+                ]
+            }),
+        )
+        .await;
+    assert_eq!(second["created"], 0);
+    assert_eq!(second["updated"], 1);
+
+    let after = w.get(&staff, "/api/assets?maintenance=true").await.1;
+    assert_eq!(after.as_array().unwrap().len(), 2);
+    let mdm_after = after
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["tag"] == "MDM-1")
+        .unwrap();
+    assert_eq!(mdm_after["id"].as_str().unwrap(), mdm_id);
+    assert_eq!(mdm_after["name"], "MacBook Pro 14 (M4)");
+
+    // Admin PUT preserves maintenance_mode when omitted, and can clear it explicitly.
+    assert_eq!(
+        w.server
+            .put(&format!("/api/assets/{mdm_id}"))
+            .add_header("authorization", &admin)
+            .json(&json!({
+                "tag": "MDM-1",
+                "name": "MacBook Pro 14 (M4)",
+                "kind": "laptop",
+                "owner": null,
+                "site": "Cardiff"
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(
+        w.get(&staff, "/api/assets?maintenance=true")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

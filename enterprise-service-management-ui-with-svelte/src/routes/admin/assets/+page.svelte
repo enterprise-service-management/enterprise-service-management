@@ -22,6 +22,7 @@
   let building = $state("");
   let maintenanceWindow = $state("");
   let accessClearance = $state("");
+  let maintenanceMode = $state(false);
   let retired = $state(false);
   let problem = $state<string | null>(null);
   let saved = $state("");
@@ -111,6 +112,7 @@
     building = asset.building ?? "";
     maintenanceWindow = asset.maintenance_window ?? "";
     accessClearance = asset.access_clearance ?? "";
+    maintenanceMode = Boolean(asset.maintenance_mode);
     retired = Boolean(asset.retired);
     problem = null;
     saved = "";
@@ -127,6 +129,7 @@
       maintenanceWindow =
       accessClearance =
         "";
+    maintenanceMode = false;
     retired = false;
     problem = null;
   }
@@ -146,6 +149,7 @@
       building: building.trim() || null,
       maintenance_window: maintenanceWindow.trim() || null,
       access_clearance: accessClearance.trim() || null,
+      maintenance_mode: maintenanceMode,
     };
     try {
       if (editing) {
@@ -169,6 +173,28 @@
 </script>
 
 <h1>Assets</h1>
+<form method="GET" class="row" aria-label="Filter assets">
+  <label class="field">
+    Filter kind
+    <input name="kind" value={data.filters.kind} placeholder="e.g. laptop" />
+  </label>
+  <label class="field">
+    Filter site
+    <input name="site" value={data.filters.site} placeholder="e.g. Cardiff" />
+  </label>
+  <label class="field">
+    Filter maintenance
+    <select name="maintenance" value={data.filters.maintenance}>
+      <option value="">Any</option>
+      <option value="true">In maintenance</option>
+      <option value="false">Normal</option>
+    </select>
+  </label>
+  <button type="submit" class="button">Filter</button>
+  {#if data.filters.kind || data.filters.site || data.filters.maintenance}
+    <a class="button" href="/admin/assets">Clear</a>
+  {/if}
+</form>
 <div class="table-scroll">
   <table>
     <caption>Assets</caption>
@@ -191,7 +217,11 @@
           </td><td>{asset.owner ?? ""}</td><td>
             {[asset.site, asset.building].filter(Boolean).join(" / ")}
           </td><td>{asset.access_clearance ?? ""}</td><td>
-            {asset.retired ? "Retired" : "Active"}
+            {asset.retired
+              ? "Retired"
+              : asset.maintenance_mode
+                ? "Maintenance"
+                : "Active"}
           </td><td>
             <div class="row">
               <button
@@ -353,6 +383,10 @@
   <label class="field">
     Physical access clearance (optional)
     <input bind:value={accessClearance} maxlength="200" />
+  </label>
+  <label>
+    <input type="checkbox" bind:checked={maintenanceMode} /> Maintenance mode (planned
+    servicing window)
   </label>
   {#if editing}
     <label>

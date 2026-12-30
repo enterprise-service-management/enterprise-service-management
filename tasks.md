@@ -96,7 +96,7 @@ remain unverified. No deployment or push was made.
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
 - [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes).
-- [ ] Asset `maintenance_mode` flag, register filters (site, kind, retired, maintenance) and inbound Intune / RMM asset-sync connector (integrating endpoint tools rather than rebuilding MDM/RMM).
+- [x] Asset `maintenance_mode` flag, register filters (`?kind=&site=&maintenance=`, `/admin/assets` filter bar) and inbound Intune / RMM asset-sync endpoint (`POST /api/assets/sync`, admin or `svc` machine peer, idempotent upsert preserving UUIDs and case attachments; live external MDM sync untested).
 - [ ] Optional CIDR IP allow-list for SCIM and machine/admin endpoints (keeping 2FA/password policies in the enterprise IdP).
 
 ## Core ESM capabilities backlog

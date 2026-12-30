@@ -82,6 +82,7 @@ const laptop = {
   name: "Laptop 1",
   kind: "laptop",
   retired: false,
+  maintenance_mode: false,
 };
 const full = {
   legal_hold: false,
@@ -562,6 +563,19 @@ http
           });
         }
         // The administrators' list, which includes what has been withdrawn.
+        if (url.pathname === "/api/assets") {
+          const kind = url.searchParams.get("kind")?.toLowerCase() ?? "";
+          const site = url.searchParams.get("site")?.toLowerCase() ?? "";
+          const maintenance = url.searchParams.get("maintenance");
+          const rows = gets["/api/assets"].filter((a) => {
+            if (kind && a.kind.toLowerCase() !== kind) return false;
+            if (site && (a.site ?? "").toLowerCase() !== site) return false;
+            if (maintenance === "true" && !a.maintenance_mode) return false;
+            if (maintenance === "false" && a.maintenance_mode) return false;
+            return true;
+          });
+          return send(200, rows);
+        }
         if (
           url.pathname === "/api/catalogue" &&
           url.searchParams.get("all") === "true"

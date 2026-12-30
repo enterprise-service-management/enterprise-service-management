@@ -574,6 +574,27 @@
             "schema": { "type": "boolean", "default": false },
             "description": "Administrators can include retired assets."
           },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Case-insensitive filter by asset kind."
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Case-insensitive filter by asset site."
+          },
+          {
+            "name": "maintenance",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean" },
+            "description": "Filter by maintenance_mode status."
+          },
           { "$ref": "#/components/parameters/CatalogueLimit" },
           { "$ref": "#/components/parameters/Offset" }
         ],
@@ -615,6 +636,45 @@
               }
             }
           },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/assets/sync": {
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "syncAssets",
+        "summary": "Idempotently upsert assets from an external MDM/RMM inventory source",
+        "description": "Administrator or machine sync service (`svc`) access required. Preserves asset UUIDs and existing case attachments.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["source", "assets"],
+                "properties": {
+                  "source": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "assets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": { "$ref": "#/components/schemas/AssetUpdate" }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
@@ -3755,7 +3815,8 @@
           "site": { "type": ["string", "null"], "maxLength": 200 },
           "building": { "type": ["string", "null"], "maxLength": 200 },
           "maintenance_window": { "type": ["string", "null"], "maxLength": 200 },
-          "access_clearance": { "type": ["string", "null"], "maxLength": 200 }
+          "access_clearance": { "type": ["string", "null"], "maxLength": 200 },
+          "maintenance_mode": { "type": "boolean", "default": false }
         },
         "additionalProperties": false
       },
@@ -3771,7 +3832,8 @@
           "site": { "type": ["string", "null"], "maxLength": 200 },
           "building": { "type": ["string", "null"], "maxLength": 200 },
           "maintenance_window": { "type": ["string", "null"], "maxLength": 200 },
-          "access_clearance": { "type": ["string", "null"], "maxLength": 200 }
+          "access_clearance": { "type": ["string", "null"], "maxLength": 200 },
+          "maintenance_mode": { "type": "boolean" }
         },
         "additionalProperties": false
       },
@@ -3788,7 +3850,8 @@
           "site": { "type": ["string", "null"] },
           "building": { "type": ["string", "null"] },
           "maintenance_window": { "type": ["string", "null"] },
-          "access_clearance": { "type": ["string", "null"] }
+          "access_clearance": { "type": ["string", "null"] },
+          "maintenance_mode": { "type": "boolean" }
         }
       },
       "DirectoryUser": {

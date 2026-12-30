@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added asset `maintenance_mode` flag, asset register filters (`GET /api/assets?kind=&site=&maintenance=`, with UI filter bar and maintenance checkbox on `/admin/assets`), and idempotent inbound MDM/RMM asset inventory sync (`POST /api/assets/sync`, admin or `svc` machine peer, preserving asset UUIDs and existing case attachments). Apply migration `20261230000011_asset_maintenance_mode.sql` before rollout. Live Intune/Jamf/Fleet connector testing is not done yet; browser tests used stand-ins.
+
 Added reusable agent operational runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply`) under forced RLS so agents can attach audited checklist and approval steps to active incidents and changes. Apply migration `20261230000010_agent_runbooks.sql` before rollout. Runbook authoring UI is not built yet.
 
 Added local-first triage and similar-case suggestions (`POST /api/cases/triage`) powered by PostgreSQL `tsvector` under forced RLS, suggesting matching catalogue items, KB articles, and similar visible cases with their latest public resolution note while strictly excluding restricted cases outside caller membership and all internal notes (zero external LLM calls). UI widget on `/cases/[id]` is not built yet.

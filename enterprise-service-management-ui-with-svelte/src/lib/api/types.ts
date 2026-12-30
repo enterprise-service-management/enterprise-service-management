@@ -177,6 +177,7 @@ export interface Asset {
   kind: string;
   owner?: string | null;
   retired?: boolean;
+  maintenance_mode?: boolean;
   site?: string | null;
   building?: string | null;
   maintenance_window?: string | null;
