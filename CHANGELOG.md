@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added zero-downtime secret key rotation (`ESM_SECRET_KEY_PREVIOUS` / `ESM_SECRET_KEY_PREVIOUS_FILE` fallback on `secrets::open`, `secrets::rotate_in_tx`, and admin `POST /api/compliance/rotate-secrets`) re-encrypting stored `webhooks`, `federation_peers`, and `connectors` signing secrets under forced RLS with counts-only audit logging. Optional field-level encryption for arbitrary case fields remains unbuilt.
+
 Added background SSRF-safe HTTP delivery worker for queued external connector runs (`jobs::deliver_connector_runs`, using `FOR UPDATE SKIP LOCKED`, exponential backoff, HMAC-SHA256 `X-ESM-Signature` / `Idempotency-Key` headers, and ids-only `connector.run_succeeded` / `connector.run_failed` audit events). Apply migration `20261230000016_connector_run_delivery.sql` before rollout. Tested against a local loopback receiver and SSRF refusal; live external HRIS/ERP/iPaaS delivery remains unverified.
 
 Added the `/changes` Change Calendar & Freeze-Window management screen (`GET /api/changes/calendar`, `POST`/`DELETE /api/change-freezes`) linked from the top navigation menu for staff and administrators. Browser tests used stand-ins.

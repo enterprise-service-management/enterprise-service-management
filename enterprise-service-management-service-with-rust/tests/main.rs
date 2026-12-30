@@ -6710,3 +6710,128 @@ async fn connector_background_worker_delivers_signed_runs_and_blocks_ssrf() {
     receiver_task.abort();
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn secret_key_rotation_reencrypts_webhooks_federation_and_connectors_under_rls() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+
+    let wh = w
+        .ok(
+            &admin,
+            "/api/webhooks",
+            json!({"url": "https://hooks.example.org/wh", "events": ["case.created"]}),
+        )
+        .await;
+    let wh_secret = wh["secret"].as_str().unwrap().to_owned();
+
+    let (_, peer) = w
+        .post(
+            &admin,
+            "/api/federation/peers",
+            json!({
+                "peer_key": "south-trust",
+                "name": "South Trust",
+                "remote_tenant": "south",
+                "default_catalogue_key": "new-starter"
+            }),
+        )
+        .await;
+    let peer_secret = peer["secret"].as_str().unwrap().to_owned();
+
+    let (_, conn) = w
+        .post(
+            &admin,
+            "/api/connectors",
+            json!({
+                "key": "sap-erp",
+                "name": "SAP ERP",
+                "system_kind": "erp",
+                "endpoint_url": "https://erp.example.org/hooks/esm"
+            }),
+        )
+        .await;
+    let conn_secret = conn["secret"].as_str().unwrap().to_owned();
+
+    let key_a = [0x11u8; 32];
+    let key_b = [0x22u8; 32];
+
+    // Step 1: Rotate legacy plaintext secrets -> encrypted under key_a.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let first = enterprise_service_management::secrets::rotate_in_tx(&mut tx, "acme", &key_a, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(first.webhooks, 1);
+    assert_eq!(first.federation_peers, 1);
+    assert_eq!(first.connectors, 1);
+
+    // Step 2: Rotate key_a -> key_b with zero downtime.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let second =
+        enterprise_service_management::secrets::rotate_in_tx(&mut tx, "acme", &key_b, Some(&key_a))
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(second.webhooks, 1);
+    assert_eq!(second.federation_peers, 1);
+    assert_eq!(second.connectors, 1);
+
+    // Verify stored rows are enc:v1:, decrypt under key_b, and reject key_a.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let stored_wh: String = sqlx::query_scalar("SELECT secret FROM webhooks LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let stored_peer: String = sqlx::query_scalar("SELECT secret FROM federation_peers LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let stored_conn: String = sqlx::query_scalar("SELECT secret FROM connectors LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert!(stored_wh.starts_with("enc:v1:"));
+    assert_eq!(
+        enterprise_service_management::secrets::open_explicit(&key_b, &stored_wh, "acme:webhook")
+            .unwrap(),
+        wh_secret
+    );
+    assert!(
+        enterprise_service_management::secrets::open_explicit(&key_a, &stored_wh, "acme:webhook")
+            .is_err()
+    );
+    assert_eq!(
+        enterprise_service_management::secrets::open_explicit(
+            &key_b,
+            &stored_peer,
+            "acme:federation"
+        )
+        .unwrap(),
+        peer_secret
+    );
+    assert_eq!(
+        enterprise_service_management::secrets::open_explicit(
+            &key_b,
+            &stored_conn,
+            "acme:connector"
+        )
+        .unwrap(),
+        conn_secret
+    );
+
+    // Without ESM_SECRET_KEY configured in test env, POST /api/compliance/rotate-secrets refuses with 422.
+    assert_eq!(
+        w.server
+            .post("/api/compliance/rotate-secrets")
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        422
+    );
+    w.database.close().await;
+}

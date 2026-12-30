@@ -2464,6 +2464,23 @@
         }
       }
     },
+    "/api/compliance/rotate-secrets": {
+      "post": {
+        "tags": ["Audit"],
+        "operationId": "rotateTenantSecrets",
+        "summary": "Re-encrypt stored webhook, federation peer and connector signing secrets under ESM_SECRET_KEY",
+        "description": "Administrator access required (protected by ESM_ADMIN_IP_ALLOWLIST when configured). Reads plaintext or ESM_SECRET_KEY_PREVIOUS rows and re-seals under ESM_SECRET_KEY.",
+        "responses": {
+          "200": {
+            "description": "Counts of rotated secrets",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/documents/extract": {
       "post": {
         "tags": ["Knowledge"],

@@ -150,6 +150,7 @@ fn security_and_request_formats_match_the_service() {
                         | "/api/starter-packs/{key}/apply"
                         | "/api/schedules/run"
                         | "/api/cases/{id}/runbooks/{key}/apply"
+                        | "/api/compliance/rotate-secrets"
                 )
             {
                 assert!(body.is_none(), "{method} {path}");

@@ -26,6 +26,7 @@ pub(super) fn routes() -> Routes {
         .add("/audit/verify", get(verify))
         .add("/audit/anchor", get(anchor))
         .add("/compliance/dsar/{subject}", get(dsar_export))
+        .add("/compliance/rotate-secrets", post(rotate_secrets))
         .add("/documents/extract", post(documents))
 }
 
@@ -431,6 +432,37 @@ async fn dsar_export(
         "cases": cases,
         "omitted_restricted_cases": omitted_restricted_cases,
         "audit_events_count": audit_events_count,
+    }))
+}
+
+/// Re-encrypts stored webhook, federation peer, and connector signing secrets under the current
+/// `ESM_SECRET_KEY` (reading legacy plaintext or `ESM_SECRET_KEY_PREVIOUS`).
+async fn rotate_secrets(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    caller.require_admin()?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let Some(summary) = crate::secrets::rotate_configured_in_tx(&mut tx, &caller.tenant).await?
+    else {
+        return invalid(
+            "ESM_SECRET_KEY or ESM_SECRET_KEY_FILE must be configured to rotate secrets",
+        );
+    };
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "compliance.secrets_rotated",
+        &caller.tenant,
+        json!({
+            "webhooks": summary.webhooks,
+            "federation_peers": summary.federation_peers,
+            "connectors": summary.connectors,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "webhooks": summary.webhooks,
+        "federation_peers": summary.federation_peers,
+        "connectors": summary.connectors,
     }))
 }
 

@@ -31,20 +31,28 @@ fn decode_key(raw: &str) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
-fn configured_key() -> Result<Option<[u8; 32]>> {
-    if let Ok(path) = std::env::var("ESM_SECRET_KEY_FILE")
+fn read_env_key(file_var: &str, raw_var: &str) -> Result<Option<[u8; 32]>> {
+    if let Ok(path) = std::env::var(file_var)
         && !path.trim().is_empty()
     {
         let contents = std::fs::read_to_string(path.trim())
-            .map_err(|e| Error::string(&format!("cannot read ESM_SECRET_KEY_FILE: {e}")))?;
+            .map_err(|e| Error::string(&format!("cannot read {file_var}: {e}")))?;
         return decode_key(&contents).map(Some);
     }
-    if let Ok(raw) = std::env::var("ESM_SECRET_KEY")
+    if let Ok(raw) = std::env::var(raw_var)
         && !raw.trim().is_empty()
     {
         return decode_key(&raw).map(Some);
     }
     Ok(None)
+}
+
+fn configured_key() -> Result<Option<[u8; 32]>> {
+    read_env_key("ESM_SECRET_KEY_FILE", "ESM_SECRET_KEY")
+}
+
+fn configured_previous_key() -> Result<Option<[u8; 32]>> {
+    read_env_key("ESM_SECRET_KEY_PREVIOUS_FILE", "ESM_SECRET_KEY_PREVIOUS")
 }
 
 /// Seals `plaintext` using `key` and associated data `aad`.
@@ -107,6 +115,8 @@ pub fn seal(plaintext: &str, aad: &str) -> Result<String> {
 }
 
 /// Decrypts an `enc:v1:` secret when stored encrypted, or returns legacy plaintext rows unchanged.
+/// Supports zero-downtime key rotation by trying `ESM_SECRET_KEY` first and falling back to
+/// `ESM_SECRET_KEY_PREVIOUS` / `ESM_SECRET_KEY_PREVIOUS_FILE` when configured.
 ///
 /// # Errors
 ///
@@ -116,10 +126,156 @@ pub fn open(stored: &str, aad: &str) -> Result<String> {
     let Some(encoded) = stored.strip_prefix(PREFIX) else {
         return Ok(stored.to_owned());
     };
-    let key = configured_key()?.ok_or_else(|| {
+    let primary = configured_key()?.ok_or_else(|| {
         Error::string("encrypted secret present but ESM_SECRET_KEY is not configured")
     })?;
-    open_with_key(&key, encoded, aad)
+    match open_with_key(&primary, encoded, aad) {
+        Ok(plain) => Ok(plain),
+        Err(first_err) => {
+            if let Some(prev) = configured_previous_key()? {
+                open_with_key(&prev, encoded, aad)
+            } else {
+                Err(first_err)
+            }
+        }
+    }
+}
+
+/// Counts of rows re-encrypted by [`rotate_in_tx`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RotationSummary {
+    /// Re-encrypted webhook signing secrets.
+    pub webhooks: usize,
+    /// Re-encrypted federation peer signing secrets.
+    pub federation_peers: usize,
+    /// Re-encrypted external connector signing secrets.
+    pub connectors: usize,
+}
+
+fn open_any(
+    stored: &str,
+    aad: &str,
+    new_key: &[u8; 32],
+    old_key: Option<&[u8; 32]>,
+) -> Result<String> {
+    let Some(encoded) = stored.strip_prefix(PREFIX) else {
+        return Ok(stored.to_owned());
+    };
+    match open_with_key(new_key, encoded, aad) {
+        Ok(plain) => Ok(plain),
+        Err(first_err) => match old_key {
+            Some(prev) => open_with_key(prev, encoded, aad),
+            None => Err(first_err),
+        },
+    }
+}
+
+/// Re-encrypts all webhook, federation peer, and connector signing secrets in the caller's
+/// tenant transaction under `new_key` (reading legacy plaintext, `new_key`, or `old_key`).
+///
+/// # Errors
+///
+/// Returns an error if decryption with both keys fails or the database refuses.
+pub async fn rotate_in_tx(
+    tx: &mut crate::db::Tx,
+    tenant: &str,
+    new_key: &[u8; 32],
+    old_key: Option<&[u8; 32]>,
+) -> Result<RotationSummary> {
+    let mut summary = RotationSummary {
+        webhooks: 0,
+        federation_peers: 0,
+        connectors: 0,
+    };
+    let webhook_rows: Vec<(uuid::Uuid, String)> =
+        sqlx::query_as("SELECT id, secret FROM webhooks FOR UPDATE")
+            .fetch_all(&mut **tx)
+            .await?;
+    let wh_aad = format!("{tenant}:webhook");
+    for (id, stored) in webhook_rows {
+        let plain = open_any(&stored, &wh_aad, new_key, old_key)?;
+        let resealed = seal_with_key(new_key, &plain, &wh_aad)?;
+        sqlx::query("UPDATE webhooks SET secret = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&resealed)
+            .execute(&mut **tx)
+            .await?;
+        summary.webhooks += 1;
+    }
+
+    let fed_rows: Vec<(uuid::Uuid, String)> =
+        sqlx::query_as("SELECT id, secret FROM federation_peers FOR UPDATE")
+            .fetch_all(&mut **tx)
+            .await?;
+    let fed_aad = format!("{tenant}:federation");
+    for (id, stored) in fed_rows {
+        let plain = open_any(&stored, &fed_aad, new_key, old_key)?;
+        let resealed = seal_with_key(new_key, &plain, &fed_aad)?;
+        sqlx::query("UPDATE federation_peers SET secret = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&resealed)
+            .execute(&mut **tx)
+            .await?;
+        summary.federation_peers += 1;
+    }
+
+    let conn_rows: Vec<(uuid::Uuid, String)> =
+        sqlx::query_as("SELECT id, secret FROM connectors FOR UPDATE")
+            .fetch_all(&mut **tx)
+            .await?;
+    let conn_aad = format!("{tenant}:connector");
+    for (id, stored) in conn_rows {
+        let plain = open_any(&stored, &conn_aad, new_key, old_key)?;
+        let resealed = seal_with_key(new_key, &plain, &conn_aad)?;
+        sqlx::query("UPDATE connectors SET secret = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&resealed)
+            .execute(&mut **tx)
+            .await?;
+        summary.connectors += 1;
+    }
+
+    Ok(summary)
+}
+
+/// Re-encrypts tenant secrets using the currently configured `ESM_SECRET_KEY` (and optional
+/// `ESM_SECRET_KEY_PREVIOUS`). Returns `Ok(None)` when `ESM_SECRET_KEY` is not configured.
+///
+/// # Errors
+///
+/// Returns an error if configured keys are malformed or rotation fails.
+pub async fn rotate_configured_in_tx(
+    tx: &mut crate::db::Tx,
+    tenant: &str,
+) -> Result<Option<RotationSummary>> {
+    let Some(new_key) = configured_key()? else {
+        return Ok(None);
+    };
+    let old_key = configured_previous_key()?;
+    rotate_in_tx(tx, tenant, &new_key, old_key.as_ref())
+        .await
+        .map(Some)
+}
+
+/// Exposes key-based seal/open helpers for integration tests verifying rotation without global env races.
+///
+/// # Errors
+///
+/// Returns an error if encryption fails.
+pub fn seal_explicit(key_bytes: &[u8; 32], plaintext: &str, aad: &str) -> Result<String> {
+    seal_with_key(key_bytes, plaintext, aad)
+}
+
+/// Opens an `enc:v1:` secret with an explicit key.
+///
+/// # Errors
+///
+/// Returns an error if authentication or decoding fails.
+pub fn open_explicit(key_bytes: &[u8; 32], stored: &str, aad: &str) -> Result<String> {
+    let Some(encoded) = stored.strip_prefix(PREFIX) else {
+        return Ok(stored.to_owned());
+    };
+    open_with_key(key_bytes, encoded, aad)
 }
 
 #[cfg(test)]
