@@ -17,6 +17,7 @@
   import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type {
     CaseAccess,
+    ChangeScheduleResult,
     FederatedLink,
     Priority,
     Relation,
@@ -96,9 +97,128 @@
       : null,
   );
   let selectedMacro = $state("");
+  let mentionUser = $state("");
+  let selectedRunbook = $state("");
+  let runbookNotice = $state<string | null>(null);
+  let draftNotice = $state<string | null>(null);
+  let pirCatalogue = $state("");
+  let pirRunbook = $state("");
+  let pirResult = $state<{
+    pir_case_id: string | null;
+    pir_case_number: number | null;
+    steps_added: number;
+  } | null>(null);
+  let changeType = $derived<"standard" | "normal" | "emergency">(
+    found.change_type ?? "normal",
+  );
+  let plannedStart = $derived(
+    found.planned_start ? found.planned_start.slice(0, 16) : "",
+  );
+  let plannedEnd = $derived(
+    found.planned_end ? found.planned_end.slice(0, 16) : "",
+  );
+  let scheduleResult = $state<ChangeScheduleResult | null>(null);
   const departmentMacros = $derived(
     data.macros.filter((m) => m.department === found.department),
   );
+
+  function insertMention() {
+    if (!mentionUser) return;
+    body = `${body}${body && !body.endsWith(" ") ? " " : ""}@${mentionUser} `;
+    mentionUser = "";
+  }
+
+  async function applyRunbook(event: SubmitEvent) {
+    event.preventDefault();
+    if (!selectedRunbook) return;
+    busy = true;
+    problem = null;
+    runbookNotice = null;
+    try {
+      const res = await api<{ runbook: string; steps_added: number }>(
+        `/cases/${found.id}/runbooks/${encodeURIComponent(selectedRunbook)}/apply`,
+        { method: "POST" },
+      );
+      runbookNotice = `Applied runbook "${res.runbook}" (${res.steps_added} steps added).`;
+      selectedRunbook = "";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function draftKbFromResolution() {
+    busy = true;
+    problem = null;
+    draftNotice = null;
+    try {
+      const res = await api<{ id: string; title: string }>(
+        `/cases/${found.id}/draft-article`,
+        { method: "POST", body: {} },
+      );
+      draftNotice = `Unpublished draft "${res.title}" saved to Knowledge Base for review.`;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function initiatePir(event: SubmitEvent) {
+    event.preventDefault();
+    if (!pirCatalogue && !pirRunbook) return;
+    busy = true;
+    problem = null;
+    pirResult = null;
+    try {
+      pirResult = await api<{
+        pir_case_id: string | null;
+        pir_case_number: number | null;
+        steps_added: number;
+      }>(`/cases/${found.id}/pir`, {
+        method: "POST",
+        body: {
+          catalogue_key: pirCatalogue || null,
+          runbook_key: pirRunbook || null,
+        },
+      });
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveChangeSchedule(event: SubmitEvent) {
+    event.preventDefault();
+    if (!plannedStart || !plannedEnd) return;
+    busy = true;
+    problem = null;
+    scheduleResult = null;
+    try {
+      const toRfc3339 = (v: string) =>
+        v.includes("Z") || /[+-]\d\d:\d\d$/.test(v) ? v : `${v}:00Z`;
+      scheduleResult = await api<ChangeScheduleResult>(
+        `/cases/${found.id}/schedule`,
+        {
+          method: "PUT",
+          body: {
+            change_type: changeType,
+            planned_start: toRfc3339(plannedStart),
+            planned_end: toRfc3339(plannedEnd),
+          },
+        },
+      );
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   function applyMacro() {
     const chosen = departmentMacros.find((m) => m.id === selectedMacro);
@@ -715,6 +835,128 @@
   </section>
 {/if}
 
+{#if found.can_work && found.kind === "change"}
+  <section class="card stack" aria-labelledby="change-schedule-heading">
+    <h2 id="change-schedule-heading">Change schedule &amp; conflicts</h2>
+    <form onsubmit={saveChangeSchedule} class="stack">
+      <div class="row">
+        <label class="field">
+          Change type
+          <select bind:value={changeType}>
+            <option value="standard">Standard</option>
+            <option value="normal">Normal</option>
+            <option value="emergency">Emergency</option>
+          </select>
+        </label>
+        <label class="field">
+          Planned start (UTC)
+          <input type="datetime-local" required bind:value={plannedStart} />
+        </label>
+        <label class="field">
+          Planned end (UTC)
+          <input type="datetime-local" required bind:value={plannedEnd} />
+        </label>
+      </div>
+      <div>
+        <button type="submit" class="button" disabled={busy}>
+          Save change window
+        </button>
+      </div>
+    </form>
+    {#if scheduleResult}
+      <p role="status">
+        Change window saved ({words(scheduleResult.change_type)}):
+        {scheduleResult.conflicts.freezes.length} freeze conflict(s),
+        {scheduleResult.conflicts.asset_overlaps.length} shared-asset overlap(s).
+      </p>
+      {#if scheduleResult.conflicts.freezes.length > 0}
+        <ul>
+          {#each scheduleResult.conflicts.freezes as f (f.id)}
+            <li>
+              <strong>Freeze conflict:</strong>
+              {f.name} ({dateTime(f.starts_at)} – {dateTime(f.ends_at)})
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if scheduleResult.conflicts.asset_overlaps.length > 0}
+        <ul>
+          {#each scheduleResult.conflicts.asset_overlaps as o (`${o.case_id}-${o.asset_tag}`)}
+            <li>
+              <strong>Asset overlap ({o.asset_tag}):</strong>
+              <a href="/cases/{o.case_id}">Case {o.case_number}: {o.subject}</a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  </section>
+{/if}
+
+{#if found.can_work && (found.status === "resolved" || found.status === "closed")}
+  <section class="card stack" aria-labelledby="resolution-actions-heading">
+    <h2 id="resolution-actions-heading">Post-resolution actions</h2>
+    <div class="row">
+      <button
+        type="button"
+        class="button"
+        disabled={busy}
+        onclick={draftKbFromResolution}
+      >
+        Draft KB article from resolution
+      </button>
+    </div>
+    {#if draftNotice}
+      <p role="status">
+        {draftNotice} <a href="/knowledge">Review in Knowledge Base</a>.
+      </p>
+    {/if}
+    {#if found.major_incident}
+      <h3>Post-Incident Review (PIR)</h3>
+      {#if pirResult}
+        <p role="status">
+          PIR initiated
+          {#if pirResult.pir_case_id && pirResult.pir_case_number}
+            — <a href="/cases/{pirResult.pir_case_id}">
+              Case {pirResult.pir_case_number}
+            </a>
+          {/if}
+          {#if pirResult.steps_added > 0}
+            ({pirResult.steps_added} runbook step(s) attached)
+          {/if}.
+        </p>
+      {/if}
+      <form onsubmit={initiatePir} class="row">
+        <label class="field">
+          PIR catalogue item (optional)
+          <select bind:value={pirCatalogue}>
+            <option value="">None</option>
+            {#each data.catalogue as item (item.key)}
+              <option value={item.key}>{item.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          PIR runbook (optional)
+          <select bind:value={pirRunbook}>
+            <option value="">None</option>
+            {#each data.runbooks as rb (rb.id)}
+              <option value={rb.key}>{rb.title}</option>
+            {/each}
+          </select>
+        </label>
+        <button
+          type="submit"
+          class="button"
+          disabled={busy || (!pirCatalogue && !pirRunbook)}
+        >
+          Initiate PIR
+        </button>
+      </form>
+    {/if}
+  </section>
+{/if}
+
 <StepList label="Case progress" class="chevron-steps">
   {#each stages as stage (stage.key)}
     <StepListItem
@@ -1038,6 +1280,22 @@
   <p>This case has no tasks.</p>
 {/each}
 
+{#if found.can_work && data.runbooks.length > 0 && !["closed", "rejected", "cancelled"].includes(found.status)}
+  {#if runbookNotice}<p role="status">{runbookNotice}</p>{/if}
+  <form onsubmit={applyRunbook} class="row">
+    <label class="field">
+      Operational runbook
+      <select bind:value={selectedRunbook} required>
+        <option value="">Choose a runbook</option>
+        {#each data.runbooks as rb (rb.id)}
+          <option value={rb.key}>{rb.title} ({rb.department})</option>
+        {/each}
+      </select>
+    </label>
+    <button type="submit" class="button" disabled={busy}>Apply runbook</button>
+  </form>
+{/if}
+
 {#if found.assets.length > 0 || found.can_work}
   <h2 id="assets-heading">Assets</h2>
   <ul>
@@ -1187,25 +1445,48 @@
     <p role="status">Comment added and email queued for delivery.</p>
   {/if}
   <form onsubmit={comment} class="stack">
-    {#if found.can_work && departmentMacros.length > 0}
+    {#if found.can_work && (departmentMacros.length > 0 || data.users.length > 0)}
       <div class="row">
-        <label class="field">
-          Canned response
-          <select bind:value={selectedMacro}>
-            <option value="">Choose a macro</option>
-            {#each departmentMacros as macro (macro.id)}
-              <option value={macro.id}>{macro.name}</option>
-            {/each}
-          </select>
-        </label>
-        <button
-          type="button"
-          class="button"
-          disabled={!selectedMacro}
-          onclick={applyMacro}
-        >
-          Insert macro
-        </button>
+        {#if departmentMacros.length > 0}
+          <label class="field">
+            Canned response
+            <select bind:value={selectedMacro}>
+              <option value="">Choose a macro</option>
+              {#each departmentMacros as macro (macro.id)}
+                <option value={macro.id}>{macro.name}</option>
+              {/each}
+            </select>
+          </label>
+          <button
+            type="button"
+            class="button"
+            disabled={!selectedMacro}
+            onclick={applyMacro}
+          >
+            Insert macro
+          </button>
+        {/if}
+        {#if data.users.length > 0}
+          <label class="field">
+            Mention colleague
+            <select bind:value={mentionUser}>
+              <option value="">Choose a colleague</option>
+              {#each data.users as u (u.user_name)}
+                <option value={u.user_name}>
+                  {u.display_name || u.user_name} (@{u.user_name})
+                </option>
+              {/each}
+            </select>
+          </label>
+          <button
+            type="button"
+            class="button"
+            disabled={!mentionUser}
+            onclick={insertMention}
+          >
+            Insert @mention
+          </button>
+        {/if}
       </div>
     {/if}
     <label for="comment">Add a comment</label>

@@ -322,9 +322,31 @@ const gets = {
       body: "Your password has been reset. Please sign in again.",
       target_status: "resolved",
       internal: false,
-      created_at: "2027-01-04T09:00:00Z",
+      created_at: "2027-01-04T10:00:00Z",
     },
   ],
+  "/api/runbooks": {
+    items: [
+      {
+        id: "rb1",
+        key: "db-failover",
+        title: "Database failover checklist",
+        description: "Controlled primary failover steps.",
+        department: "it",
+        steps: [
+          {
+            key: "snapshot",
+            title: "Take WAL snapshot",
+            department: "it",
+            kind: "work",
+            depends_on: [],
+            when: [],
+            due_hours: 2,
+          },
+        ],
+      },
+    ],
+  },
   [`/api/cases/${id}`]: full,
   [`/api/cases/${id}/access`]: {
     department: "it",
@@ -644,6 +666,39 @@ http
         return send(200, {
           known_error: Boolean(body?.known_error),
           workaround: body?.workaround ?? null,
+        });
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname.includes("/runbooks/") &&
+        url.pathname.endsWith("/apply")
+      ) {
+        const key = url.pathname.split("/")[5];
+        return send(200, { runbook: key, steps_added: 1 });
+      }
+      if (req.method === "POST" && url.pathname.endsWith("/draft-article")) {
+        return send(200, {
+          id: "kb-draft-1",
+          title: "Laptop please",
+          department: "it",
+          published: false,
+        });
+      }
+      if (req.method === "POST" && url.pathname.endsWith("/pir")) {
+        return send(200, {
+          major_incident_id: id,
+          pir_case_id: archived,
+          pir_case_number: 3,
+          runbook_key: body?.runbook_key ?? null,
+          steps_added: body?.runbook_key ? 1 : 0,
+        });
+      }
+      if (req.method === "PUT" && url.pathname.endsWith("/schedule")) {
+        return send(200, {
+          change_type: body?.change_type ?? "normal",
+          planned_start: body?.planned_start,
+          planned_end: body?.planned_end,
+          conflicts: { freezes: [], asset_overlaps: [] },
         });
       }
       if (req.method === "POST" && url.pathname.endsWith("/subcases")) {

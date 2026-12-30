@@ -497,6 +497,39 @@ export interface TriageSuggestion {
   }[];
 }
 
+export interface Runbook {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  department: string;
+  steps: Step[];
+  created_at?: string;
+}
+
+export interface ChangeScheduleResult {
+  change_type: "standard" | "normal" | "emergency";
+  planned_start: string;
+  planned_end: string;
+  conflicts: {
+    freezes: {
+      id: string;
+      name: string;
+      starts_at: string;
+      ends_at: string;
+      reason: string;
+    }[];
+    asset_overlaps: {
+      case_id: string;
+      case_number: number;
+      asset_tag: string;
+      planned_start: string;
+      planned_end: string;
+      subject: string;
+    }[];
+  };
+}
+
 export interface DsarExport {
   subject: string;
   exported_at: string;

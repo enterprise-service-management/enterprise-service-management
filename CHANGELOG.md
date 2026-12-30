@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added operational runbook apply (`POST /api/cases/{id}/runbooks/{key}/apply`), colleague `@mention` quick-insert picker, point-of-resolution `"Draft KB article from resolution"` button (`POST /api/cases/{id}/draft-article`), Post-Incident Review initiation (`POST /api/cases/{id}/pir`), and Change Schedule & conflict warning panel (`PUT /api/cases/{id}/schedule`) to `/cases/[id]`. Browser tests used stand-ins.
+
 Added the local triage & similar-cases panel (`POST /api/cases/triage`), linked Known Error workaround banner, and Problem KEDB workaround/bulk-broadcast panel on `/cases/[id]`. Browser tests used stand-ins.
 
 Added opt-in Post-Incident Review (PIR) initiation (`POST /api/cases/{id}/pir`) for resolved or closed major incidents, spawning a linked PIR/problem case (`caused_by`) and/or attaching a reusable PIR checklist runbook in one audited transaction. One-click PIR button on `/cases/[id]` is not built yet.

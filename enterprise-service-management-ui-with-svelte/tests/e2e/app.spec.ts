@@ -979,6 +979,32 @@ test("an agent inspects local triage suggestions on a case", async ({
   ).toBeVisible();
 });
 
+test("an agent applies a runbook, inserts an @mention, and drafts a KB article", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByLabel("Operational runbook").selectOption("db-failover");
+  await page.getByRole("button", { name: "Apply runbook" }).click();
+  await expect(
+    page.getByText('Applied runbook "db-failover" (1 steps added).'),
+  ).toBeVisible();
+  await page.getByLabel("Mention colleague").selectOption("sam");
+  await page.getByRole("button", { name: "Insert @mention" }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("@sam ");
+
+  // On a closed case, the agent can draft an unpublished KB article from the resolution.
+  await page.goto("/cases/33333333-3333-3333-3333-333333333333");
+  await page
+    .getByRole("button", { name: "Draft KB article from resolution" })
+    .click();
+  await expect(
+    page.getByText(
+      'Unpublished draft "Laptop please" saved to Knowledge Base for review.',
+    ),
+  ).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {
