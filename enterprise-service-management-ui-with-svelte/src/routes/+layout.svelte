@@ -39,6 +39,7 @@
           { href: "/", label: "Service portal", show: true },
           { href: "/cases", label: "Cases", show: true },
           { href: "/tasks", label: "Tasks", show: true },
+          { href: "/changes", label: "Change calendar", show: staff },
           { href: "/knowledge", label: "Knowledge", show: true },
           { href: "/insight", label: "Insight", show: staff },
           { href: "/documents", label: "Documents", show: staff },

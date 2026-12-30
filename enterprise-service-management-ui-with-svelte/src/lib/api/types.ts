@@ -526,6 +526,31 @@ export interface ExternalConnector {
   created_at?: string;
 }
 
+export interface ChangeCalendarItem {
+  id: string;
+  number: number;
+  department: string;
+  status: Status;
+  priority: Priority;
+  change_type: "standard" | "normal" | "emergency" | null;
+  planned_start: string;
+  planned_end: string;
+  subject: string;
+}
+
+export interface ChangeFreeze {
+  id: string;
+  name: string;
+  starts_at: string;
+  ends_at: string;
+  reason: string;
+}
+
+export interface ChangeCalendar {
+  changes: ChangeCalendarItem[];
+  freezes: ChangeFreeze[];
+}
+
 export interface ChangeScheduleResult {
   change_type: "standard" | "normal" | "emergency";
   planned_start: string;

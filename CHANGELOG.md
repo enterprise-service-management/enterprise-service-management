@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added the `/changes` Change Calendar & Freeze-Window management screen (`GET /api/changes/calendar`, `POST`/`DELETE /api/change-freezes`) linked from the top navigation menu for staff and administrators. Browser tests used stand-ins.
+
 Added `/admin/runbooks` operational runbook authoring UI (`GET`/`POST`/`DELETE /api/runbooks`) and `/admin/connectors` external system-of-record connector management UI (`GET`/`POST`/`DELETE /api/connectors`, with one-time signing secret display). Browser tests used stand-ins.
 
 Added the tenant fallback default SLA editor on `/admin/sla` (`GET`/`PUT /api/sla-policies/defaults`) and the `/admin/status` service-status advisory publishing screen (`GET`/`POST`/`DELETE /api/status-notices`). Browser tests used stand-ins.

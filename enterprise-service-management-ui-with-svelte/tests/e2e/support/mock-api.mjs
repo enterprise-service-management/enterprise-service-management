@@ -222,6 +222,30 @@ const gets = {
       },
     ],
   },
+  "/api/changes/calendar": {
+    changes: [
+      {
+        id,
+        number: 1,
+        department: "it",
+        status: "in_progress",
+        priority: "high",
+        change_type: "normal",
+        planned_start: "2027-06-11T02:00:00Z",
+        planned_end: "2027-06-11T04:00:00Z",
+        subject: "Database minor upgrade",
+      },
+    ],
+    freezes: [
+      {
+        id: "fr1",
+        name: "Year-end accounting freeze",
+        starts_at: "2027-06-10T00:00:00Z",
+        ends_at: "2027-06-15T23:59:59Z",
+        reason: "Statutory close",
+      },
+    ],
+  },
   [`/api/cases/${id}/federation`]: { items: [] },
   "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
@@ -925,6 +949,27 @@ http
         gets["/api/connectors"].items = gets["/api/connectors"].items.filter(
           (c) => c.id !== cid,
         );
+        return send(204, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/change-freezes") {
+        const added = {
+          id: `fr-${gets["/api/changes/calendar"].freezes.length + 1}`,
+          name: body.name,
+          starts_at: body.starts_at,
+          ends_at: body.ends_at,
+          reason: body.reason ?? "",
+        };
+        gets["/api/changes/calendar"].freezes.push(added);
+        return send(201, { id: added.id });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/change-freezes/")
+      ) {
+        const fid = url.pathname.slice("/api/change-freezes/".length);
+        gets["/api/changes/calendar"].freezes = gets[
+          "/api/changes/calendar"
+        ].freezes.filter((f) => f.id !== fid);
         return send(204, {});
       }
       if (req.method === "POST" && url.pathname === "/api/federation/peers") {

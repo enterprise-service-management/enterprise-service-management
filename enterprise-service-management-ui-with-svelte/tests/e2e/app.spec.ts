@@ -1064,6 +1064,25 @@ test("an administrator authors a runbook and registers an external connector", a
   ).toBeVisible();
 });
 
+test("staff views the change calendar and an administrator adds a freeze window", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/changes");
+  await expect(
+    page.getByRole("link", { name: "#1: Database minor upgrade" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("rowheader", { name: "Year-end accounting freeze" }),
+  ).toBeVisible();
+  await page.getByLabel("Freeze name").fill("Election night freeze");
+  await page.getByLabel("Reason (optional)").fill("Critical public services");
+  await page.getByRole("button", { name: "Add freeze window" }).click();
+  await expect(
+    page.getByRole("rowheader", { name: "Election night freeze" }),
+  ).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {
@@ -1125,6 +1144,7 @@ const pages = [
   `/cases/${RESTRICTED}`,
   "/tasks",
   "/tasks/cover",
+  "/changes",
   "/notifications",
   "/knowledge",
   "/insight",
