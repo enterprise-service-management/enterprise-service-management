@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added Microsoft Teams outgoing webhook intake (`POST /api/channels/teams/command`, HMAC-SHA256 verified, returning Adaptive Card JSON for `create`, `status` and suggestions) and idempotent conversational intake handoff (`POST /api/channels/chat/handoff`, opening a case under channel `chat` with the full transcript). Live Microsoft Teams tenant delivery and a dedicated real-time chat widget UI are not built yet.
+
 Added N-of-M quorum approval policies (`approvers` pool and `quorum` count on `approval` workflow steps, backed by forced-RLS `task_votes`) alongside existing chained conditional approvals (`depends_on` + `when`). Enforces distinct eligible voters (with approval cover support), refuses double-voting and self-approval, and immediately rejects on any veto. Apply migration `20261230000008_quorum_approvals.sql` before rollout. Workflow builder UI fields for `quorum`/`approvers` are not built yet.
 
 Added guided troubleshooting decision-tree self-service flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}` with acyclic tree validation under forced RLS) and an interactive guided troubleshooting runner on `/knowledge` that walks employees to a self-service fix or opens a pre-filled `/request/[key]` with the troubleshooting trail. Apply migration `20261230000007_guided_flows.sql` before rollout. Visual flow authoring UI is not built yet; browser tests used stand-ins.

@@ -117,6 +117,7 @@ fn security_and_request_formats_match_the_service() {
     let schemes = &doc["components"]["securitySchemes"];
     assert_eq!(schemes["bearerAuth"]["scheme"], "bearer");
     assert_eq!(schemes["slackSignature"]["name"], "X-Slack-Signature");
+    assert_eq!(schemes["teamsSignature"]["name"], "Authorization");
     assert_eq!(
         schemes["federationSignature"]["name"],
         "X-ESM-Federation-Signature"
@@ -128,6 +129,7 @@ fn security_and_request_formats_match_the_service() {
             let expected = match path.as_str() {
                 "/_health/live" | "/_health/ready" | "/_health/startup" => json!([]),
                 "/api/channels/slack/command" => json!([{"slackSignature":[]}]),
+                "/api/channels/teams/command" => json!([{"teamsSignature":[]}]),
                 "/api/federation/inbound" => json!([{"federationSignature":[]}]),
                 _ => json!([{"bearerAuth":[]}]),
             };

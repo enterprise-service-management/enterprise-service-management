@@ -158,6 +158,8 @@ pub fn gate(auth: Auth) -> Arc<Gate> {
     let config = GuardConfig::new("case")
         // Verified by Slack's own request signature instead (routes::channels).
         .public_path("/api/channels/slack/command")
+        // Verified by Microsoft Teams outgoing webhook HMAC signature (routes::channels).
+        .public_path("/api/channels/teams/command")
         // Verified by per-tenant peer HMAC-SHA256 signature under forced RLS (routes::federation).
         .public_path("/api/federation/inbound");
     Arc::new(Gate {

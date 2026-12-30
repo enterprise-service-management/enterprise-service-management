@@ -89,10 +89,10 @@ facilities, legal and IT).
 
 ### Unified portals & multi-channel intake
 *Built: web portal, parsed/raw email gateway with threading and replies, Slack slash command suggestions.*
-- [ ] Microsoft Teams intake bot and adaptive-card request submission (no guessing which team owns the work).
+- [x] Microsoft Teams intake webhook and Adaptive Card response (`POST /api/channels/teams/command`, HMAC-SHA256 verified, supporting `create`, `status` and suggestions; live Teams tenant untested).
 - [x] Slack case creation (`create <catalogue_key> <subject>`) and requester-scoped status-check (`status <number>`) commands alongside lexical suggestions (live Slack workspace untested).
 - [x] Natural-language "front door" request routing: suggest and pre-fill the matching catalogue item's subject and description from a free-text description on `/`.
-- [ ] Live chat / conversational intake channel with handoff to a case.
+- [x] Conversational intake handoff to a case (`POST /api/channels/chat/handoff`, idempotent multi-turn transcript -> `chat` channel case; dedicated live chat widget UI still pending).
 
 ### Service catalogs & structured routing
 *Built: unified active/inactive catalogue, conditional forms, first-match routing rules, four record kinds, approval chains with named approvers and cover.*

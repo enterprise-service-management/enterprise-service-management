@@ -5025,3 +5025,74 @@ async fn multi_level_and_quorum_approval_policies_enforce_distinct_voters_and_ve
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn chat_handoff_creates_case_from_transcript_with_idempotency() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let employee = w.who("bob", "acme", &[]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT help", "department": "it"}),
+    )
+    .await;
+
+    // Empty transcript is rejected with 422.
+    assert_eq!(
+        w.post(
+            &employee,
+            "/api/channels/chat/handoff",
+            json!({"catalogue_key": "it-help", "subject": "Empty", "messages": []})
+        )
+        .await
+        .0,
+        422
+    );
+
+    let payload = json!({
+        "catalogue_key": "it-help",
+        "subject": "Printer jam on 3rd floor",
+        "messages": [
+            {"sender": "user", "text": "The 3rd floor printer is jammed."},
+            {"sender": "assistant", "text": "Did you try opening tray 2?"},
+            {"sender": "user", "text": "Yes, paper is still stuck inside the fuser."}
+        ]
+    });
+    let first = w
+        .server
+        .post("/api/channels/chat/handoff")
+        .add_header("authorization", &employee)
+        .add_header("idempotency-key", "chat-handoff-key-1")
+        .json(&payload)
+        .await;
+    assert_eq!(first.status_code(), 200);
+    let created: Value = first.json();
+    let id = created["id"].as_str().unwrap();
+
+    // Idempotent retry returns the same case.
+    let second = w
+        .server
+        .post("/api/channels/chat/handoff")
+        .add_header("authorization", &employee)
+        .add_header("idempotency-key", "chat-handoff-key-1")
+        .json(&payload)
+        .await;
+    assert_eq!(second.status_code(), 200);
+    assert_eq!(second.json::<Value>()["id"], id);
+
+    let detail = w.get(&it, &format!("/api/cases/{id}")).await.1;
+    assert_eq!(detail["channel"], "chat");
+    assert!(
+        detail["description"]
+            .as_str()
+            .unwrap()
+            .contains("[user] Yes, paper is still stuck inside the fuser.")
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

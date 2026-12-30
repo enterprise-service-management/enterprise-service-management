@@ -68,6 +68,8 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/replies/claim | originating gateway |
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature (`create <catalogue_key> <subject>`, `status <number>` for own requests, or lexical suggestions) |
+| POST /api/channels/teams/command | Microsoft Teams outgoing webhook HMAC-SHA256 signature (`create`, `status` or lexical suggestions returning an Adaptive Card; off unless `ESM_TEAMS_SIGNING_SECRET` and `ESM_TEAMS_TENANT` are set) |
+| POST /api/channels/chat/handoff | any authenticated user; converts a multi-turn conversational intake transcript into a case under the `chat` channel (supports `Idempotency-Key`) |
 | GET, POST /api/federation/peers; DELETE /api/federation/peers/{id} | admin (allow-listed cross-entity peers; signing secret shown once) |
 | GET /api/cases/{id}/federation; POST /api/cases/{id}/federate | owning department agent (`404` if unseen; `co_own`, `warm_transfer` pauses local SLA, or `child`; excludes internal notes; requires `confirm_restricted: true` for restricted cases) |
 | POST /api/federation/inbound | per-tenant peer HMAC-SHA256 signature (`X-ESM-Tenant`, `X-ESM-Peer`, `X-ESM-Federation-Timestamp`, `X-ESM-Federation-Signature`); runs strictly under forced RLS and idempotently creates or syncs the local federated case |
