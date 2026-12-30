@@ -14,7 +14,7 @@ mod changes;
 mod channels;
 mod connectors;
 mod cover;
-mod email;
+pub(crate) mod email;
 pub mod federation;
 mod flows;
 mod idempotency;

@@ -207,6 +207,6 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 
 ### Zero-friction directory, email & federated queue operations
 - [x] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact, with `/admin/federation`, case brokering UI, and background SSRF-safe HTTP push worker; live multi-instance peer delivery untested).
-- [ ] Built-in Microsoft Graph API and IMAP/SMTP mail worker reusing `domain/src/email.rs` (eliminating the need for a separate external mail gateway).
+- [x] Built-in opt-in Microsoft Graph API mail polling & reply worker (`src/mail_worker.rs`, reusing `domain/src/email.rs`, threading, bilingual thank-you detection, erasure protection, and `FOR UPDATE SKIP LOCKED` outbound replies; tested against a mock Graph HTTP server — live Microsoft 365 mailbox and IMAP/SMTP adapter remain unverified/unbuilt).
 - [x] Native SCIM 2.0 directory metadata mapping (`department`, `location`, `manager`, `preferredLanguage`, `languages`; live Entra ID/LDAP sync still unverified).
 - [x] Sovereign 15-minute Podman Compose quickstart ([deploy/podman/compose.sovereign.yaml](deploy/podman/compose.sovereign.yaml) and [deploy/podman/README.md](deploy/podman/README.md)) for sovereign on-prem VMs (never exposing bearer tokens to the browser; not yet tested against a live reverse proxy or Entra ID).

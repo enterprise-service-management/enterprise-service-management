@@ -54,6 +54,9 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
                     tracing::warn!(%tenant, %error, "federation delivery failed");
                 }
             }
+            if let Err(error) = crate::mail_worker::tick(&pool, production).await {
+                tracing::warn!(%error, "graph mail worker cycle failed");
+            }
         }
     })
 }

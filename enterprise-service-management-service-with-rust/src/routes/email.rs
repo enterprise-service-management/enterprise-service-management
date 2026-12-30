@@ -38,28 +38,22 @@ fn require_gateway(caller: &Caller) -> Result<()> {
     }
 }
 
-async fn receive(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Query(destination): Query<Destination>,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<Response> {
-    require_gateway(&caller)?;
-    let mut senders = headers.get_all("x-esm-sender").iter();
-    let sender = senders
-        .next()
-        .and_then(|s| s.to_str().ok())
-        .unwrap_or_default();
-    if senders.next().is_some() {
-        return invalid("expected one verified sender");
-    }
-    let mail = match email::parse(&bytes, sender) {
+/// Ingests one raw RFC-5322 email message under forced RLS for either the HTTP mail gateway
+/// or the built-in Microsoft Graph mail worker.
+pub(crate) async fn ingest_raw(
+    pool: &sqlx::PgPool,
+    tenant: &str,
+    gateway_sub: &str,
+    catalogue_key: &str,
+    sender: &str,
+    bytes: &[u8],
+) -> Result<Option<(Uuid, i64)>> {
+    let mail = match email::parse(bytes, sender) {
         Ok(Some(mail)) => mail,
-        Ok(None) => return Ok(StatusCode::NO_CONTENT.into_response()),
+        Ok(None) => return Ok(None),
         Err(reason) => return invalid(reason),
     };
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let mut tx = db::begin(pool, tenant).await?;
     // Serialize retries before looking up the receipt, including simultaneous delivery on two replicas.
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(current_setting('esm.tenant') || ':' || $1, 1))",
@@ -76,9 +70,50 @@ async fn receive(
     let [(user, name)] = users.as_slice() else {
         return forbidden("expected one active sender");
     };
-    let (case, number) = route(&mut tx, &caller, *user, name, mail, destination).await?;
+    let gateway = Caller {
+        sub: gateway_sub.to_owned(),
+        tenant: tenant.to_owned(),
+        departments: std::collections::BTreeSet::new(),
+        admin: false,
+        service: true,
+    };
+    let destination = Destination {
+        catalogue_key: catalogue_key.to_owned(),
+    };
+    let res = route(&mut tx, &gateway, *user, name, mail, destination).await?;
     tx.commit().await?;
-    format::json(json!({"id":case,"number":number}))
+    Ok(Some(res))
+}
+
+async fn receive(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Query(destination): Query<Destination>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response> {
+    require_gateway(&caller)?;
+    let mut senders = headers.get_all("x-esm-sender").iter();
+    let sender = senders
+        .next()
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or_default();
+    if senders.next().is_some() {
+        return invalid("expected one verified sender");
+    }
+    match ingest_raw(
+        &ctx.db,
+        &caller.tenant,
+        &caller.sub,
+        &destination.catalogue_key,
+        sender,
+        &bytes,
+    )
+    .await?
+    {
+        Some((case, number)) => format::json(json!({"id": case, "number": number})),
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
 }
 
 /// Resolve mail as the requester alone. A gateway's own departments never confer access.
@@ -196,10 +231,13 @@ pub(super) async fn queue(tx: &mut db::Tx, case: Uuid, comment: Uuid, actor: &st
     .await
 }
 
-/// Only the selected public comment leaves the service. Recheck the directory on each delivery.
-async fn claim(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
-    require_gateway(&caller)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+/// Claims the next due outbound email reply for `gateway_sub` under forced RLS.
+pub(crate) async fn claim_next(
+    pool: &sqlx::PgPool,
+    tenant: &str,
+    gateway_sub: &str,
+) -> Result<Option<Value>> {
+    let mut tx = db::begin(pool, tenant).await?;
     let next: Option<(Uuid, Value)> = sqlx::query_as(
         "SELECT m.id, jsonb_build_object('id',m.id,'to',m.mailbox,'body',c.body, \
            'message_id',m.message_id,'in_reply_to',m.in_reply_to) \
@@ -210,11 +248,11 @@ async fn claim(State(ctx): State<AppContext>, caller: Caller) -> Result<Response
            AND NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.email) = m.mailbox AND other.active AND other.id <> u.id) \
          ORDER BY m.created_at,m.id LIMIT 1 FOR UPDATE OF m SKIP LOCKED",
     )
-    .bind(&caller.sub)
+    .bind(gateway_sub)
     .fetch_optional(&mut *tx)
     .await?;
     let Some((id, reply)) = next else {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(None);
     };
     sqlx::query("UPDATE case_mail SET claimed_until = now() + interval '5 minutes' WHERE id = $1")
         .bind(id)
@@ -222,14 +260,54 @@ async fn claim(State(ctx): State<AppContext>, caller: Caller) -> Result<Response
         .await?;
     audit::record(
         &mut tx,
-        &caller.sub,
+        gateway_sub,
         "email.claimed",
         &id.to_string(),
         json!({}),
     )
     .await?;
     tx.commit().await?;
-    format::json(reply)
+    Ok(Some(reply))
+}
+
+/// Marks a claimed outbound email reply as delivered under forced RLS.
+pub(crate) async fn mark_delivered(
+    pool: &sqlx::PgPool,
+    tenant: &str,
+    gateway_sub: &str,
+    id: Uuid,
+) -> Result<()> {
+    let mut tx = db::begin(pool, tenant).await?;
+    let changed = sqlx::query(
+        "UPDATE case_mail SET delivered_at = now() WHERE id = $1 AND gateway = $2 \
+         AND claimed_until IS NOT NULL AND delivered_at IS NULL",
+    )
+    .bind(id)
+    .bind(gateway_sub)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    audit::record(
+        &mut tx,
+        gateway_sub,
+        "email.delivered",
+        &id.to_string(),
+        json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Only the selected public comment leaves the service. Recheck the directory on each delivery.
+async fn claim(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    require_gateway(&caller)?;
+    match claim_next(&ctx.db, &caller.tenant, &caller.sub).await? {
+        Some(reply) => format::json(reply),
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
 }
 
 async fn delivered(
@@ -239,26 +317,6 @@ async fn delivered(
 ) -> Result<Response> {
     require_gateway(&caller)?;
     let id = parse_id(&id)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let changed = sqlx::query(
-        "UPDATE case_mail SET delivered_at = now() WHERE id = $1 AND gateway = $2 \
-         AND claimed_until IS NOT NULL AND delivered_at IS NULL",
-    )
-    .bind(id)
-    .bind(&caller.sub)
-    .execute(&mut *tx)
-    .await?;
-    if changed.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
-    audit::record(
-        &mut tx,
-        &caller.sub,
-        "email.delivered",
-        &id.to_string(),
-        json!({}),
-    )
-    .await?;
-    tx.commit().await?;
+    mark_delivered(&ctx.db, &caller.tenant, &caller.sub, id).await?;
     format::empty_json()
 }

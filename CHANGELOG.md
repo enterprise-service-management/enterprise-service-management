@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added built-in opt-in Microsoft Graph mail polling and reply worker (`src/mail_worker.rs`, off unless `ESM_GRAPH_TENANT`, `ESM_GRAPH_MAILBOX`, `ESM_GRAPH_CATALOGUE_KEY`, and `ESM_GRAPH_TOKEN`/`ESM_GRAPH_TOKEN_FILE` are set; wired into `jobs::spawn` with SSRF-safe HTTP client), reusing `domain::email` parsing, bilingual thank-you detection, erasure guards, and `FOR UPDATE SKIP LOCKED` reply delivery. Tested against an in-process mock Microsoft Graph HTTP server; live Microsoft 365 mailbox and IMAP/SMTP polling remain unverified.
+
 Added opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`, default off, `domain::semantic` 128-dim L2-normalized feature-hashed word + trigram vectors stored on `cases.semantic_vector`, returned as `semantic_duplicates` on `POST /api/cases/triage` under forced RLS with zero external API calls and restricted-department exclusion). Apply migration `20261230000020_semantic_dedup.sql` before rollout. Dedicated `pgvector` HNSW indexing for very large tenants (>100k cases) remains optional future tuning.
 
 Added staff document upload extraction (`POST /api/documents/extract/upload` supporting UTF-8 `.txt`/`.csv`, pure-Rust PDF literal text-stream extraction via `domain::extract::extract_pdf_text`, and optional SSRF-safe `ESM_OCR_URL` sidecar fallback for scanned PDFs/images, discarding uploaded bytes immediately) and a file-upload form on `/documents`. Live external OCR sidecars remain untested; browser tests used stand-ins.

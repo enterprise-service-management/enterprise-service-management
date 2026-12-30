@@ -7413,3 +7413,156 @@ async fn opt_in_local_semantic_dedup_finds_paraphrased_cases_without_leaking_res
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbound() {
+    use enterprise_service_management::mail_worker::{GraphMailConfig, sync_with_reqwest};
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let scim = w.who("idp", "acme", &["access=admin"]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-mail", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+    w.ok(
+        &scim,
+        "/scim/v2/Users",
+        json!({
+            "userName": "bob",
+            "displayName": "Bob Jones",
+            "emails": [{"value": "bob@example.org", "primary": true}],
+            "active": true
+        }),
+    )
+    .await;
+
+    let marked_read = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
+    let sent_mail = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
+    let read_sink = marked_read.clone();
+    let send_sink = sent_mail.clone();
+    let unread = std::sync::Arc::new(tokio::sync::Mutex::new(true));
+    let unread_flag = unread.clone();
+
+    let raw_mime = concat!(
+        "From: bob@example.org\r\n",
+        "To: desk@example.org\r\n",
+        "Subject: Laptop charger broken\r\n",
+        "Message-ID: <graph-msg-1@example.org>\r\n",
+        "\r\n",
+        "My USB-C charger stopped working.\r\n"
+    );
+
+    let mock_graph = axum::Router::new()
+        .route(
+            "/users/{mailbox}/mailFolders/Inbox/messages",
+            axum::routing::get(move || {
+                let unread_flag = unread_flag.clone();
+                async move {
+                    if *unread_flag.lock().await {
+                        axum::Json(json!({
+                            "value": [{
+                                "id": "m1",
+                                "from": {"emailAddress": {"address": "bob@example.org"}}
+                            }]
+                        }))
+                    } else {
+                        axum::Json(json!({"value": []}))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/users/{mailbox}/messages/{id}/$value",
+            axum::routing::get(move || async move { raw_mime }),
+        )
+        .route(
+            "/users/{mailbox}/messages/{id}",
+            axum::routing::patch(
+                move |axum::extract::Path((_, id)): axum::extract::Path<(String, String)>| {
+                    let read_sink = read_sink.clone();
+                    let unread = unread.clone();
+                    async move {
+                        read_sink.lock().await.push(id);
+                        *unread.lock().await = false;
+                        axum::http::StatusCode::OK
+                    }
+                },
+            ),
+        )
+        .route(
+            "/users/{mailbox}/sendMail",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+                let send_sink = send_sink.clone();
+                async move {
+                    send_sink.lock().await.push(body);
+                    axum::http::StatusCode::ACCEPTED
+                }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, mock_graph).await.unwrap();
+    });
+
+    let cfg = GraphMailConfig {
+        tenant: "acme".to_owned(),
+        mailbox: "desk@example.org".to_owned(),
+        catalogue_key: "it-mail".to_owned(),
+        gateway_id: "graph-worker".to_owned(),
+        api_base: format!("http://{addr}"),
+        bearer_token: "test-graph-token".to_owned(),
+    };
+    let http = reqwest::Client::new();
+
+    // Cycle 1: ingest unread Graph message and mark it read.
+    let first = sync_with_reqwest(&w.database.pool, &cfg, &http)
+        .await
+        .unwrap();
+    assert_eq!(first.ingested, 1);
+    assert_eq!(first.sent, 0);
+    assert_eq!(marked_read.lock().await.as_slice(), &["m1"]);
+
+    // Find the created case and post a public agent reply by email.
+    let (_, cases) = w.get(&it, "/api/cases").await;
+    let case_id = cases[0]["id"].as_str().unwrap();
+    let (_, detail) = w.get(&it, &format!("/api/cases/{case_id}")).await;
+    assert_eq!(detail["subject"], "Laptop charger broken");
+    assert_eq!(detail["channel"], "email");
+    assert_eq!(detail["can_email"], true);
+    w.ok(
+        &it,
+        &format!("/api/cases/{case_id}/comments"),
+        json!({"body": "Replacement charger ordered.", "internal": false, "email_reply": true}),
+    )
+    .await;
+
+    // Cycle 2: dispatch queued outbound reply via Graph sendMail and mark delivered.
+    let second = sync_with_reqwest(&w.database.pool, &cfg, &http)
+        .await
+        .unwrap();
+    assert_eq!(second.ingested, 0);
+    assert_eq!(second.sent, 1);
+    let sent = sent_mail.lock().await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0]["message"]["toRecipients"][0]["emailAddress"]["address"],
+        "bob@example.org"
+    );
+    assert_eq!(
+        sent[0]["message"]["body"]["content"],
+        "Replacement charger ordered."
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+
+    server.abort();
+    w.database.close().await;
+}
