@@ -39,6 +39,11 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
                 if let Err(error) = expire_cases(&pool, &tenant).await {
                     tracing::warn!(%tenant, %error, "case retention sweep failed");
                 }
+                if let Err(error) =
+                    crate::routes::schedules::run_due(&pool, &tenant, Timestamp::now()).await
+                {
+                    tracing::warn!(%tenant, %error, "scheduled request sweep failed");
+                }
                 if let Err(error) = deliver(&pool, &tenant, production).await {
                     tracing::warn!(%tenant, %error, "webhook delivery failed");
                 }

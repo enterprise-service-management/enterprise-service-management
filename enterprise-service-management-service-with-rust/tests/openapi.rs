@@ -141,6 +141,7 @@ fn security_and_request_formats_match_the_service() {
                         | "/api/notifications/{id}/read"
                         | "/api/approval-cover/{id}/revoke"
                         | "/api/starter-packs/{key}/apply"
+                        | "/api/schedules/run"
                 )
             {
                 assert!(body.is_none(), "{method} {path}");

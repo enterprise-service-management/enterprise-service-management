@@ -157,6 +157,12 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added scheduled recurring service requests and one-off contract/licence/right-to-work expiry
+triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`,
+and background `FOR UPDATE SKIP LOCKED` sweep in `jobs::spawn`). Apply migration
+`20261230000004_scheduled_requests.sql` before rollout. Admin UI screen for schedules is not
+built yet and production upgrade was not tested.
+
 Added external audit-chain hash anchoring checkpoint (`GET /api/audit/anchor`) and audited
 subject-access export (`GET /api/compliance/dsar/{subject}`), strictly omitting restricted
 departments outside the caller's membership and internal staff notes. Automated off-host WORM

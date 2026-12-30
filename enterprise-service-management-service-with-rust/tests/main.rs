@@ -4379,3 +4379,98 @@ async fn audit_anchor_and_dsar_export_respect_restricted_departments() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn scheduled_requests_fire_recurring_and_one_off_expiry_triggers_idempotently() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "review", "name": "Quarterly review", "department": "it"}),
+    )
+    .await;
+    assert_eq!(w.get(&it, "/api/schedules").await.0, 403);
+
+    // One recurring 30-day schedule and one one-off licence expiry trigger, both due now.
+    let recurring = w
+        .ok(
+            &admin,
+            "/api/schedules",
+            json!({
+                "catalogue_key": "review",
+                "subject": "Quarterly access review",
+                "requester": "ada",
+                "interval_days": 30,
+                "next_run_at": "2020-01-01T09:00:00Z"
+            }),
+        )
+        .await;
+    let expiry = w
+        .ok(
+            &admin,
+            "/api/schedules",
+            json!({
+                "catalogue_key": "review",
+                "subject": "TLS certificate renewal",
+                "requester": "ada",
+                "next_run_at": "2020-01-01T09:00:00Z"
+            }),
+        )
+        .await;
+    assert_eq!(
+        w.get(&admin, "/api/schedules")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // First run triggers both; immediate second run triggers 0.
+    let first = w.ok(&admin, "/api/schedules/run", json!({})).await;
+    assert_eq!(first, json!({"triggered": 2}));
+    let second = w.ok(&admin, "/api/schedules/run", json!({})).await;
+    assert_eq!(second, json!({"triggered": 0}));
+
+    // Verify 2 cases exist, recurring stayed active with future next_run_at, expiry became inactive.
+    assert_eq!(
+        w.get(&it, "/api/cases").await.1.as_array().unwrap().len(),
+        2
+    );
+    let (_, list) = w.get(&admin, "/api/schedules").await;
+    let rec_row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == recurring["id"])
+        .unwrap();
+    let exp_row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == expiry["id"])
+        .unwrap();
+    assert_eq!(rec_row["active"], true);
+    assert_eq!(exp_row["active"], false);
+
+    // Delete schedule and check audit chain intact.
+    assert_eq!(
+        w.server
+            .delete(&format!(
+                "/api/schedules/{}",
+                expiry["id"].as_str().unwrap()
+            ))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

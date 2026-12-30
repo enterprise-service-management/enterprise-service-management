@@ -98,7 +98,7 @@ facilities, legal and IT).
 *Built: unified active/inactive catalogue, conditional forms, first-match routing rules, four record kinds, approval chains with named approvers and cover.*
 - [ ] Multi-level / chained approval policies (e.g. manager then finance above a threshold, or parallel quorum approvals).
 - [x] Department starter packs (HR, finance, facilities, legal, IT) with pre-built forms, routing rules and workflows.
-- [ ] Scheduled/recurring service requests and contract/licence/right-to-work expiry triggers.
+- [x] Scheduled/recurring service requests and contract/licence/right-to-work expiry triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`, background worker; admin UI screen still pending).
 
 ### Cross-departmental workflow automation
 *Built: versioned cross-department DAG workflows with conditions, dependencies, pauseable task deadlines, signed outbound webhooks and SCIM user provisioning.*

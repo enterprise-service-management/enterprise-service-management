@@ -1556,6 +1556,90 @@
         }
       }
     },
+    "/api/schedules": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listSchedules",
+        "summary": "List scheduled recurring requests and expiry triggers",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "addSchedule",
+        "summary": "Create a recurring service request schedule or one-off expiry trigger",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["catalogue_key", "subject", "requester", "next_run_at"],
+                "properties": {
+                  "catalogue_key": { "type": "string" },
+                  "subject": { "type": "string", "maxLength": 200 },
+                  "description": { "type": "string" },
+                  "form": { "type": "object" },
+                  "requester": { "type": "string", "maxLength": 200 },
+                  "interval_days": { "type": ["integer", "null"], "minimum": 1, "maximum": 3650 },
+                  "next_run_at": { "type": "string", "format": "date-time" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Identifier" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/schedules/{id}": {
+      "delete": {
+        "tags": ["Administration"],
+        "operationId": "deleteSchedule",
+        "summary": "Delete a scheduled request or expiry trigger",
+        "description": "Administrator access required.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/schedules/run": {
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "runDueSchedules",
+        "summary": "Execute due scheduled requests immediately for this tenant",
+        "description": "Administrator access required. Also runs automatically in the background worker.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/starter-packs": {
       "get": {
         "tags": ["Administration"],

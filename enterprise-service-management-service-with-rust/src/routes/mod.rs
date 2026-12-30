@@ -18,6 +18,7 @@ mod knowledge;
 mod macros;
 mod notifications;
 mod packs;
+pub(crate) mod schedules;
 mod scim;
 mod search;
 
@@ -67,6 +68,7 @@ pub fn all() -> Vec<Routes> {
         knowledge::routes(),
         macros::routes(),
         packs::routes(),
+        schedules::routes(),
         search::routes(),
         insight::routes(),
         channels::routes(),
