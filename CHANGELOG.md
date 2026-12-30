@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added N-of-M quorum approval policies (`approvers` pool and `quorum` count on `approval` workflow steps, backed by forced-RLS `task_votes`) alongside existing chained conditional approvals (`depends_on` + `when`). Enforces distinct eligible voters (with approval cover support), refuses double-voting and self-approval, and immediately rejects on any veto. Apply migration `20261230000008_quorum_approvals.sql` before rollout. Workflow builder UI fields for `quorum`/`approvers` are not built yet.
+
 Added guided troubleshooting decision-tree self-service flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}` with acyclic tree validation under forced RLS) and an interactive guided troubleshooting runner on `/knowledge` that walks employees to a self-service fix or opens a pre-filled `/request/[key]` with the troubleshooting trail. Apply migration `20261230000007_guided_flows.sql` before rollout. Visual flow authoring UI is not built yet; browser tests used stand-ins.
 
 Added signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, and signed `POST /api/federation/inbound`) with `co_own`, `warm_transfer` (pauses local SLA clock), and `child` modes, strict forced PostgreSQL RLS, exclusion of internal notes, and explicit confirmation for restricted cases. Apply migration `20261230000006_federation_brokering.sql` before rollout. Automatic background HTTP push to remote instances and a federation admin UI screen are not built yet.

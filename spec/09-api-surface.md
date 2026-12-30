@@ -119,8 +119,12 @@ An ineligible case returns 422. Normal visibility checks apply before these oper
 
 ### Approval cover
 
-Workflow steps of kind `approval` accept an optional `approver`. Case tasks include `approver` and
-`can_decide` (eligibility for a ready approval, rechecked at decision time). Write access is still required.
+Workflow steps of kind `approval` accept an optional `approver`, or an optional `approvers` pool
+and `quorum` count (`>= 1`) for N-of-M parallel quorum approvals (alongside chained conditional
+approval steps via `depends_on` and `when`). Case tasks include `approver`, `approvers`, `quorum`,
+`approvals_count`, `voters`, and `can_decide` (eligibility for a ready approval, rechecked at
+decision time; voters cannot vote twice and a single rejection immediately rejects the step).
+Write access is still required.
 To arrange cover send `department` (key), `deputy`, optional `starts_at` (defaults to now) and
 `ends_at` (after the start and in the future). Use RFC 3339 timestamps with offsets. The response
 includes a new `id`. Approver and deputy are nonblank subject ids of up to 200 characters without

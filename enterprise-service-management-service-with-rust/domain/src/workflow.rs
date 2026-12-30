@@ -34,6 +34,12 @@ pub struct Step {
     /// Optional subject id for an individual approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approver: Option<String>,
+    /// Optional list of eligible approver subject ids for a pool or quorum approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvers: Vec<String>,
+    /// Number of distinct approvals required to complete an approval step (defaults to 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quorum: Option<u32>,
     /// Steps that must finish first.
     #[serde(default)]
     pub depends_on: Vec<String>,
@@ -110,6 +116,50 @@ pub fn check(steps: &[Step]) -> Vec<String> {
                 "step '{}' needs an approval and a valid approver id",
                 step.key
             ));
+        }
+        if !step.approvers.is_empty() {
+            if step.kind != StepKind::Approval {
+                problems.push(format!(
+                    "step '{}' can set approvers only on an approval step",
+                    step.key
+                ));
+            }
+            if step.approver.is_some() {
+                problems.push(format!(
+                    "step '{}' cannot set both approver and approvers",
+                    step.key
+                ));
+            }
+            let mut seen = BTreeSet::new();
+            for id in &step.approvers {
+                if !valid_subject(id) || !seen.insert(id.as_str()) {
+                    problems.push(format!(
+                        "step '{}' has an invalid or duplicate approver '{id}'",
+                        step.key
+                    ));
+                }
+            }
+        }
+        if let Some(q) = step.quorum {
+            if step.kind != StepKind::Approval {
+                problems.push(format!(
+                    "step '{}' can set quorum only on an approval step",
+                    step.key
+                ));
+            } else if q == 0 {
+                problems.push(format!("step '{}' quorum must be at least 1", step.key));
+            } else if q > 1 && step.approver.is_some() {
+                problems.push(format!(
+                    "step '{}' cannot require quorum > 1 with a single named approver",
+                    step.key
+                ));
+            } else if !step.approvers.is_empty() && (q as usize) > step.approvers.len() {
+                problems.push(format!(
+                    "step '{}' quorum ({q}) exceeds approvers count ({})",
+                    step.key,
+                    step.approvers.len()
+                ));
+            }
         }
         if !keys.insert(step.key.as_str()) {
             problems.push(format!("duplicate step '{}'", step.key));
@@ -208,6 +258,30 @@ mod tests {
         for id in ["", " lead", "lead ", "a\nb", &"x".repeat(201)] {
             assert!(!valid_subject(id));
         }
+    }
+
+    #[test]
+    fn quorum_and_approver_pools_are_validated() {
+        let mut steps = onboarding();
+        steps[0].approvers = vec!["alice".into(), "bob".into(), "carol".into()];
+        steps[0].quorum = Some(2);
+        assert!(check(&steps).is_empty());
+
+        let mut too_high = steps.clone();
+        too_high[0].quorum = Some(4);
+        assert!(!check(&too_high).is_empty());
+
+        let mut zero = steps.clone();
+        zero[0].quorum = Some(0);
+        assert!(!check(&zero).is_empty());
+
+        let mut on_work = onboarding();
+        on_work[1].quorum = Some(2);
+        assert!(!check(&on_work).is_empty());
+
+        let mut both = steps.clone();
+        both[0].approver = Some("alice".into());
+        assert!(!check(&both).is_empty());
     }
 
     #[test]

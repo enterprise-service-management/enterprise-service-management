@@ -3223,6 +3223,16 @@
             "maxLength": 200,
             "description": "Optional subject id for an approval step only."
           },
+          "approvers": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "description": "Optional pool of eligible approver subject ids for a quorum approval step."
+          },
+          "quorum": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "description": "Number of distinct approvals required to complete an approval step (defaults to 1)."
+          },
           "depends_on": { "type": "array", "items": { "type": "string" } },
           "when": {
             "type": "array",

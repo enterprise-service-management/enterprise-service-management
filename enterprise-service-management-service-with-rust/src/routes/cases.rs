@@ -216,8 +216,8 @@ pub(super) async fn create(
                 None
             };
             sqlx::query(
-                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at, ola_due_at, approver) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz, $12)",
+                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at, ola_due_at, approver, approvers, quorum) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz, $12, $13, $14)",
             )
             .bind(case)
             .bind(i32::try_from(position).unwrap_or(i32::MAX))
@@ -231,6 +231,8 @@ pub(super) async fn create(
             .bind(due_at)
             .bind(ola_due_at)
             .bind(&step.approver)
+            .bind(sqlx::types::Json(&step.approvers))
+            .bind(i32::try_from(step.quorum.unwrap_or(1)).unwrap_or(1))
             .execute(&mut **tx)
             .await?;
         }
@@ -615,8 +617,14 @@ async fn show(
     let mut tasks = db::rows(
         &mut tx,
         "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, \
+           'approvals_count', (SELECT count(*) FROM task_votes v WHERE v.task_id = t.id AND v.decision = 'approve'), \
+           'voters', coalesce((SELECT jsonb_agg(v.voter ORDER BY v.created_at) FROM task_votes v WHERE v.task_id = t.id AND v.decision = 'approve'), '[]'::jsonb), \
            'can_decide', t.kind = 'approval' AND t.state = 'ready' AND c.requester <> $2 \
-             AND $3::jsonb ? d.key AND approval_allowed(t.department_id, t.approver, $2), \
+             AND $3::jsonb ? d.key \
+             AND NOT EXISTS (SELECT 1 FROM task_votes v WHERE v.task_id = t.id AND v.voter = $2) \
+             AND CASE WHEN jsonb_array_length(t.approvers) > 0 \
+                 THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.approvers) a(who) WHERE approval_allowed(t.department_id, a.who, $2)) \
+                 ELSE approval_allowed(t.department_id, t.approver, $2) END, \
            'paused', t.state = 'ready' AND (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
          WHERE t.case_id = $1::uuid ORDER BY t.position",
@@ -1398,10 +1406,14 @@ async fn my_tasks(
     let (limit, offset) = page.bounds(200)?;
     let rows: Vec<Value> = sqlx::query_scalar(
         "SELECT (to_jsonb(t) - 'tenant') || jsonb_build_object('department', d.key, 'case_number', c.number, \
+           'approvals_count', (SELECT count(*) FROM task_votes v WHERE v.task_id = t.id AND v.decision = 'approve'), \
            'paused', (t.due_at > c.waiting_since) IS TRUE) FROM tasks t \
          JOIN departments d ON d.id = t.department_id JOIN cases c ON c.id = t.case_id \
          WHERE t.state = 'ready' AND $1::jsonb ? d.key \
-           AND (t.approver IS NULL OR (c.requester <> $4 AND approval_allowed(t.department_id, t.approver, $4))) \
+           AND NOT EXISTS (SELECT 1 FROM task_votes v WHERE v.task_id = t.id AND v.voter = $4) \
+           AND (CASE WHEN jsonb_array_length(t.approvers) > 0 \
+                THEN c.requester <> $4 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(t.approvers) a(who) WHERE approval_allowed(t.department_id, a.who, $4)) \
+                ELSE t.approver IS NULL OR (c.requester <> $4 AND approval_allowed(t.department_id, t.approver, $4)) END) \
          ORDER BY t.due_at NULLS LAST, c.number, t.position, t.id LIMIT $2 OFFSET $3",
     )
     .bind(caller.departments_json())
@@ -1436,12 +1448,141 @@ async fn replay_task(
     caller: &Caller,
 ) -> Result<Response> {
     let allowed: bool = sqlx::query_scalar(
-        "SELECT approval_allowed(department_id, approver, $3) FROM tasks WHERE case_id = $1 AND key = $2"
-    ).bind(case).bind(key).bind(&caller.sub).fetch_one(&mut **tx).await?;
+        "SELECT CASE WHEN jsonb_array_length(approvers) > 0 \
+             THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(approvers) a(who) WHERE approval_allowed(department_id, a.who, $3)) \
+             ELSE approval_allowed(department_id, approver, $3) END \
+         FROM tasks WHERE case_id = $1 AND key = $2",
+    )
+    .bind(case)
+    .bind(key)
+    .bind(&caller.sub)
+    .fetch_one(&mut **tx)
+    .await?;
     if !allowed {
-        return forbidden("only the named approver or their current deputy can decide");
+        return forbidden("only an eligible approver or their current deputy can decide");
     }
     Ok(replay(format::empty_json()?))
+}
+
+/// Checks pool/named approver eligibility and records a quorum vote when `quorum > 1`.
+/// Returns `Ok(Some(response))` if the vote was recorded and the step still awaits further quorum votes.
+async fn check_quorum_vote(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    key: &str,
+    task: &Value,
+    caller: &Caller,
+    done: &Completion,
+) -> Result<Option<Value>> {
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT CASE WHEN jsonb_array_length(approvers) > 0 \
+             THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(approvers) a(who) WHERE approval_allowed(department_id, a.who, $3)) \
+             ELSE approval_allowed(department_id, approver, $3) END \
+         FROM tasks WHERE case_id = $1 AND key = $2",
+    )
+    .bind(case)
+    .bind(key)
+    .bind(&caller.sub)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !eligible {
+        return forbidden("only an eligible approver or their current deputy can decide");
+    }
+    let quorum = task["quorum"].as_i64().unwrap_or(1);
+    if quorum <= 1 || done.decision == Decision::Reject {
+        return Ok(None);
+    }
+    let task_id: uuid::Uuid = task["id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or(Error::NotFound)?;
+    let inserted = sqlx::query(
+        "INSERT INTO task_votes (task_id, voter, decision, note) \
+         VALUES ($1, $2, 'approve', nullif($3, '')) ON CONFLICT (tenant, task_id, voter) DO NOTHING",
+    )
+    .bind(task_id)
+    .bind(&caller.sub)
+    .bind(&done.note)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return invalid("you have already voted on this approval");
+    }
+    let votes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM task_votes WHERE task_id = $1 AND decision = 'approve'",
+    )
+    .bind(task_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    audit::record(
+        tx,
+        &caller.sub,
+        "approval.voted",
+        &case.to_string(),
+        json!({"case_id": case, "task": key, "votes": votes, "quorum": quorum}),
+    )
+    .await?;
+    if votes < quorum {
+        return Ok(Some(json!({
+            "status": "pending_quorum",
+            "votes": votes,
+            "quorum": quorum,
+        })));
+    }
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finalize_task_transition(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    found_status: &Value,
+    tasks: &[Value],
+    task: &Value,
+    key: &str,
+    approval: bool,
+    state: StepState,
+    actor: &str,
+) -> Result<()> {
+    let action = if approval {
+        "approval.decided"
+    } else {
+        "task.completed"
+    };
+    let detail = json!({"case_id": case, "task": key, "state": state.as_str()});
+    let mut record = detail.clone();
+    if let Some(approver) = task["approver"].as_str()
+        && approver != actor
+    {
+        record["on_behalf_of"] = approver.into();
+    }
+    audit::record(tx, actor, action, &case.to_string(), record).await?;
+    jobs::publish(tx, action, &detail).await?;
+    responded(tx, case).await?;
+    if state == StepState::Rejected {
+        sqlx::query(
+            "UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')",
+        )
+        .bind(case)
+        .execute(&mut **tx)
+        .await?;
+        set_status(tx, case, Status::Rejected, actor).await?;
+    } else {
+        advance(tx, case, tasks, key).await?;
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tasks WHERE case_id = $1 AND state IN ('pending', 'ready')",
+        )
+        .bind(case)
+        .fetch_one(&mut **tx)
+        .await?;
+        if open == 0 {
+            set_status(tx, case, Status::Resolved, actor).await?;
+        } else if *found_status == "new" {
+            set_status(tx, case, Status::InProgress, actor).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Completes work, or decides an approval. Releases what waited on it, and finishes the case when
@@ -1492,6 +1633,14 @@ async fn complete(
     if approval && found["requester"].as_str() == Some(&caller.sub) {
         return forbidden("you cannot approve your own request");
     }
+    if approval
+        && let Some(pending) = check_quorum_vote(&mut tx, case, &key, task, &caller, &done).await?
+    {
+        responded(&mut tx, case).await?;
+        retry.save(&mut tx, case).await?;
+        tx.commit().await?;
+        return format::json(pending);
+    }
     let state = if done.decision == Decision::Reject {
         StepState::Rejected
     } else {
@@ -1502,7 +1651,10 @@ async fn complete(
     }
     let changed = sqlx::query(
         "UPDATE tasks SET state = $3, completed_at = now(), completed_by = $4, note = nullif($5, '') \
-         WHERE case_id = $1 AND key = $2 AND approval_allowed(department_id, approver, $4)",
+         WHERE case_id = $1 AND key = $2 \
+           AND CASE WHEN jsonb_array_length(approvers) > 0 \
+               THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(approvers) a(who) WHERE approval_allowed(department_id, a.who, $4)) \
+               ELSE approval_allowed(department_id, approver, $4) END",
     )
     .bind(case)
     .bind(&key)
@@ -1514,42 +1666,18 @@ async fn complete(
     if changed.rows_affected() == 0 {
         return forbidden("only the named approver or their current deputy can decide");
     }
-    let action = if approval {
-        "approval.decided"
-    } else {
-        "task.completed"
-    };
-    let detail = json!({"case_id": case, "task": key, "state": state.as_str()});
-    let mut record = detail.clone();
-    if let Some(approver) = task["approver"].as_str()
-        && approver != caller.sub
-    {
-        record["on_behalf_of"] = approver.into();
-    }
-    audit::record(&mut tx, &caller.sub, action, &text, record).await?;
-    jobs::publish(&mut tx, action, &detail).await?;
-    responded(&mut tx, case).await?;
-
-    if state == StepState::Rejected {
-        sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
-            .bind(case)
-            .execute(&mut *tx)
-            .await?;
-        set_status(&mut tx, case, Status::Rejected, &caller.sub).await?;
-    } else {
-        advance(&mut tx, case, &tasks, &key).await?;
-        let open: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM tasks WHERE case_id = $1 AND state IN ('pending', 'ready')",
-        )
-        .bind(case)
-        .fetch_one(&mut *tx)
-        .await?;
-        if open == 0 {
-            set_status(&mut tx, case, Status::Resolved, &caller.sub).await?;
-        } else if found["status"] == "new" {
-            set_status(&mut tx, case, Status::InProgress, &caller.sub).await?;
-        }
-    }
+    finalize_task_transition(
+        &mut tx,
+        case,
+        &found["status"],
+        &tasks,
+        task,
+        &key,
+        approval,
+        state,
+        &caller.sub,
+    )
+    .await?;
     retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()

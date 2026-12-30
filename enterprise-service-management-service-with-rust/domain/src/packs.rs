@@ -122,6 +122,8 @@ fn step(
         department: department.into(),
         kind,
         approver: None,
+        approvers: Vec::new(),
+        quorum: None,
         depends_on: depends_on.iter().map(|s| (*s).into()).collect(),
         when: Vec::new(),
         due_hours,

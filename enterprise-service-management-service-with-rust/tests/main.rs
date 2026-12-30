@@ -4853,3 +4853,175 @@ async fn guided_troubleshooting_flows_validate_acyclic_trees_and_visibility() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn multi_level_and_quorum_approval_policies_enforce_distinct_voters_and_veto() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let fin1 = w.who("fiona", "acme", &["dept=finance"]);
+    let fin2 = w.who("felix", "acme", &["dept=finance"]);
+    let fin3 = w.who("frank", "acme", &["dept=finance"]);
+    let outsider = w.who("olive", "acme", &["dept=finance"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/departments",
+        json!({"key": "finance", "name": "Finance", "restricted": false}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/workflows",
+        json!({
+            "key": "purchase-quorum",
+            "name": "Purchase with 2-of-3 finance quorum",
+            "steps": [
+                {
+                    "key": "mgr",
+                    "title": "IT manager approval",
+                    "department": "it",
+                    "kind": "approval"
+                },
+                {
+                    "key": "fin-board",
+                    "title": "Finance quorum (2 of 3)",
+                    "department": "finance",
+                    "kind": "approval",
+                    "approvers": ["fiona", "felix", "frank"],
+                    "quorum": 2,
+                    "depends_on": ["mgr"],
+                    "when": [{"field": "amount", "op": "gt", "value": 1000}]
+                },
+                {
+                    "key": "fulfill",
+                    "title": "Order hardware",
+                    "department": "it",
+                    "depends_on": ["fin-board"]
+                }
+            ]
+        }),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({
+            "key": "hardware-po",
+            "name": "Hardware purchase",
+            "department": "it",
+            "workflow_key": "purchase-quorum",
+            "form": [{"key": "amount", "label": "Amount", "kind": "number", "required": true}]
+        }),
+    )
+    .await;
+
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "hardware-po", "subject": "Server rack", "form": {"amount": 5000}}),
+        )
+        .await;
+    let id = case["id"].as_str().unwrap();
+
+    // Level 1: IT manager approves, releasing the 2-of-3 finance quorum step.
+    w.ok(
+        &it,
+        &format!("/api/cases/{id}/tasks/mgr"),
+        json!({"decision": "approve"}),
+    )
+    .await;
+
+    // Finance department member not in the approvers pool is refused (403).
+    assert_eq!(
+        w.post(
+            &outsider,
+            &format!("/api/cases/{id}/tasks/fin-board"),
+            json!({"decision": "approve"})
+        )
+        .await
+        .0,
+        403
+    );
+
+    // First quorum vote records 1/2 and keeps task ready and fulfill pending.
+    let first_vote = w
+        .ok(
+            &fin1,
+            &format!("/api/cases/{id}/tasks/fin-board"),
+            json!({"decision": "approve", "note": "Budget verified"}),
+        )
+        .await;
+    assert_eq!(first_vote["status"], "pending_quorum");
+    assert_eq!(first_vote["votes"], 1);
+    assert_eq!(first_vote["quorum"], 2);
+
+    // Same approver cannot vote twice (422).
+    assert_eq!(
+        w.post(
+            &fin1,
+            &format!("/api/cases/{id}/tasks/fin-board"),
+            json!({"decision": "approve"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    let mid = w.get(&it, &format!("/api/cases/{id}")).await.1;
+    let fin_task = mid["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "fin-board")
+        .unwrap();
+    assert_eq!(fin_task["state"], "ready");
+    assert_eq!(fin_task["approvals_count"], 1);
+
+    // Second distinct approver satisfies quorum and releases 'fulfill'.
+    w.ok(
+        &fin2,
+        &format!("/api/cases/{id}/tasks/fin-board"),
+        json!({"decision": "approve"}),
+    )
+    .await;
+    let after = w.get(&it, &format!("/api/cases/{id}")).await.1;
+    let fulfill = after["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "fulfill")
+        .unwrap();
+    assert_eq!(fulfill["state"], "ready");
+
+    // Veto test: one rejection on a quorum step immediately rejects the case.
+    let case2 = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "hardware-po", "subject": "Unbudgeted rack", "form": {"amount": 9000}}),
+        )
+        .await;
+    let id2 = case2["id"].as_str().unwrap();
+    w.ok(
+        &it,
+        &format!("/api/cases/{id2}/tasks/mgr"),
+        json!({"decision": "approve"}),
+    )
+    .await;
+    w.ok(
+        &fin3,
+        &format!("/api/cases/{id2}/tasks/fin-board"),
+        json!({"decision": "reject", "note": "Over budget"}),
+    )
+    .await;
+    let rejected = w.get(&it, &format!("/api/cases/{id2}")).await.1;
+    assert_eq!(rejected["status"], "rejected");
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
