@@ -126,6 +126,81 @@ pub fn parse(raw: &[u8], verified: &str) -> Result<Option<Mail>, &'static str> {
     }))
 }
 
+/// Deterministic bilingual (`en`, `cy`, `fr`) detection for brief gratitude / acknowledgement
+/// replies (e.g. `"Thanks!"`, `"Diolch yn fawr!"`, `"Merci beaucoup"`) so polite replies on a
+/// resolved email thread append a comment without needlessly reopening the case.
+#[must_use]
+pub fn is_thank_you(body: &str) -> bool {
+    const BLOCKERS: &[&str] = &[
+        "still", "not", "broken", "error", "issue", "problem", "failed", "fail", "help", "urgent",
+        "but", "however", "actually", "wait", "cannot", "can't", "doesn't", "won't", "didn't",
+        "isn't", "unable", "wrong", "again", "dim", "ond", "eto", "mais", "pas", "encore",
+        "toujours",
+    ];
+    const PHRASES: &[&str] = &[
+        "thank you",
+        "thanks",
+        "many thanks",
+        "thx",
+        "ty",
+        "cheers",
+        "appreciated",
+        "all sorted",
+        "all good",
+        "works now",
+        "working now",
+        "fixed now",
+        "diolch",
+        "merci",
+        "parfait",
+        "c'est bon",
+    ];
+    let mut fresh = String::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('>')
+            || trimmed.starts_with("---")
+            || trimmed.starts_with("___")
+            || trimmed.starts_with("From:")
+            || trimmed.starts_with("Sent:")
+            || (trimmed.starts_with("On ") && trimmed.ends_with("wrote:"))
+        {
+            break;
+        }
+        if !trimmed.is_empty() {
+            if !fresh.is_empty() {
+                fresh.push(' ');
+            }
+            fresh.push_str(trimmed);
+        }
+    }
+    if fresh.is_empty() || fresh.contains('?') || fresh.chars().count() > 120 {
+        return false;
+    }
+    let normalized: String = fresh
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '\'' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let words: Vec<&str> = normalized.split_whitespace().collect();
+    if words.is_empty() || words.len() > 12 || words.iter().any(|w| BLOCKERS.contains(w)) {
+        return false;
+    }
+    let joined = words.join(" ");
+    PHRASES.iter().any(|p| {
+        joined == *p
+            || joined.starts_with(&format!("{p} "))
+            || joined.ends_with(&format!(" {p}"))
+            || joined.contains(&format!(" {p} "))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +267,28 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(mail.parents, ["a@example.org", "b@example.org"]);
+    }
+
+    #[test]
+    fn detects_bilingual_thank_you_without_swallowing_followups() {
+        for yes in [
+            "Thanks!",
+            "Thank you so much, all sorted.",
+            "Diolch yn fawr!\r\n\r\nOn Tue, 1 Jan wrote:\r\n> Your issue is resolved.",
+            "Merci beaucoup, parfait !",
+            "Cheers, working now!",
+        ] {
+            assert!(is_thank_you(yes), "expected thank-you: {yes}");
+        }
+        for no in [
+            "Thanks, can you also reset Bob's password?",
+            "Thanks for looking, but it is still broken.",
+            "Actually the printer is jamming again.",
+            "Diolch, ond mae dal yn methu.",
+            "Merci mais ce n'est pas résolu.",
+            "",
+        ] {
+            assert!(!is_thank_you(no), "expected follow-up: {no}");
+        }
     }
 }

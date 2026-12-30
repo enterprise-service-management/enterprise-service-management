@@ -90,7 +90,7 @@ remain unverified. No deployment or push was made.
 - [ ] Change Calendar, `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows, tenant change-freeze/blackout periods, and concurrent-asset conflict warnings.
 - [ ] Opt-in Post-Incident Review (PIR) auto-initiation on major incident resolution (attaching a designated PIR runbook or spawning a linked `problem` case).
 - [ ] Point-of-resolution Knowledge Capture: one-click "Draft KB article from resolution" creating an unpublished draft in the owning department (stripping internal notes and requiring review before publish).
-- [ ] Deterministic bilingual "Thank You" detection in `domain/src/email.rs` so brief gratitude replies on resolved cases log a comment without needlessly reopening the case or restarting SLA timers.
+- [x] Deterministic bilingual (`en`/`cy`/`fr`) "Thank You" detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads log a comment without reopening the case, while substantive follow-ups reopen it to `in_progress` (no live mail gateway tested).
 - [ ] Permission-safe internal `@mention` notifications inside case comments (`case.mentioned` inbox entry only for active users who already have read visibility of the case).
 - [ ] Opt-in public Service Status / Outage advisory banner on `/` (explicitly published advisories only — never auto-exposing internal or restricted case subjects).
 - [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.

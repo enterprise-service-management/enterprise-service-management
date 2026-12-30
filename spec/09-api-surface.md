@@ -155,7 +155,7 @@ Post the original message bytes with the gateway-verified bare address in `X-ESM
 catalogue key in the query. Use a stable gateway subject. The sender must match one active SCIM email
 address. The SCIM user name identifies the requester. Use bare ASCII mailboxes, one Message-ID and
 no more than 100 identifiers per thread header. The body must contain text. Success returns `id` and `number`, including
-on retries. Ignored automatic mail returns 204. Unknown or conflicting threads, replays of erased mail and replies referencing erased mail return 404. The older parsed
+on retries. Ignored automatic mail returns 204. On a resolved email thread, brief gratitude replies (`en`/`cy`/`fr`) append a comment without reopening the case, while substantive follow-ups reopen it to `in_progress`. Unknown or conflicting threads, replays of erased mail and replies referencing erased mail return 404. The older parsed
 JSON endpoint creates independent cases and does not support threading.
 
 For an email conversation, case detail sets `can_email` for owning agents. Set `email_reply: true` on a

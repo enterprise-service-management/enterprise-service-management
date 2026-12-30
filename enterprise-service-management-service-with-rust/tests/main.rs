@@ -5920,3 +5920,90 @@ async fn admin_ip_allowlist_restricts_scim_and_audit_only() {
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn email_thank_you_keeps_resolved_case_closed_while_followup_reopens() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let gateway = w.who("mail", "acme", &["svc=true"]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT Help", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "bob", "emails": [{"value": "bob@example.org"}]}),
+    )
+    .await;
+
+    let send = async |id: &str, extra: &str, body: &str| {
+        let raw = format!(
+            "Message-ID: <{id}@example.org>\r\nFrom: bob@example.org\r\nSubject: Printer\r\n{extra}\r\n{body}"
+        );
+        answer(
+            &w.server
+                .post("/api/channels/email/raw?catalogue_key=it-help")
+                .add_header("authorization", &gateway)
+                .add_header("x-esm-sender", "bob@example.org")
+                .bytes(raw.into())
+                .content_type("message/rfc822")
+                .await,
+        )
+    };
+
+    let (status, made) = send("m1", "", "Printer offline").await;
+    assert_eq!(status, 200);
+    let case_id = made["id"].as_str().unwrap();
+    let case_path = format!("/api/cases/{case_id}");
+
+    // Agent resolves the case.
+    assert_eq!(
+        w.server
+            .patch(&case_path)
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved", "resolution_note": "Replaced toner."}))
+            .await
+            .status_code(),
+        200
+    );
+
+    // Brief Welsh/English thank-you appends a comment without reopening the resolved case.
+    let (status, _) = send(
+        "m2",
+        "In-Reply-To: <m1@example.org>\r\n",
+        "Diolch yn fawr! All sorted.\r\n\r\n> Replaced toner.",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let after_thanks = w.get(&it, &case_path).await.1;
+    assert_eq!(after_thanks["status"], "resolved");
+    assert!(!after_thanks["resolved_at"].is_null());
+
+    // A substantive follow-up reopens the resolved case to in_progress.
+    let (status, _) = send(
+        "m3",
+        "In-Reply-To: <m1@example.org>\r\n",
+        "Thanks, but it is still jamming when printing double-sided.",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let after_followup = w.get(&it, &case_path).await.1;
+    assert_eq!(after_followup["status"], "in_progress");
+    assert!(after_followup["resolved_at"].is_null());
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(log.as_array().unwrap().iter().any(|e| {
+        e["action"] == "case.commented"
+            && e["subject"] == case_id
+            && e["detail"]["thank_you"] == true
+    }));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

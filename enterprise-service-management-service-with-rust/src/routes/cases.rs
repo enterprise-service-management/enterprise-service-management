@@ -1406,15 +1406,30 @@ pub(super) async fn mail_case(
         return Err(Error::NotFound);
     }
     if let Some((gateway, body)) = reply {
+        let resolved = found["status"] == "resolved";
+        let thank_you = resolved && enterprise_service_management_domain::email::is_thank_you(body);
         let comment = add_comment(tx, case, &requester.sub, body, false).await?;
-        audit::record(
-            tx,
-            gateway,
-            "case.commented",
-            &case.to_string(),
-            json!({"internal":false,"channel":"email","comment_id":comment}),
-        )
-        .await?;
+        let mut detail = json!({"internal":false,"channel":"email","comment_id":comment});
+        if thank_you {
+            detail["thank_you"] = json!(true);
+        }
+        audit::record(tx, gateway, "case.commented", &case.to_string(), detail).await?;
+        if resolved && !thank_you {
+            sqlx::query(
+                "UPDATE cases SET status = 'in_progress', resolved_at = NULL WHERE id = $1",
+            )
+            .bind(case)
+            .execute(&mut **tx)
+            .await?;
+            audit::record(
+                tx,
+                gateway,
+                "case.updated",
+                &case.to_string(),
+                json!({"status": "in_progress", "channel": "email"}),
+            )
+            .await?;
+        }
     }
     found["number"].as_i64().ok_or(Error::NotFound)
 }
