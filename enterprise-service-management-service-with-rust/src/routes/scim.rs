@@ -23,8 +23,20 @@ fn resource(row: &Value) -> Value {
         Some(e) => json!([{"value": e, "primary": true}]),
         None => json!([]),
     };
-    json!({"schemas": [USER_SCHEMA], "id": row["id"], "userName": row["user_name"], "externalId": row["external_id"],
-        "displayName": row["display_name"], "emails": emails, "active": row["active"]})
+    json!({
+        "schemas": [USER_SCHEMA],
+        "id": row["id"],
+        "userName": row["user_name"],
+        "externalId": row["external_id"],
+        "displayName": row["display_name"],
+        "emails": emails,
+        "active": row["active"],
+        "preferredLanguage": row["preferred_language"],
+        "languages": row["languages"],
+        "department": row["department"],
+        "location": row["location"],
+        "manager": row["manager"],
+    })
 }
 
 async fn find(tx: &mut db::Tx, id: uuid::Uuid) -> Result<Value> {
@@ -88,11 +100,27 @@ struct NewUser {
     #[serde(default)]
     emails: Vec<Email>,
     active: Option<bool>,
+    #[serde(default)]
+    preferred_language: Option<String>,
+    #[serde(default)]
+    languages: Option<Vec<String>>,
+    #[serde(default)]
+    department: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    manager: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Email {
     value: String,
+}
+
+fn clean_lang(code: &str) -> Option<String> {
+    let c = code.trim().to_ascii_lowercase();
+    ((2..=5).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+        .then_some(c)
 }
 
 async fn add(
@@ -101,15 +129,44 @@ async fn add(
     Json(user): Json<NewUser>,
 ) -> Result<Response> {
     caller.require_admin()?;
+    let preferred = match user.preferred_language.as_deref() {
+        Some(raw) => clean_lang(raw).ok_or_else(|| {
+            Error::CustomError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                axa::error::ErrorDetail::new("invalid", "invalid preferredLanguage"),
+            )
+        })?,
+        None => "en".to_owned(),
+    };
+    let languages: Vec<String> = match user.languages {
+        Some(list) if !list.is_empty() => list
+            .iter()
+            .map(|s| clean_lang(s))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                Error::CustomError(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    axa::error::ErrorDetail::new("invalid", "invalid language code in languages"),
+                )
+            })?,
+        _ => vec![preferred.clone()],
+    };
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO users (user_name, external_id, display_name, email, active) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO users \
+           (user_name, external_id, display_name, email, active, preferred_language, languages, department, location, manager) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(&user.user_name)
     .bind(&user.external_id)
     .bind(&user.display_name)
     .bind(user.emails.first().map(|e| &e.value))
     .bind(user.active.unwrap_or(true))
+    .bind(&preferred)
+    .bind(&languages)
+    .bind(user.department.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(user.location.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(user.manager.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .fetch_one(&mut *tx)
     .await?;
     audit::record(

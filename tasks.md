@@ -140,7 +140,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 
 ### 1. Statutory multilingual parity by design
 - [x] Tenant-configurable official language pairs (e.g. `en`/`cy`, `en`/`fr`, OQ-7) with paired-language fields on knowledge articles and automatic `translation_stale` detection (catalogue/SLA paired UI editors still pending).
-- [ ] Language-skill routing ("Active Offer"): store agent language flags via SCIM/directory and route secondary-language requests (or user preference) to qualified agents without breaching SLA clocks.
+- [x] Language-skill routing ("Active Offer"): store agent language flags via SCIM/directory and route secondary-language requests (or user preference) to qualified agents without breaching SLA clocks.
 - [x] Audit-ready language parity analytics: response and resolution time parity metrics by language (`GET /api/analytics/language-parity`) with small-group suppression (`k >= 5`).
 
 ### 2. Federated multi-entity architecture
@@ -177,5 +177,5 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 ### Zero-friction directory, email & federated queue operations
 - [ ] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact).
 - [ ] Built-in Microsoft Graph API and IMAP/SMTP mail worker reusing `domain/src/email.rs` (eliminating the need for a separate external mail gateway).
-- [ ] Native Entra ID / LDAP directory sync mapping departments, locations, managers and language flags automatically (extending SCIM 2.0).
+- [x] Native SCIM 2.0 directory metadata mapping (`department`, `location`, `manager`, `preferredLanguage`, `languages`; live Entra ID/LDAP sync still unverified).
 - [x] Sovereign 15-minute Podman Compose quickstart ([deploy/podman/compose.sovereign.yaml](deploy/podman/compose.sovereign.yaml) and [deploy/podman/README.md](deploy/podman/README.md)) for sovereign on-prem VMs (never exposing bearer tokens to the browser; not yet tested against a live reverse proxy or Entra ID).

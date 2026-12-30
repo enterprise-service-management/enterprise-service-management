@@ -4216,3 +4216,81 @@ async fn asset_dependencies_track_impact_and_refuse_cycles() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn active_offer_routes_secondary_language_cases_to_qualified_agents_via_scim() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("delyth", "acme", &["dept=it"]);
+    let requester = w.who("sian", "acme", &[]);
+
+    assert_eq!(
+        w.server
+            .put("/api/languages")
+            .add_header("authorization", &admin)
+            .json(&json!({"primary_language": "en", "secondary_language": "cy"}))
+            .await
+            .status_code(),
+        200
+    );
+    w.server
+        .post("/scim/v2/Users")
+        .add_header("authorization", &admin)
+        .json(&json!({
+            "userName": "ian",
+            "displayName": "Ian English",
+            "department": "it",
+            "languages": ["en"],
+            "location": "London"
+        }))
+        .await
+        .assert_status(axum::http::StatusCode::CREATED);
+    w.server
+        .post("/scim/v2/Users")
+        .add_header("authorization", &admin)
+        .json(&json!({
+            "userName": "delyth",
+            "displayName": "Delyth Cymraeg",
+            "department": "it",
+            "preferredLanguage": "cy",
+            "languages": ["en", "cy"],
+            "location": "Cardiff",
+            "manager": "ada"
+        }))
+        .await
+        .assert_status(axum::http::StatusCode::CREATED);
+    w.server
+        .post("/scim/v2/Users")
+        .add_header("authorization", &admin)
+        .json(&json!({
+            "userName": "sian",
+            "displayName": "Sian Evans",
+            "preferredLanguage": "cy"
+        }))
+        .await
+        .assert_status(axum::http::StatusCode::CREATED);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-desk", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+
+    let made = w
+        .ok(
+            &requester,
+            "/api/requests",
+            json!({"catalogue_key": "it-desk", "subject": "Cymorth gliniadur"}),
+        )
+        .await;
+    let detail = w
+        .get(&it, &format!("/api/cases/{}", made["id"].as_str().unwrap()))
+        .await
+        .1;
+    assert_eq!(detail["language"], "cy");
+    assert_eq!(detail["assignee"], "delyth");
+    w.database.close().await;
+}

@@ -132,13 +132,39 @@ pub(super) async fn create(
             l
         }
         Some(_) => return invalid("language must be a lowercase language code"),
-        None => "en".to_owned(),
+        None => sqlx::query_scalar(
+            "SELECT preferred_language FROM users WHERE user_name = $1 AND active",
+        )
+        .bind(requester)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or_else(|| "en".to_owned()),
+    };
+    let primary_lang: String = sqlx::query_scalar(
+        "SELECT primary_language FROM tenants WHERE id = current_setting('esm.tenant')",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    // Active Offer: route secondary-language cases to the least-loaded active qualified agent in the department.
+    let auto_assignee: Option<String> = if language == primary_lang {
+        None
+    } else {
+        sqlx::query_scalar(
+            "SELECT u.user_name FROM users u \
+             WHERE u.active AND u.department = $1 AND $2 = ANY(u.languages) \
+             ORDER BY (SELECT count(*) FROM cases c WHERE c.assignee = u.user_name AND c.resolved_at IS NULL), u.user_name \
+             LIMIT 1",
+        )
+        .bind(text("department_key"))
+        .bind(&language)
+        .fetch_optional(&mut **tx)
+        .await?
     };
     let now = Timestamp::now();
     let case: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO cases (number, catalogue_item_id, department_id, kind, subject, description, form_data, requester, \
-           queue, priority, status, channel, language, created_at) \
-         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, 'new', $11, $12, $13::timestamptz) RETURNING id",
+           queue, priority, assignee, status, channel, language, created_at) \
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14::timestamptz) RETURNING id",
     )
     .bind(number)
     .bind(text("id"))
@@ -150,6 +176,7 @@ pub(super) async fn create(
     .bind(requester)
     .bind(&queue)
     .bind(priority.as_str())
+    .bind(auto_assignee.as_deref())
     .bind(channel)
     .bind(&language)
     .bind(now.to_string())

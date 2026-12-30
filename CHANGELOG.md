@@ -157,6 +157,13 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added Active Offer language-skill routing and extended SCIM 2.0 directory metadata
+(`preferredLanguage`, `languages`, `department`, `location`, `manager` on `users`): requests
+without an explicit language inherit the requester's `preferredLanguage`, and secondary-language
+cases automatically route to the least-loaded active department agent with that language skill.
+Apply migration `20261230000003_user_directory_languages.sql` before rollout. Live Entra ID /
+LDAP sync was not tested.
+
 Added lightweight acyclic asset-to-asset dependency relationships
 (`GET`/`POST /api/assets/{id}/dependencies`, `DELETE /api/assets/{id}/dependencies/{target}`)
 for multi-asset upstream/downstream impact analysis. Apply migration
