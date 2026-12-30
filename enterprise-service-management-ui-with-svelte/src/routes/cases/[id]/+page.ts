@@ -5,6 +5,7 @@ import type {
   Asset,
   CaseDetail,
   CaseHeading,
+  CatalogueItem,
   DirectoryUser,
 } from "#lib/api/types.js";
 
@@ -13,15 +14,16 @@ export const load: PageLoad = async ({ fetch, params }) => {
     fetch,
     `/cases/${encodeURIComponent(params.id)}`,
   );
-  // Only the owning department links cases, attaches assets, assigns people and uses macros.
-  const [others, assets, users, macros] = found.can_work
+  // Only the owning department links cases, attaches assets, assigns people, spawns sub-cases and uses macros.
+  const [others, assets, users, macros, catalogue] = found.can_work
     ? await Promise.all([
         read<CaseHeading[]>(fetch, "/cases"),
         read<Asset[]>(fetch, "/assets"),
         read<DirectoryUser[]>(fetch, "/users"),
         read<AgentMacro[]>(fetch, "/macros"),
+        read<CatalogueItem[]>(fetch, "/catalogue"),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], []];
   return {
     title: `Case ${found.number}`,
     found,
@@ -29,5 +31,6 @@ export const load: PageLoad = async ({ fetch, params }) => {
     assets,
     users,
     macros,
+    catalogue,
   };
 };

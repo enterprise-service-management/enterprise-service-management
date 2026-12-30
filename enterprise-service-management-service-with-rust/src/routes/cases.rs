@@ -51,6 +51,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/cases/{id}/broadcast", post(broadcast))
         .add("/cases/{id}/hazard", put(assess_hazard))
+        .add("/cases/{id}/subcases", post(spawn_subcase))
         .add("/tasks", get(my_tasks))
 }
 
@@ -976,6 +977,42 @@ fn hazard_band(score: i16) -> &'static str {
 
 /// Record or update an operational safety & hazard assessment (likelihood x severity)
 /// on a change or incident case.
+/// Spawn an independent child case linked to `parent` via `caused_by`.
+/// The child has its own owning department, workflow, lifecycle and SLA targets.
+async fn spawn_subcase(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(parent): Path<String>,
+    Json(request): Json<Request>,
+) -> Result<Response> {
+    let parent = parse_id(&parent)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (_, access) = load(&mut tx, &caller, parent, true).await?;
+    if access != Access::Agent {
+        return forbidden("only the owning department may spawn a sub-case");
+    }
+    let key = request.catalogue_key.clone();
+    let (child_id, number) = create(&mut tx, &caller.sub, &caller.sub, "api", request).await?;
+    sqlx::query(
+        "INSERT INTO case_links (from_case, to_case, relation) VALUES ($1, $2, 'caused_by') \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(child_id)
+    .bind(parent)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.subcase_spawned",
+        &parent.to_string(),
+        json!({"child_id": child_id, "catalogue_key": key}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"id": child_id, "number": number}))
+}
+
 async fn assess_hazard(
     State(ctx): State<AppContext>,
     caller: Caller,

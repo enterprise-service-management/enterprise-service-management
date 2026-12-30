@@ -467,6 +467,9 @@ http
           ? send(200, gets[url.pathname])
           : send(404, { detail: "not found" });
       }
+      if (req.method === "POST" && url.pathname.endsWith("/subcases")) {
+        return send(200, { id: archived, number: 99 });
+      }
       if (req.method === "PUT" && url.pathname.endsWith("/hazard")) {
         const score = body.likelihood * body.severity;
         const band =

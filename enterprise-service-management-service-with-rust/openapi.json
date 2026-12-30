@@ -1190,6 +1190,35 @@
         }
       }
     },
+    "/api/cases/{id}/subcases": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "spawnSubcase",
+        "summary": "Spawn an independent child case linked to this case",
+        "description": "Owning department agent only. Creates a new case with its own department, workflow and SLA targets, linked to the parent via caused_by.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Request" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CaseCreated" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/hazard": {
       "put": {
         "tags": ["Cases"],

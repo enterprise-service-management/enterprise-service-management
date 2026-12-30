@@ -157,6 +157,11 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added sub-case / child-request spawning (`POST /api/cases/{id}/subcases` and `"Spawn sub-case"`
+on `/cases/[id]`) so owning agents can launch independent multi-team child cases with their own
+department, workflow and SLA targets, automatically linked via `caused_by`. Browser tests used
+stand-ins.
+
 Added in-repo procurement & assurance documentation (`docs/assurance/dpia-template.md`,
 `docs/assurance/iso27001-cyber-essentials.md`, `docs/assurance/api-security.md`),
 collaborative public-good governance guide (`docs/governance.md`), and a sovereign

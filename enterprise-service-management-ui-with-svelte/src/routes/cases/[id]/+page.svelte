@@ -69,6 +69,9 @@
   const relations = Object.entries(RELATIONS) as [Relation, string][];
   let relation = $state<Relation>("relates_to");
   let other = $state("");
+  let subCatalogue = $state("");
+  let subSubject = $state("");
+  let subCreated = $state<{ id: string; number: number } | null>(null);
   let tag = $state("");
   let body = $state("");
   let internal = $state(false);
@@ -100,6 +103,33 @@
     body = chosen.body;
     internal = chosen.internal;
     if (internal) emailReply = false;
+  }
+
+  async function spawnSubcase(event: SubmitEvent) {
+    event.preventDefault();
+    if (!subCatalogue) return;
+    busy = true;
+    problem = null;
+    subCreated = null;
+    try {
+      subCreated = await api<{ id: string; number: number }>(
+        `/cases/${found.id}/subcases`,
+        {
+          method: "POST",
+          body: {
+            catalogue_key: subCatalogue,
+            subject: subSubject.trim(),
+          },
+        },
+      );
+      subCatalogue = "";
+      subSubject = "";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
   }
 
   async function saveHazard(event: SubmitEvent) {
@@ -897,6 +927,32 @@
       </select>
     </label>
     <button type="submit" class="button" disabled={busy}>Link case</button>
+  </form>
+{/if}
+
+{#if found.can_work && data.catalogue.length > 0}
+  <h3>Spawn sub-case</h3>
+  {#if subCreated}
+    <p role="status">
+      Sub-case <a href="/cases/{subCreated.id}">Case {subCreated.number}</a>
+      created and linked.
+    </p>
+  {/if}
+  <form onsubmit={spawnSubcase} class="row">
+    <label class="field">
+      Sub-case service
+      <select bind:value={subCatalogue} required>
+        <option value="">Choose one</option>
+        {#each data.catalogue as item (item.key)}
+          <option value={item.key}>{item.name} ({item.department})</option>
+        {/each}
+      </select>
+    </label>
+    <label class="field">
+      Sub-case subject
+      <input bind:value={subSubject} required maxlength="200" />
+    </label>
+    <button type="submit" class="button" disabled={busy}>Spawn sub-case</button>
   </form>
 {/if}
 

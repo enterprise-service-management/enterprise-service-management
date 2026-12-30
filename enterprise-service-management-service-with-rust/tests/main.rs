@@ -3933,3 +3933,72 @@ async fn statutory_multilingual_parity_tracks_stale_translations_and_parity_anal
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn agents_can_spawn_independent_subcases_linked_to_parent() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "laptop-order", "name": "Laptop order", "department": "it"}),
+    )
+    .await;
+    let parent = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Onboard Sam", "form": {"name": "Sam"}}),
+        )
+        .await;
+    let parent_id = parent["id"].as_str().unwrap();
+    let sub_path = format!("/api/cases/{parent_id}/subcases");
+
+    // Requester and non-owning IT agent cannot spawn subcases from an HR case.
+    assert_eq!(
+        w.post(
+            &employee,
+            &sub_path,
+            json!({"catalogue_key": "laptop-order", "subject": "Provision laptop"})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        w.post(
+            &it,
+            &sub_path,
+            json!({"catalogue_key": "laptop-order", "subject": "Provision laptop"})
+        )
+        .await
+        .0,
+        403
+    );
+
+    // HR owning agent spawns an independent IT sub-case.
+    let child = w
+        .ok(
+            &hr,
+            &sub_path,
+            json!({"catalogue_key": "laptop-order", "subject": "Provision laptop for new starter"}),
+        )
+        .await;
+    let child_id = child["id"].as_str().unwrap();
+    let child_detail = w.get(&it, &format!("/api/cases/{child_id}")).await.1;
+    assert_eq!(child_detail["department"], "it");
+    assert_eq!(child_detail["channel"], "api");
+    assert_eq!(child_detail["links"][0]["to_case"], parent_id);
+    assert_eq!(child_detail["links"][0]["relation"], "caused_by");
+
+    let parent_detail = w.get(&hr, &format!("/api/cases/{parent_id}")).await.1;
+    assert_eq!(parent_detail["links"][0]["from_case"], child_id);
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
