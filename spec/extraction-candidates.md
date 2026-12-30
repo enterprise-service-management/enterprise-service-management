@@ -19,13 +19,12 @@ Paths: `svc` is `*-service-with-rust`, `ui` is `*-ui-with-svelte`.
 | Hash-chained audit log with verification | ESM `svc/src/audit.rs`; PPM `svc/src/compliance/` | Same aim, not compared line by line; PPM adds a keyed MAC | Compare first |
 | Signed outbound webhooks | PPM `svc/src/webhooks.rs`; ESM uses `axa::webhooks` | PPM may not need its own | Compare first |
 
-## Into a shared SvelteKit library (backend-for-frontend) — **Extracted to `axa-sveltekit-bff`**
+## Into a shared SvelteKit library (backend-for-frontend) — **Extracted & published as `axa-sveltekit-bff@0.1.0`**
 
-Extracted on 2026-12-30 into `https://github.com/publicprojects-io/axa-sveltekit-bff` (`axa-sveltekit-bff`,
-with `axa-sveltekit-bff`, `axa-sveltekit-bff/kit`, and `axa-sveltekit-bff/server` entry points) and wired
-into ESM locally via a `file:` dependency. Pending npm 2FA publish (so standalone container builds from
-`enterprise-service-management-ui-with-svelte/Containerfile` still need the published package once released)
-and not yet adopted by PPM.
+Extracted on 2026-12-30 into `https://github.com/publicprojects-io/axa-sveltekit-bff`, published to npm
+as `axa-sveltekit-bff@0.1.0` (with `axa-sveltekit-bff`, `axa-sveltekit-bff/kit`, and
+`axa-sveltekit-bff/server` entry points), and wired into ESM from npm. PPM adoption and Redis
+session-store extraction remain open.
 
 Not Lily: these are server code, not widgets. A package beside axa (`axa-sveltekit-bff`) holds them.
 
