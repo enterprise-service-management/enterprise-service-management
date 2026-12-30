@@ -16,33 +16,36 @@ implemented and tested:
 - Scheduled recurring service requests & expiry triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`, `/admin/schedules` UI, background `FOR UPDATE SKIP LOCKED` sweep)
 - Multi-level conditional & N-of-M quorum approval policies (`approvers` pool & `quorum` on approval steps, `task_votes` under forced RLS, workflow builder and case UI support)
 - Operational safety & hazard risk scoring (`PUT /api/cases/{id}/hazard`) with critical resolution-note gate
-- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, stale review queue (`?stale=true`), point-of-resolution draft KB capture (`POST /api/cases/{id}/draft-article`), and interactive guided troubleshooting decision-tree flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, runner on `/knowledge`)
+- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, stale review queue (`?stale=true`), point-of-resolution draft KB capture (`POST /api/cases/{id}/draft-article`), and interactive guided troubleshooting decision-tree flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, runner on `/knowledge`, visual editor on `/admin/flows`)
+- Tenant-isolated case and knowledge attachments (`GET`/`POST /api/cases/{id}/attachments`, `GET`/`POST /api/knowledge/{id}/attachments`, `GET`/`DELETE /api/attachments/{id}`) with fail-closed MIME allow-list, magic-byte sniffing, EICAR check + optional ClamAV `INSTREAM` TCP scanner (`ESM_CLAMAV_ADDR`), cascade deletion on case erasure, DSAR metadata export, and BFF safe-header relay
+- Staff document upload extraction (`POST /api/documents/extract/upload` supporting `.txt`, `.csv`, pure-Rust PDF text streams via `domain::extract::extract_pdf_text`, optional SSRF-safe `ESM_OCR_URL` sidecar, plus file-upload form on `/documents`)
 - Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`), `maintenance_mode` flag, register filters (`?kind=&site=&maintenance=` + `/admin/assets` filter bar), idempotent inbound MDM/RMM sync (`POST /api/assets/sync`), and acyclic asset-to-asset dependency impact graph (`GET`/`POST`/`DELETE /api/assets/{id}/dependencies` + `/admin/assets` panel)
 - Tenant-level fallback default SLA policies (`GET`/`PUT /api/sla-policies/defaults`), low-CSAT (`<= 2`) ids-only `case.satisfaction.low` webhook event, Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`), time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
-- PostgreSQL `tsvector` GIN full-text search (`GET /api/search`) and local-first similar-case/triage suggestions (`POST /api/cases/triage`, zero external LLM) under forced RLS with restricted-case oracle protection
-- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual KB fields with `translation_stale`, Active Offer language-skill auto-routing via SCIM 2.0 metadata, `k >= 5` suppressed `GET /api/analytics/language-parity`, and deterministic bilingual `en`/`cy`/`fr` thank-you detection on resolved email threads)
-- Multi-channel intake & collaboration: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff`), permission-safe `@username` mention notifications (`case.mentioned`), and portal natural-language front-door prefill
-- Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound`, `/admin/federation` & case UI)
+- PostgreSQL `tsvector` GIN full-text search (`GET /api/search`), local-first similar-case/triage suggestions (`POST /api/cases/triage`, zero external LLM), and opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`, `domain::semantic` 128-dim cosine vectors on `cases.semantic_vector`) under forced RLS with restricted-case oracle protection
+- Opt-in tenant-owned AI/LLM policy, OpenAI-compatible adapter, and guardrailed human-in-the-loop agentic actions (`GET`/`PUT /api/ai/policy`, `POST /api/cases/{id}/ai/assist`, `GET`/`POST /api/cases/{id}/ai/actions`, `POST /api/cases/{id}/ai/actions/{action_id}/decide`, OQ-3, default off, restricted-case exclusion unless explicitly opted in, sealed API keys covered by rotation)
+- Statutory multilingual parity support (`GET`/`PUT /api/languages`, paired bilingual fields & automatic `translation_stale` on both KB articles and service catalogue items with `/admin/catalogue` & `/knowledge` editors and bilingual FTS, Active Offer language-skill auto-routing via SCIM 2.0 metadata, `k >= 5` suppressed `GET /api/analytics/language-parity`, and deterministic bilingual `en`/`cy`/`fr` thank-you detection on resolved email threads)
+- Multi-channel intake & collaboration: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), built-in opt-in Microsoft Graph mail polling & reply worker (`src/mail_worker.rs`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff` + portal widget on `/`), permission-safe `@username` mention notifications (`case.mentioned`), and portal natural-language front-door prefill
+- Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound`, `/admin/federation` & case UI, and SSRF-safe background HTTP push worker `jobs::deliver_federation_events`)
 - External system-of-record signed outbound connector registry, idempotent run log, `/admin/connectors` UI, and background SSRF-safe HTTP delivery worker (`GET`/`POST`/`DELETE /api/connectors`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, `jobs::deliver_connector_runs`)
 - Caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, and `create_case` preserving forced RLS, `cases::load()`, rate limits, and audit logging
-- Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), optional AES-256-GCM at-rest secret encryption with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`, `POST /api/compliance/rotate-secrets`), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
+- Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), optional AES-256-GCM at-rest secret encryption with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`, `POST /api/compliance/rotate-secrets` covering webhooks, federation peers, connectors and AI keys), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
 - Extracted shared SvelteKit BFF package (`axa-sveltekit-bff@0.1.0` published on npm and consumed by ESM UI), procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
 
 Apply migrations `20261229000003_protect_associations.sql` through
-`20261230000016_connector_run_delivery.sql` with the service's `db migrate` before rollout.
+`20261230000021_ai_policy_and_actions.sql` with the service's `db migrate` before rollout.
 
-`PW_PORT=14593 make test` passed locally with 115 Rust tests (16 unit + 67 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 30 domain), 142 UI unit tests and 45 Chromium tests
-(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 25
-routes). Browser tests used stand-ins. Live UI-to-service edits, live external
-webhook/federation/connector delivery, live Slack/Teams/mail relays, live external MCP clients,
-live Entra ID / OIDC key rotation, non-Chromium browsers, live Kubernetes/Quadlet deployments,
-and a production upgrade remain unverified. No deployment or push was made.
+`PW_PORT=14593 make test` passed locally with 125 Rust tests (18 unit + 73 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 32 domain), 142 UI unit tests and 46 Chromium tests
+(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 26
+routes). Browser tests used stand-ins; ClamAV, Microsoft Graph, OpenAI-compatible LLM, federation
+and connector HTTP workers were tested against local loopback mocks. Live UI-to-service edits,
+live external webhook/federation/connector/LLM/OCR/ClamAV/Graph/Slack/Teams relays, live external
+MCP clients, live Entra ID / OIDC key rotation, non-Chromium browsers, live Kubernetes/Quadlet
+deployments, and a production upgrade remain unverified. No deployment or push was made.
 
-**Remaining open items** are external/release/review work or explicitly gated design decisions:
+**Remaining open items** are strictly external/release/review work or held-back upstream updates:
 - Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / load & failover tests
-- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and remaining Rust `axa`/Lily extraction
-- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
+- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and remaining Rust `axa`/Lily extraction.
 
 ## Review
 
