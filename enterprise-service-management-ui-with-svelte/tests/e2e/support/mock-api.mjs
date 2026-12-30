@@ -182,6 +182,20 @@ const gets = {
       active: true,
     },
   ],
+  "/api/federation/peers": {
+    items: [
+      {
+        id: "fp1",
+        peer_key: "central-it",
+        name: "Central Shared IT",
+        remote_tenant: "central",
+        default_catalogue_key: "starter",
+        endpoint_url: null,
+        active: true,
+      },
+    ],
+  },
+  [`/api/cases/${id}/federation`]: { items: [] },
   "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
     {
@@ -669,6 +683,50 @@ http
           published: body.published ?? article.published,
         });
         return send(200, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/federation/peers") {
+        const added = {
+          id: `fp-${gets["/api/federation/peers"].items.length + 1}`,
+          peer_key: body.peer_key,
+          name: body.name,
+          remote_tenant: body.remote_tenant,
+          default_catalogue_key: body.default_catalogue_key,
+          endpoint_url: body.endpoint_url ?? null,
+          active: true,
+        };
+        gets["/api/federation/peers"].items.push(added);
+        return send(201, {
+          ...added,
+          secret: body.secret ?? "generated-federation-secret-1234",
+        });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/federation/peers/")
+      ) {
+        const pid = url.pathname.slice("/api/federation/peers/".length);
+        gets["/api/federation/peers"].items = gets[
+          "/api/federation/peers"
+        ].items.filter((p) => p.id !== pid);
+        return send(204, {});
+      }
+      if (
+        req.method === "POST" &&
+        url.pathname === `/api/cases/${id}/federate`
+      ) {
+        gets[`/api/cases/${id}/federation`].items.push({
+          id: "fl-1",
+          peer_key: body.peer_key,
+          peer_name: "Central Shared IT",
+          direction: "outbound",
+          mode: body.mode,
+          remote_tenant: "central",
+          remote_case_id: id,
+          remote_case_number: null,
+          remote_status: "new",
+          last_synced_at: "2027-01-01T00:00:00Z",
+        });
+        return send(201, { peer_key: body.peer_key, mode: body.mode });
       }
       if (req.method === "POST" && url.pathname === "/api/schedules") {
         const added = {

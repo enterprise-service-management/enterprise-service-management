@@ -402,3 +402,27 @@ export interface ScheduledRequest {
   last_run_at: string | null;
   active: boolean;
 }
+
+export interface FederationPeer {
+  id: string;
+  peer_key: string;
+  name: string;
+  remote_tenant: string;
+  default_catalogue_key: string;
+  endpoint_url: string | null;
+  active: boolean;
+  created_at?: string;
+}
+
+export interface FederatedLink {
+  id: string;
+  peer_key: string;
+  peer_name: string;
+  direction: "outbound" | "inbound";
+  mode: "co_own" | "warm_transfer" | "child";
+  remote_tenant: string;
+  remote_case_id: string;
+  remote_case_number: number | null;
+  remote_status: string;
+  last_synced_at: string;
+}

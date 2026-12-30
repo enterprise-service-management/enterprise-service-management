@@ -920,6 +920,32 @@ test("an administrator manages scheduled requests and triggers due runs", async 
   );
 });
 
+test("an administrator registers a federation peer and sees the secret once", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/federation");
+  await expect(
+    page.getByRole("rowheader", { name: "central-it" }),
+  ).toBeVisible();
+  await page.getByLabel("Peer key (lowercase slug)").fill("north-trust");
+  await page.getByLabel("Partner name").fill("North Regional Trust");
+  await page.getByLabel("Remote tenant id").fill("north");
+  await page
+    .getByLabel("Inbound default catalogue item")
+    .selectOption("starter");
+  await page.getByRole("button", { name: "Register peer" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    'Registered federation peer "north-trust".',
+  );
+  await expect(
+    page.getByText("generated-federation-secret-1234"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("rowheader", { name: "north-trust" }),
+  ).toBeVisible();
+});
+
 const pages = [
   "/",
   "/request/starter",
@@ -939,6 +965,7 @@ const pages = [
   "/admin/assets",
   "/admin/macros",
   "/admin/schedules",
+  "/admin/federation",
   "/admin/webhooks",
   "/audit",
 ];

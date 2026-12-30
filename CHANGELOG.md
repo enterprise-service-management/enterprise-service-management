@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added `/admin/federation` peer management UI (list, register with one-time signing secret display, delete) and the collapsible `"Cross-entity federation"` brokering panel on `/cases/[id]` (`co_own`, `warm_transfer`, `child`, with restricted-case confirmation). Automatic background HTTP push remains unbuilt; browser tests used stand-ins.
+
 Added the `/admin/schedules` management screen for recurring service requests and one-off expiry triggers (list, create, manual `"Run due schedules now"`, and delete). Browser tests used stand-ins.
 
 Added workflow builder UI fields for N-of-M approval quorum (`approvers` pool and `quorum` count) on `/admin/workflows` and quorum vote progress display on `/cases/[id]`. Browser tests used stand-ins.

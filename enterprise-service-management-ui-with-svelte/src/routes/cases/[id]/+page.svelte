@@ -17,6 +17,7 @@
   import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type {
     CaseAccess,
+    FederatedLink,
     Priority,
     Relation,
     Status,
@@ -235,6 +236,60 @@
   let accessReport = $state<CaseAccess | null>(null);
   let accessLoading = $state(false);
   let accessProblem = $state<string | null>(null);
+
+  let fedLinks = $state<FederatedLink[] | null>(null);
+  let fedLoading = $state(false);
+  let fedPeerKey = $state("");
+  let fedMode = $state<"co_own" | "warm_transfer" | "child">("co_own");
+  let fedNote = $state("");
+  let fedConfirmRestricted = $state(false);
+  let fedNotice = $state("");
+
+  async function loadFederation(event: Event) {
+    const details = event.currentTarget as HTMLDetailsElement;
+    if (!details.open || fedLinks || fedLoading) return;
+    fedLoading = true;
+    try {
+      const res = await api<{ items: FederatedLink[] }>(
+        `/cases/${found.id}/federation`,
+      );
+      fedLinks = res.items ?? [];
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      fedLoading = false;
+    }
+  }
+
+  async function federateNow(event: SubmitEvent) {
+    event.preventDefault();
+    if (!fedPeerKey.trim()) return;
+    busy = true;
+    problem = null;
+    fedNotice = "";
+    try {
+      const res = await api<{ peer_key: string; mode: string }>(
+        `/cases/${found.id}/federate`,
+        {
+          method: "POST",
+          body: {
+            peer_key: fedPeerKey.trim(),
+            mode: fedMode,
+            note: fedNote.trim() || null,
+            confirm_restricted: fedConfirmRestricted,
+          },
+        },
+      );
+      fedNotice = `Signed ${res.mode.replace("_", " ")} envelope created for peer "${res.peer_key}".`;
+      fedNote = "";
+      fedLinks = null;
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function loadAccess(event: Event) {
     const details = event.currentTarget as HTMLDetailsElement;
@@ -1094,4 +1149,62 @@
       <pre>{entry.body}</pre>
     </article>
   {/each}
+{/if}
+
+{#if found.can_work}
+  <details class="card" ontoggle={loadFederation}>
+    <summary>Cross-entity federation</summary>
+    <div class="stack">
+      <p class="muted">
+        Broker this case with an allow-listed partner tenant using signed
+        envelopes. Internal notes are never included.
+      </p>
+      {#if fedNotice}<p role="status">{fedNotice}</p>{/if}
+      {#if fedLoading}
+        <p class="muted">Loading federation links...</p>
+      {:else if fedLinks && fedLinks.length > 0}
+        <ul>
+          {#each fedLinks as link (link.id)}
+            <li>
+              <strong>{link.peer_name}</strong> ({link.remote_tenant}) — {link.direction},
+              {words(link.mode)}, remote status: {words(link.remote_status)}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <form onsubmit={federateNow} class="stack">
+        <div class="row">
+          <label class="field">
+            Peer key
+            <input required bind:value={fedPeerKey} placeholder="central-it" />
+          </label>
+          <label class="field">
+            Mode
+            <select bind:value={fedMode}>
+              <option value="co_own">Co-own</option>
+              <option value="warm_transfer">
+                Warm transfer (pauses local SLA)
+              </option>
+              <option value="child">Linked child case</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          Public handoff note (optional)
+          <input bind:value={fedNote} />
+        </label>
+        {#if found.restricted}
+          <label>
+            <input type="checkbox" bind:checked={fedConfirmRestricted} />
+            Confirm federating this restricted case (internal notes remain excluded)
+          </label>
+        {/if}
+        <div>
+          <button type="submit" class="button" disabled={busy}>
+            Create signed federation envelope
+          </button>
+        </div>
+      </form>
+    </div>
+  </details>
 {/if}
