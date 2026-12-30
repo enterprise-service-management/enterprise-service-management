@@ -292,6 +292,10 @@ struct Item {
     department: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    secondary_name: Option<String>,
+    #[serde(default)]
+    secondary_description: Option<String>,
     #[serde(default = "request_kind")]
     kind: String,
     #[serde(default)]
@@ -311,6 +315,63 @@ fn request_kind() -> String {
 
 fn yes() -> bool {
     true
+}
+
+#[derive(sqlx::FromRow)]
+struct ExistingCatalogueText {
+    name: String,
+    description: String,
+    secondary_name: Option<String>,
+    secondary_description: Option<String>,
+    translation_stale: bool,
+}
+
+async fn resolve_catalogue_translation(
+    tx: &mut db::Tx,
+    item: &Item,
+) -> Result<(Option<String>, Option<String>, bool)> {
+    let existing: Option<ExistingCatalogueText> = sqlx::query_as(
+        "SELECT name, description, secondary_name, secondary_description, translation_stale \
+         FROM catalogue_items WHERE key = $1",
+    )
+    .bind(&item.key)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let opt = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+    };
+    Ok(match existing {
+        Some(old) => {
+            let sec_name = match &item.secondary_name {
+                Some(_) => opt(&item.secondary_name),
+                None => old.secondary_name.clone(),
+            };
+            let sec_desc = match &item.secondary_description {
+                Some(_) => opt(&item.secondary_description),
+                None => old.secondary_description.clone(),
+            };
+            let primary_changed = old.name != item.name || old.description != item.description;
+            let secondary_changed =
+                old.secondary_name != sec_name || old.secondary_description != sec_desc;
+            let has_secondary = sec_name.is_some() || sec_desc.is_some();
+            let stale = if secondary_changed {
+                false
+            } else if primary_changed && has_secondary {
+                true
+            } else {
+                old.translation_stale
+            };
+            (sec_name, sec_desc, stale)
+        }
+        None => (
+            opt(&item.secondary_name),
+            opt(&item.secondary_description),
+            false,
+        ),
+    })
 }
 
 /// Creates a catalogue item, or replaces the one with the same key.
@@ -345,15 +406,25 @@ async fn put_item(
             return invalid(format!("no workflow '{key}'"));
         }
     }
+    let (next_sec_name, next_sec_desc, next_stale) =
+        resolve_catalogue_translation(&mut tx, &item).await?;
     sqlx::query(
-        "INSERT INTO catalogue_items (department_id, key, name, description, kind, form, routing, workflow_key, priority, active) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (tenant, key) DO UPDATE SET \
-         department_id = $1, name = $3, description = $4, kind = $5, form = $6, routing = $7, workflow_key = $8, priority = $9, active = $10",
+        "INSERT INTO catalogue_items \
+           (department_id, key, name, description, secondary_name, secondary_description, \
+            translation_stale, kind, form, routing, workflow_key, priority, active) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         ON CONFLICT (tenant, key) DO UPDATE SET \
+         department_id = $1, name = $3, description = $4, secondary_name = $5, \
+         secondary_description = $6, translation_stale = $7, kind = $8, form = $9, \
+         routing = $10, workflow_key = $11, priority = $12, active = $13",
     )
     .bind(department)
     .bind(&item.key)
     .bind(&item.name)
     .bind(&item.description)
+    .bind(&next_sec_name)
+    .bind(&next_sec_desc)
+    .bind(next_stale)
     .bind(&item.kind)
     .bind(sqlx::types::Json(&item.form))
     .bind(sqlx::types::Json(&item.routing))

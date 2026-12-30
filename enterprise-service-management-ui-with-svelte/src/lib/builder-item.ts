@@ -8,6 +8,8 @@ export const itemDraft = (item: CatalogueItem): ItemDraft => ({
   name: item.name,
   department: item.department,
   description: item.description,
+  secondary_name: item.secondary_name ?? "",
+  secondary_description: item.secondary_description ?? "",
   kind: item.kind,
   workflow_key: item.workflow_key ?? "",
   priority: item.priority,

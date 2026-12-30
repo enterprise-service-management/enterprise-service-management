@@ -118,6 +118,18 @@ describe("editors", () => {
       "routing",
       "workflow_key",
     ]);
+    const bilingual = itemBody({
+      ...emptyItem(),
+      key: "help",
+      name: "Help",
+      secondary_name: " Cymorth ",
+      secondary_description: " Cymorth TG ",
+      department: "it",
+    });
+    expect(bilingual).toMatchObject({
+      secondary_name: "Cymorth",
+      secondary_description: "Cymorth TG",
+    });
   });
 
   it("leaves the calendar null unless working hours are chosen", () => {

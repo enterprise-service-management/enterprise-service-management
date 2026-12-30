@@ -55,6 +55,8 @@ export interface ItemDraft {
   name: string;
   department: string;
   description: string;
+  secondary_name: string;
+  secondary_description: string;
   kind: string;
   workflow_key: string;
   priority: Priority;
@@ -103,6 +105,8 @@ export const emptyItem = (): ItemDraft => ({
   name: "",
   department: "",
   description: "",
+  secondary_name: "",
+  secondary_description: "",
   kind: "request",
   workflow_key: "",
   priority: "normal",
@@ -228,6 +232,12 @@ export function itemBody(draft: ItemDraft) {
     name: draft.name.trim(),
     department: draft.department,
     description: draft.description,
+    ...(draft.secondary_name.trim()
+      ? { secondary_name: draft.secondary_name.trim() }
+      : {}),
+    ...(draft.secondary_description.trim()
+      ? { secondary_description: draft.secondary_description.trim() }
+      : {}),
     kind: draft.kind.trim() || "request",
     workflow_key: draft.workflow_key || null,
     priority: draft.priority,

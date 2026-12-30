@@ -83,6 +83,9 @@
       {existing.name} ({existing.department_name}){existing.active
         ? ""
         : ", inactive"}
+      {#if existing.translation_stale}
+        <span class="pill warn">Translation stale</span>
+      {/if}
       <button
         type="button"
         class="button"
@@ -156,6 +159,23 @@
     </div>
     <label class="field">
       Description <textarea rows="2" bind:value={item.description}></textarea>
+    </label>
+    <div class="row">
+      <label class="field">
+        Secondary language name
+        <input
+          bind:value={item.secondary_name}
+          placeholder="Optional second official language"
+        />
+      </label>
+    </div>
+    <label class="field">
+      Secondary language description
+      <textarea
+        rows="2"
+        bind:value={item.secondary_description}
+        placeholder="Optional translation shown alongside primary text"
+      ></textarea>
     </label>
     <label><input type="checkbox" bind:checked={item.active} /> Active</label>
 
@@ -267,6 +287,14 @@
       ({words(item.kind)}, {words(item.priority)} priority)
     </p>
     {#if item.description}<p class="muted">{item.description}</p>{/if}
+    {#if item.secondary_name || item.secondary_description}
+      <p>
+        <strong>{item.secondary_name || "Secondary language"}</strong>
+        {#if item.secondary_description}
+          — <span class="muted">{item.secondary_description}</span>
+        {/if}
+      </p>
+    {/if}
     {#each item.form as f, idx (idx)}
       <div class="field">
         <span>

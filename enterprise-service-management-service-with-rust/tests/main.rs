@@ -3903,12 +3903,66 @@ async fn statutory_multilingual_parity_tracks_stale_translations_and_parity_anal
     assert_eq!(after_secondary[0]["translation_stale"], false);
 
     // Language parity analytics: 5 en, 5 cy (reported), 2 fr (suppressed k < 5).
+    // Also verify bilingual catalogue item parity, stale detection, and secondary-language search.
     w.ok(
         &admin,
         "/api/catalogue",
-        json!({"key": "help", "name": "Help", "department": "it"}),
+        json!({
+            "key": "help",
+            "name": "Help",
+            "description": "General IT help",
+            "secondary_name": "Cymorth",
+            "secondary_description": "Cymorth TG cyffredinol",
+            "department": "it"
+        }),
     )
     .await;
+    // Updating primary description without touching secondary text marks translation stale.
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({
+            "key": "help",
+            "name": "Help Desk",
+            "description": "Updated IT help",
+            "department": "it"
+        }),
+    )
+    .await;
+    let (_, cat_stale) = w.get(&admin, "/api/catalogue").await;
+    let help_item = cat_stale
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["key"] == "help")
+        .unwrap();
+    assert_eq!(help_item["secondary_name"], "Cymorth");
+    assert_eq!(help_item["translation_stale"], true);
+    // Updating secondary translation clears translation_stale and is searchable by secondary term.
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({
+            "key": "help",
+            "name": "Help Desk",
+            "description": "Updated IT help",
+            "secondary_name": "Desg Gymorth",
+            "secondary_description": "Cymorth TG diwygiedig",
+            "department": "it"
+        }),
+    )
+    .await;
+    let (_, cat_fresh) = w.get(&admin, "/api/catalogue").await;
+    let help_fresh = cat_fresh
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["key"] == "help")
+        .unwrap();
+    assert_eq!(help_fresh["translation_stale"], false);
+    let (_, cy_search) = w.get(&employee, "/api/search?q=Gymorth").await;
+    assert_eq!(cy_search["catalogue"][0]["key"], "help");
+    assert_eq!(cy_search["catalogue"][0]["secondary_name"], "Desg Gymorth");
     for (lang, count) in [("en", 5), ("cy", 5), ("fr", 2)] {
         for i in 0..count {
             w.ok(

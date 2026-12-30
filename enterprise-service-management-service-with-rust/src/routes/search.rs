@@ -41,14 +41,16 @@ async fn search(
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
 
     let catalogue: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('key', c.key, 'name', c.name, 'department', d.key, \
-           'description', c.description, 'kind', c.kind) \
+        "SELECT jsonb_build_object('key', c.key, 'name', c.name, 'secondary_name', c.secondary_name, \
+           'department', d.key, 'description', c.description, 'kind', c.kind) \
          FROM catalogue_items c JOIN departments d ON d.id = c.department_id \
          WHERE c.active \
-           AND to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')) \
+           AND to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '') || ' ' || \
+               coalesce(c.secondary_name, '') || ' ' || coalesce(c.secondary_description, '')) \
                @@ websearch_to_tsquery('simple', $1) \
          ORDER BY ts_rank_cd( \
-           to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')), \
+           to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '') || ' ' || \
+               coalesce(c.secondary_name, '') || ' ' || coalesce(c.secondary_description, '')), \
            websearch_to_tsquery('simple', $1)) DESC, c.name \
          LIMIT $2",
     )
@@ -155,14 +157,16 @@ pub(super) async fn triage_for(
     }
 
     let suggested_catalogue: Option<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('key', c.key, 'name', c.name, 'department', d.key, \
-           'kind', c.kind, 'priority', c.priority) \
+        "SELECT jsonb_build_object('key', c.key, 'name', c.name, 'secondary_name', c.secondary_name, \
+           'department', d.key, 'kind', c.kind, 'priority', c.priority) \
          FROM catalogue_items c JOIN departments d ON d.id = c.department_id \
          WHERE c.active \
-           AND to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')) \
+           AND to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '') || ' ' || \
+               coalesce(c.secondary_name, '') || ' ' || coalesce(c.secondary_description, '')) \
                @@ to_tsquery('simple', $1) \
          ORDER BY ts_rank_cd( \
-           to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')), \
+           to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '') || ' ' || \
+               coalesce(c.secondary_name, '') || ' ' || coalesce(c.secondary_description, '')), \
            to_tsquery('simple', $1)) DESC, c.name \
          LIMIT 1",
     )

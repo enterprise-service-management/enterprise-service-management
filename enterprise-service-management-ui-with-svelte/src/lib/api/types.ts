@@ -63,6 +63,9 @@ export interface CatalogueItem {
   department: string;
   department_name: string;
   description: string;
+  secondary_name?: string | null;
+  secondary_description?: string | null;
+  translation_stale?: boolean;
   kind: string;
   form: Field[];
   routing: RoutingRule[];

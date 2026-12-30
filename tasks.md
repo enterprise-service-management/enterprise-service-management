@@ -170,7 +170,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 [§12](spec/12-compliance.md), [§15](spec/15-roadmap.md) and [HaloITSM lessons](spec/lessons/halo/index.md)).
 
 ### 1. Statutory multilingual parity by design
-- [x] Tenant-configurable official language pairs (e.g. `en`/`cy`, `en`/`fr`, OQ-7) with paired-language fields on knowledge articles and automatic `translation_stale` detection (catalogue/SLA paired UI editors still pending).
+- [x] Tenant-configurable official language pairs (e.g. `en`/`cy`, `en`/`fr`, OQ-7) with paired-language fields and automatic `translation_stale` detection on both knowledge articles and service catalogue items (including bilingual FTS indexing and `/admin/catalogue` & `/knowledge` split-pane editors).
 - [x] Language-skill routing ("Active Offer"): store agent language flags via SCIM/directory and route secondary-language requests (or user preference) to qualified agents without breaching SLA clocks.
 - [x] Audit-ready language parity analytics: response and resolution time parity metrics by language (`GET /api/analytics/language-parity`) with small-group suppression (`k >= 5`).
 
