@@ -57,6 +57,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/knowledge; PUT /api/knowledge/{id}; POST /api/knowledge/{id}/feedback | any (`GET ?all=true` or `?stale=true` for review-due articles: staff); department staff or admin; any tenant user votes helpfulness once (updatable) |
 | GET, POST /api/flows; DELETE /api/flows/{id} | any (`GET ?all=true` for unpublished: staff); department staff or admin (acyclic guided troubleshooting decision trees); DELETE: admin |
 | GET /api/search (`q`, `limit`) | any; PostgreSQL `tsvector` search over active catalogue items, published knowledge articles and full-visibility cases (never leaking restricted subjects) |
+| POST /api/cases/triage | any; local PostgreSQL `tsvector` suggestion of matching catalogue item, knowledge articles, and similar visible cases with latest public fix note (never leaking restricted cases or internal notes; zero external LLM call) |
 | GET, POST /api/macros; PUT, DELETE /api/macros/{id} | staff (own departments or admin); department staff or admin (DELETE: admin) |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |

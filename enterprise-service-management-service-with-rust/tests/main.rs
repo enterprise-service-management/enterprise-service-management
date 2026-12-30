@@ -5182,3 +5182,85 @@ async fn fallback_default_sla_applies_without_dept_policy_and_low_csat_queues_id
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn local_triage_suggests_similar_visible_cases_without_leaking_restricted_cases_or_internal_notes()
+ {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let other_emp = w.who("eve", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "vpn-support", "name": "VPN connectivity support", "department": "it", "kind": "incident"}),
+    )
+    .await;
+
+    // Open and resolve an IT case with a public fix and an internal note.
+    let it_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "vpn-support", "subject": "VPN tunnel drops after MFA"}),
+        )
+        .await;
+    let it_id = it_case["id"].as_str().unwrap();
+    w.ok(
+        &it,
+        &format!("/api/cases/{it_id}/comments"),
+        json!({"body": "Re-register authenticator token in portal", "internal": false}),
+    )
+    .await;
+    w.ok(
+        &it,
+        &format!("/api/cases/{it_id}/comments"),
+        json!({"body": "SECRET INTERNAL DIAGNOSTIC", "internal": true}),
+    )
+    .await;
+
+    // Open a restricted HR case with overlapping keywords.
+    w.ok(
+        &employee,
+        "/api/requests",
+        json!({"catalogue_key": "new-starter", "subject": "Confidential VPN tunnel grievance", "form": {"name": "Al"}}),
+    )
+    .await;
+
+    // IT agent sees the similar IT case (and public fix, never internal note) and NEVER sees the restricted HR case.
+    let res = w
+        .ok(
+            &it,
+            "/api/cases/triage",
+            json!({"subject": "VPN tunnel disconnects on MFA login"}),
+        )
+        .await;
+    assert_eq!(res["suggested_catalogue"]["key"], "vpn-support");
+    let similar = res["similar_cases"].as_array().unwrap();
+    assert_eq!(similar.len(), 1);
+    assert_eq!(similar[0]["id"], it_id);
+    assert_eq!(
+        similar[0]["latest_public_note"],
+        "Re-register authenticator token in portal"
+    );
+    assert!(!res.to_string().contains("SECRET INTERNAL DIAGNOSTIC"));
+    assert!(
+        !res.to_string()
+            .contains("Confidential VPN tunnel grievance")
+    );
+
+    // Another employee cannot see bob's IT case or HR case.
+    let other_res = w
+        .ok(
+            &other_emp,
+            "/api/cases/triage",
+            json!({"subject": "VPN tunnel disconnects"}),
+        )
+        .await;
+    assert_eq!(other_res["similar_cases"].as_array().unwrap().len(), 0);
+    w.database.close().await;
+}

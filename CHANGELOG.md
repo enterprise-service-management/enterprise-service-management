@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added local-first triage and similar-case suggestions (`POST /api/cases/triage`) powered by PostgreSQL `tsvector` under forced RLS, suggesting matching catalogue items, KB articles, and similar visible cases with their latest public resolution note while strictly excluding restricted cases outside caller membership and all internal notes (zero external LLM calls). UI widget on `/cases/[id]` is not built yet.
+
 Added tenant-level fallback default SLA policies (`GET`/`PUT /api/sla-policies/defaults`, applied automatically when a case's department+priority has no explicit SLA policy) and the ids-only `case.satisfaction.low` webhook event when a requester rates a case `<= 2` (never exposing the numeric score in webhooks or audit logs). Apply migration `20261230000009_default_sla_policies.sql` before rollout. Admin UI editor for default fallback SLAs is not built yet.
 
 Added UI controls for asset-to-asset dependencies on `/admin/assets` (`GET`/`POST`/`DELETE /api/assets/{id}/dependencies`) and audit-chain tail anchor checkpoints (`GET /api/audit/anchor`) plus audited DSAR export (`GET /api/compliance/dsar/{subject}`) on `/audit`. Browser tests used stand-ins.

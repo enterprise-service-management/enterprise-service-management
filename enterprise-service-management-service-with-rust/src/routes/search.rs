@@ -1,14 +1,20 @@
 //! PostgreSQL tsvector full-text search across catalogue items, knowledge articles and visible cases.
 
+use std::collections::BTreeSet;
+
 use axa::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::invalid;
 use crate::{auth::Caller, db};
 
 pub(super) fn routes() -> Routes {
-    Routes::new().prefix("/api").add("/search", get(search))
+    Routes::new()
+        .prefix("/api")
+        .add("/search", get(search))
+        .add("/cases/triage", post(triage))
 }
 
 #[derive(Deserialize)]
@@ -93,4 +99,131 @@ async fn search(
         "articles": articles,
         "cases": cases,
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TriageInput {
+    pub subject: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub exclude_case_id: Option<Uuid>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// Builds a safe PostgreSQL `to_tsquery('simple', ...)` OR expression over alphanumeric tokens.
+fn or_tsquery(text: &str) -> String {
+    let mut seen = BTreeSet::new();
+    let mut terms = Vec::new();
+    for raw in text.split(|c: char| !c.is_alphanumeric()) {
+        let token = raw.to_ascii_lowercase();
+        if token.len() >= 3 && seen.insert(token.clone()) {
+            terms.push(token);
+            if terms.len() >= 12 {
+                break;
+            }
+        }
+    }
+    terms.join(" | ")
+}
+
+/// Local-first triage and similar-case lookup using PostgreSQL `tsvector` under forced RLS
+/// (zero external LLM call, never leaking restricted cases outside the caller's departments).
+pub(super) async fn triage_for(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    input: &TriageInput,
+) -> Result<Value> {
+    let combined = format!("{} {}", input.subject.trim(), input.description.trim());
+    let combined = combined.trim();
+    if combined.is_empty() || combined.chars().count() > 4000 {
+        return invalid("subject or description is required (at most 4000 characters)");
+    }
+    let limit = i64::from(input.limit.unwrap_or(5));
+    if !(1..=20).contains(&limit) {
+        return invalid("limit is from 1 to 20");
+    }
+    let query = or_tsquery(combined);
+    if query.is_empty() {
+        return Ok(json!({
+            "suggested_catalogue": null,
+            "suggested_articles": [],
+            "similar_cases": [],
+        }));
+    }
+
+    let suggested_catalogue: Option<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('key', c.key, 'name', c.name, 'department', d.key, \
+           'kind', c.kind, 'priority', c.priority) \
+         FROM catalogue_items c JOIN departments d ON d.id = c.department_id \
+         WHERE c.active \
+           AND to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')) \
+               @@ to_tsquery('simple', $1) \
+         ORDER BY ts_rank_cd( \
+           to_tsvector('simple', coalesce(c.name, '') || ' ' || coalesce(c.description, '')), \
+           to_tsquery('simple', $1)) DESC, c.name \
+         LIMIT 1",
+    )
+    .bind(&query)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let suggested_articles: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', a.id, 'title', a.title, 'department', d.key) \
+         FROM knowledge_articles a LEFT JOIN departments d ON d.id = a.department_id \
+         WHERE a.published \
+           AND to_tsvector('simple', coalesce(a.title, '') || ' ' || coalesce(a.body, '')) \
+               @@ to_tsquery('simple', $1) \
+         ORDER BY ts_rank_cd( \
+           to_tsvector('simple', coalesce(a.title, '') || ' ' || coalesce(a.body, '')), \
+           to_tsquery('simple', $1)) DESC, a.title \
+         LIMIT $2",
+    )
+    .bind(&query)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let similar_cases: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object( \
+           'id', c.id, 'number', c.number, 'kind', c.kind, 'status', c.status, \
+           'priority', c.priority, 'department', d.key, 'subject', c.subject, \
+           'resolved_at', c.resolved_at, \
+           'latest_public_note', (SELECT m.body FROM comments m WHERE m.case_id = c.id AND NOT m.internal ORDER BY m.created_at DESC LIMIT 1)) \
+         FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE (c.requester = $1 OR $2::jsonb ? d.key OR ($3 AND NOT d.restricted)) \
+           AND ($4::uuid IS NULL OR c.id <> $4) \
+           AND to_tsvector('simple', coalesce(c.subject, '') || ' ' || coalesce(c.description, '')) \
+               @@ to_tsquery('simple', $5) \
+         ORDER BY ts_rank_cd( \
+           to_tsvector('simple', coalesce(c.subject, '') || ' ' || coalesce(c.description, '')), \
+           to_tsquery('simple', $5)) DESC, c.number DESC \
+         LIMIT $6",
+    )
+    .bind(&caller.sub)
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(input.exclude_case_id)
+    .bind(&query)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    Ok(json!({
+        "suggested_catalogue": suggested_catalogue,
+        "suggested_articles": suggested_articles,
+        "similar_cases": similar_cases,
+    }))
+}
+
+async fn triage(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(input): Json<TriageInput>,
+) -> Result<Response> {
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let out = triage_for(&mut tx, &caller, &input).await?;
+    format::json(out)
 }

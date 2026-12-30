@@ -2707,6 +2707,51 @@
         }
       }
     },
+    "/api/cases/triage": {
+      "post": {
+        "tags": ["Search"],
+        "operationId": "suggestCaseTriage",
+        "summary": "Suggest matching catalogue item, knowledge articles and similar visible cases using local PostgreSQL full-text ranking",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["subject"],
+                "properties": {
+                  "subject": { "type": "string" },
+                  "description": { "type": "string" },
+                  "exclude_case_id": { "type": ["string", "null"], "format": "uuid" },
+                  "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Triage suggestions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["suggested_catalogue", "suggested_articles", "similar_cases"],
+                  "properties": {
+                    "suggested_catalogue": { "type": ["object", "null"] },
+                    "suggested_articles": { "type": "array", "items": { "type": "object" } },
+                    "similar_cases": { "type": "array", "items": { "type": "object" } }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/sla-policies/defaults": {
       "get": {
         "tags": ["SLA"],

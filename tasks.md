@@ -95,7 +95,7 @@ remain unverified. No deployment or push was made.
 - [ ] Reusable agent runbooks (operational step checklists with optional approval gates, attachable to incidents and changes with audit trails).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
-- [ ] Local-first similar-case & solution suggestions (PostgreSQL `tsvector` over visible resolved cases under forced RLS, zero external LLM call).
+- [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes).
 - [ ] Asset `maintenance_mode` flag, register filters (site, kind, retired, maintenance) and inbound Intune / RMM asset-sync connector (integrating endpoint tools rather than rebuilding MDM/RMM).
 - [ ] Optional CIDR IP allow-list for SCIM and machine/admin endpoints (keeping 2FA/password policies in the enterprise IdP).
 
