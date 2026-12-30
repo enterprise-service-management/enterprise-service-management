@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added optional AES-256-GCM at-rest encryption for webhook and federation signing secrets (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, tenant-bound AAD, `enc:v1:` envelope with transparent read of legacy plaintext rows). Optional field-level encryption for arbitrary case fields and automatic key-rotation re-encryption are not built yet.
+
 Added Microsoft Teams outgoing webhook intake (`POST /api/channels/teams/command`, HMAC-SHA256 verified, returning Adaptive Card JSON for `create`, `status` and suggestions) and idempotent conversational intake handoff (`POST /api/channels/chat/handoff`, opening a case under channel `chat` with the full transcript). Live Microsoft Teams tenant delivery and a dedicated real-time chat widget UI are not built yet.
 
 Added N-of-M quorum approval policies (`approvers` pool and `quorum` count on `approval` workflow steps, backed by forced-RLS `task_votes`) alongside existing chained conditional approvals (`depends_on` + `when`). Enforces distinct eligible voters (with approval cover support), refuses double-voting and self-approval, and immediately rejects on any veto. Apply migration `20261230000008_quorum_approvals.sql` before rollout. Workflow builder UI fields for `quorum`/`approvers` are not built yet.

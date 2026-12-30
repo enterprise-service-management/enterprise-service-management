@@ -1009,12 +1009,13 @@ async fn add_webhook(
         "whsec_{}",
         base64::engine::general_purpose::STANDARD.encode(key)
     );
+    let stored_secret = crate::secrets::seal(&secret, &format!("{}:webhook", caller.tenant))?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO webhooks (url, secret, events) VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(&url)
-    .bind(&secret)
+    .bind(&stored_secret)
     .bind(Value::from(events.clone()))
     .fetch_one(&mut *tx)
     .await?;

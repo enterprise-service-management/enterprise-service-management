@@ -952,12 +952,14 @@ name = "enterprise-service-management"
 version = "0.1.0"
 dependencies = [
  "authentication-verifier",
+ "aws-lc-rs",
  "axa",
  "axa-test",
  "axum",
  "axum-test",
  "base64 0.23.1",
  "enterprise-service-management-domain",
+ "futures-core",
  "getrandom 0.4.4",
  "hmac",
  "jiff",

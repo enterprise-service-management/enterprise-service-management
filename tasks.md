@@ -124,7 +124,7 @@ facilities, legal and IT).
 - [x] Operational Level Agreements (OLAs) tracking internal handoff targets per task department alongside employee-facing SLAs.
 - [x] Lightweight service-to-asset dependency relationships for multi-asset impact analysis (keeping a full CMDB out of scope, §2).
 - [x] External audit-chain hash anchoring checkpoint (`GET /api/audit/anchor`, §12) and subject-access export (`GET /api/compliance/dsar/{subject}`) tooling.
-- [ ] Encrypted storage for webhook signing secrets and optional field-level encryption (§12).
+- [x] Encrypted storage for webhook and federation signing secrets (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, AES-256-GCM with tenant-bound AAD; optional case field-level encryption and key-rotation re-encryption still pending, §12).
 
 ### Analytics & continuous improvement
 *Built: per-department summary (totals, open, breaches, median/p90 resolve time, small-group-suppressed satisfaction), assistant deflection counts and status directly-follows process map.*

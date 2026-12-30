@@ -159,7 +159,8 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
         let id = text("id");
         let body = json!({"type": text("kind"), "data": event["payload"]}).to_string();
         let sent = async {
-            let signer = Signer::new(text("secret").parse()?);
+            let secret = crate::secrets::open(&text("secret"), &format!("{tenant}:webhook"))?;
+            let signer = Signer::new(secret.parse()?);
             let headers = signer.headers_now(&id, body.as_bytes())?;
             let response = client
                 .post(&text("url"))?

@@ -10,6 +10,7 @@ pub mod jobs;
 mod limits;
 pub mod oidc;
 pub mod routes;
+pub mod secrets;
 
 /// The embedded migrations.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");

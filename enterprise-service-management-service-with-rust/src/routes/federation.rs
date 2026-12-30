@@ -173,6 +173,7 @@ async fn create_peer(
         ));
     }
 
+    let stored_secret = crate::secrets::seal(&secret, &format!("{}:federation", caller.tenant))?;
     let id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO federation_peers (peer_key, name, remote_tenant, default_catalogue_key, endpoint_url, secret) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
@@ -182,7 +183,7 @@ async fn create_peer(
     .bind(&input.remote_tenant)
     .bind(&input.default_catalogue_key)
     .bind(&input.endpoint_url)
-    .bind(&secret)
+    .bind(&stored_secret)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| match &e {
@@ -398,6 +399,7 @@ async fn federate_case(
         now,
     )
     .await?;
+    let secret = crate::secrets::open(&secret, &format!("{}:federation", caller.tenant))?;
     let payload_raw = serde_json::to_string(&envelope)?;
     let signature = sign_envelope(&secret, now, payload_raw.as_bytes())?;
 
@@ -640,6 +642,7 @@ async fn inbound(
         return unauthorized();
     };
 
+    let secret = crate::secrets::open(&secret, &format!("{tenant}:federation"))?;
     let now = Timestamp::now().as_second();
     if !verify_envelope(&secret, timestamp, &body, signature, now) {
         return unauthorized();

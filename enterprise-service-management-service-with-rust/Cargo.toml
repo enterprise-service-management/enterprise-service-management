@@ -26,6 +26,7 @@ enterprise-service-management-domain = { version = "0.1.0", path = "domain" }
 axa = { version = "0.31", features = ["postgres-sqlx", "paseto", "webhooks", "http-client"] }
 authentication-verifier = { version = "0.10.0", features = ["paseto", "fetch"] }
 axum = "0.8"
+aws-lc-rs = "1"
 futures-core = "0.3"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
