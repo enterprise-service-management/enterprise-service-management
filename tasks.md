@@ -202,7 +202,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 
 ### PostgreSQL-native search, deduplication & query safety
 - [x] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).
-- [ ] Optional `pgvector` local semantic duplicate-ticket detection (tenant-isolated, opt-in, no external API call).
+- [x] Opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`, default off, 128-dim deterministic `domain::semantic` word+trigram cosine vectors stored on `cases.semantic_vector` under forced RLS, zero external API calls, surfaced on `POST /api/cases/triage` with restricted-department protection; optional `pgvector` HNSW extension tuning for very large tenants remains future optimization).
 - [x] Evaluated `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the live PostgreSQL 19 integration suite ([docs/sqlx-query-checking-evaluation.md](docs/sqlx-query-checking-evaluation.md): decided to retain dynamic `sqlx` + mandatory forced-RLS live Postgres tests).
 
 ### Zero-friction directory, email & federated queue operations

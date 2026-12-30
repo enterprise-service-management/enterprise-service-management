@@ -2557,6 +2557,49 @@
         }
       }
     },
+    "/api/settings/semantic": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "getSemanticSetting",
+        "summary": "Check whether opt-in local semantic duplicate-ticket detection is enabled",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Current opt-in state",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "putSemanticSetting",
+        "summary": "Enable or disable opt-in local semantic duplicate-ticket detection",
+        "description": "Administrator access required. Uses local feature-hashed cosine vectors with zero external API calls.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": { "enabled": { "type": "boolean" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated state",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/audit/anchor": {
       "get": {
         "tags": ["Audit"],

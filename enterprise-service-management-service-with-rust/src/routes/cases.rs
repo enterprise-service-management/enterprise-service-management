@@ -170,10 +170,15 @@ pub(super) async fn create(
         .await?
     };
     let now = Timestamp::now();
+    let vec = enterprise_service_management_domain::semantic::embed(&format!(
+        "{subject} {}",
+        request.description
+    ));
+    let semantic_vec = (!vec.is_empty()).then_some(vec);
     let case: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO cases (number, catalogue_item_id, department_id, kind, subject, description, form_data, requester, \
-           queue, priority, assignee, status, channel, language, created_at) \
-         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14::timestamptz) RETURNING id",
+           queue, priority, assignee, status, channel, language, semantic_vector, created_at) \
+         VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14, $15::timestamptz) RETURNING id",
     )
     .bind(number)
     .bind(text("id"))
@@ -188,6 +193,7 @@ pub(super) async fn create(
     .bind(auto_assignee.as_deref())
     .bind(channel)
     .bind(&language)
+    .bind(semantic_vec)
     .bind(now.to_string())
     .fetch_one(&mut **tx)
     .await?;

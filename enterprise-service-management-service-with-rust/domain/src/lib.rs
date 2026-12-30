@@ -12,5 +12,6 @@ pub mod extract;
 pub mod form;
 pub mod packs;
 pub mod rules;
+pub mod semantic;
 pub mod sla;
 pub mod workflow;

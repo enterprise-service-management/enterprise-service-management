@@ -8,13 +8,59 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::invalid;
-use crate::{auth::Caller, db};
+use crate::{audit, auth::Caller, db};
 
 pub(super) fn routes() -> Routes {
     Routes::new()
         .prefix("/api")
         .add("/search", get(search))
         .add("/cases/triage", post(triage))
+        .add(
+            "/settings/semantic",
+            get(get_semantic_setting).put(put_semantic_setting),
+        )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SemanticSettingInput {
+    enabled: bool,
+}
+
+async fn get_semantic_setting(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    caller.require_admin()?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let enabled: bool = sqlx::query_scalar(
+        "SELECT semantic_dedup_enabled FROM tenants WHERE id = current_setting('esm.tenant')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    format::json(json!({"enabled": enabled}))
+}
+
+async fn put_semantic_setting(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(input): Json<SemanticSettingInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    sqlx::query(
+        "UPDATE tenants SET semantic_dedup_enabled = $1 WHERE id = current_setting('esm.tenant')",
+    )
+    .bind(input.enabled)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "settings.semantic_dedup",
+        &caller.tenant,
+        json!({"enabled": input.enabled}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({"enabled": input.enabled}))
 }
 
 #[derive(Deserialize)]
@@ -215,11 +261,97 @@ pub(super) async fn triage_for(
     .fetch_all(&mut **tx)
     .await?;
 
+    let (semantic_enabled, semantic_duplicates) =
+        find_semantic_duplicates(tx, caller, combined, input.exclude_case_id, limit).await?;
+
     Ok(json!({
         "suggested_catalogue": suggested_catalogue,
         "suggested_articles": suggested_articles,
         "similar_cases": similar_cases,
+        "semantic_enabled": semantic_enabled,
+        "semantic_duplicates": semantic_duplicates,
     }))
+}
+
+#[derive(sqlx::FromRow)]
+struct SemanticCandidate {
+    id: Uuid,
+    number: i64,
+    kind: String,
+    status: String,
+    priority: String,
+    department: String,
+    subject: String,
+    semantic_vector: Vec<f32>,
+}
+
+async fn find_semantic_duplicates(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    combined: &str,
+    exclude_case_id: Option<Uuid>,
+    limit: i64,
+) -> Result<(bool, Vec<Value>)> {
+    use enterprise_service_management_domain::semantic;
+
+    let enabled: bool = sqlx::query_scalar(
+        "SELECT semantic_dedup_enabled FROM tenants WHERE id = current_setting('esm.tenant')",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if !enabled {
+        return Ok((false, Vec::new()));
+    }
+    let query_vec = semantic::embed(combined);
+    if query_vec.is_empty() {
+        return Ok((true, Vec::new()));
+    }
+
+    let rows: Vec<SemanticCandidate> = sqlx::query_as(
+        "SELECT c.id, c.number, c.kind, c.status, c.priority, d.key AS department, \
+                c.subject, c.semantic_vector \
+         FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE (c.requester = $1 OR $2::jsonb ? d.key OR ($3 AND NOT d.restricted)) \
+           AND ($4::uuid IS NULL OR c.id <> $4) \
+           AND c.semantic_vector IS NOT NULL \
+         ORDER BY c.number DESC LIMIT 200",
+    )
+    .bind(&caller.sub)
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .bind(exclude_case_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let mut scored: Vec<(f32, SemanticCandidate)> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let sim = semantic::cosine(&query_vec, &row.semantic_vector);
+            (sim >= 0.25).then_some((sim, row))
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| b.1.number.cmp(&a.1.number))
+    });
+    let max_items = usize::try_from(limit).unwrap_or(5);
+    let out = scored
+        .into_iter()
+        .take(max_items)
+        .map(|(sim, c)| {
+            json!({
+                "id": c.id,
+                "number": c.number,
+                "kind": c.kind,
+                "status": c.status,
+                "priority": c.priority,
+                "department": c.department,
+                "subject": c.subject,
+                "similarity": (f64::from(sim) * 1000.0).round() / 1000.0,
+            })
+        })
+        .collect();
+    Ok((true, out))
 }
 
 async fn triage(

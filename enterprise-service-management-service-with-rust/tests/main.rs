@@ -7325,3 +7325,91 @@ async fn document_upload_extracts_pdf_and_csv_fields_without_storing_files() {
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn opt_in_local_semantic_dedup_finds_paraphrased_cases_without_leaking_restricted() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-sem", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+    let c1 = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({
+                "catalogue_key": "it-sem",
+                "subject": "Laptop display keeps flickering after docking",
+                "description": "External monitor flickers every few seconds when docked."
+            }),
+        )
+        .await;
+    let c1_id = c1["id"].as_str().unwrap();
+
+    // Restricted HR case with matching phrase must NEVER leak to IT semantic duplicates.
+    w.ok(
+        &employee,
+        "/api/requests",
+        json!({
+            "catalogue_key": "new-starter",
+            "subject": "Laptop display keeps flickering for confidential grievance",
+            "form": {"name": "Bob"}
+        }),
+    )
+    .await;
+
+    // Off by default.
+    let (_, before) = w
+        .post(
+            &it,
+            "/api/cases/triage",
+            json!({"subject": "My laptop screen flickers whenever docked"}),
+        )
+        .await;
+    assert_eq!(before["semantic_enabled"], false);
+    assert_eq!(before["semantic_duplicates"].as_array().unwrap().len(), 0);
+
+    // Non-admin cannot toggle; admin opts in.
+    assert_eq!(
+        w.server
+            .put("/api/settings/semantic")
+            .add_header("authorization", &it)
+            .json(&json!({"enabled": true}))
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .put("/api/settings/semantic")
+            .add_header("authorization", &admin)
+            .json(&json!({"enabled": true}))
+            .await
+            .status_code(),
+        200
+    );
+
+    // Enabled: finds paraphrased IT case via local cosine similarity, excludes restricted HR case.
+    let (_, after) = w
+        .post(
+            &it,
+            "/api/cases/triage",
+            json!({"subject": "My laptop screen flickers whenever docked"}),
+        )
+        .await;
+    assert_eq!(after["semantic_enabled"], true);
+    let dups = after["semantic_duplicates"].as_array().unwrap();
+    assert_eq!(dups.len(), 1);
+    assert_eq!(dups[0]["id"], c1_id);
+    assert!(dups[0]["similarity"].as_f64().unwrap() >= 0.3);
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
