@@ -8,6 +8,7 @@ use axa::{
 use axum::http::StatusCode;
 
 mod admin;
+pub mod ai;
 mod attachments;
 mod cases;
 mod changes;
@@ -69,6 +70,7 @@ pub fn all() -> Vec<Routes> {
     vec![
         Routes::new().add("/api/openapi.json", axum::routing::get(openapi)),
         admin::routes(),
+        ai::routes(),
         attachments::routes(),
         cases::routes(),
         cases::retention::routes(),

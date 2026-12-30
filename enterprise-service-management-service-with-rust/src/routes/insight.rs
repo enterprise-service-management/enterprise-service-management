@@ -460,6 +460,7 @@ async fn rotate_secrets(State(ctx): State<AppContext>, caller: Caller) -> Result
             "webhooks": summary.webhooks,
             "federation_peers": summary.federation_peers,
             "connectors": summary.connectors,
+            "ai_policies": summary.ai_policies,
         }),
     )
     .await?;
@@ -468,6 +469,7 @@ async fn rotate_secrets(State(ctx): State<AppContext>, caller: Caller) -> Result
         "webhooks": summary.webhooks,
         "federation_peers": summary.federation_peers,
         "connectors": summary.connectors,
+        "ai_policies": summary.ai_policies,
     }))
 }
 

@@ -150,6 +150,8 @@ pub struct RotationSummary {
     pub federation_peers: usize,
     /// Re-encrypted external connector signing secrets.
     pub connectors: usize,
+    /// Re-encrypted tenant AI provider API keys.
+    pub ai_policies: usize,
 }
 
 fn open_any(
@@ -186,6 +188,7 @@ pub async fn rotate_in_tx(
         webhooks: 0,
         federation_peers: 0,
         connectors: 0,
+        ai_policies: 0,
     };
     let webhook_rows: Vec<(uuid::Uuid, String)> =
         sqlx::query_as("SELECT id, secret FROM webhooks FOR UPDATE")
@@ -233,6 +236,23 @@ pub async fn rotate_in_tx(
             .execute(&mut **tx)
             .await?;
         summary.connectors += 1;
+    }
+
+    let ai_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT tenant, api_key FROM ai_policies WHERE api_key IS NOT NULL FOR UPDATE",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let ai_aad = format!("{tenant}:ai");
+    for (row_tenant, stored) in ai_rows {
+        let plain = open_any(&stored, &ai_aad, new_key, old_key)?;
+        let resealed = seal_with_key(new_key, &plain, &ai_aad)?;
+        sqlx::query("UPDATE ai_policies SET api_key = $2 WHERE tenant = $1")
+            .bind(row_tenant)
+            .bind(&resealed)
+            .execute(&mut **tx)
+            .await?;
+        summary.ai_policies += 1;
     }
 
     Ok(summary)

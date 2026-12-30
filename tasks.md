@@ -99,7 +99,7 @@ and a production upgrade remain unverified. No deployment or push was made.
 - [x] Permission-safe internal `@mention` notifications inside agent case comments (`case.mentioned` inbox entry, gated by `inbox_for` department membership so unpermitted users never learn restricted cases exist, with colleague `@mention` quick-insert picker on `/cases/[id]`).
 - [x] Opt-in public Service Status / Outage advisory banner (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}`, `/admin/status` publishing screen, and accessible banner on `/` self-service portal — explicitly published advisories only, never auto-exposing internal or restricted case subjects).
 - [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.
-- [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
+- [x] Opt-in, tenant-controlled AI insights (`GET`/`PUT /api/ai/policy`, `POST /api/cases/{id}/ai/assist` for `triage`/`summary`/`draft_reply`/`draft_kb`, default off, restricted cases excluded unless explicitly opted in, internal notes never sent; tested against a mock OpenAI-compatible server — live external LLM provider and UI panel remain untested/unbuilt, OQ-3).
 
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
 
@@ -145,10 +145,10 @@ facilities, legal and IT).
 
 ### AI-powered triage, deflection & execution
 *Built: lexical assistant (no model call), regex-based document field extraction over pasted text.*
-- [ ] Pluggable, tenant-owned LLM policy and adapter (OQ-3), strictly excluding restricted cases unless explicitly opted in.
-- [ ] AI-assisted triage (suggested queue, priority, kind and duplicate detection) and agent response/KB drafting.
+- [x] Pluggable, tenant-owned LLM policy and OpenAI-compatible adapter (`GET`/`PUT /api/ai/policy`, OQ-3, default off, sealed API key with zero-downtime rotation, strictly excluding restricted cases unless `allow_restricted` is explicitly enabled).
+- [x] AI-assisted triage, summaries, reply drafting and KB drafting (`POST /api/cases/{id}/ai/assist` paired with local-first `POST /api/cases/triage` and opt-in local semantic duplicates; tested against a local mock OpenAI-compatible server — live external LLM providers untested).
 - [x] Document upload + field extraction for invoices and HR forms (`POST /api/documents/extract/upload` supporting `.txt`, `.csv`, pure-Rust text-stream `.pdf`, and optional SSRF-safe `ESM_OCR_URL` sidecar fallback for scanned PDFs/images, plus file upload form on `/documents`; live external OCR sidecar untested).
-- [ ] Guardrailed agentic actions: deterministic tool allow-lists, spending/scope caps, caller-permission enforcement, human-in-the-loop approval gates and full audit logging.
+- [x] Guardrailed agentic actions (`GET`/`POST /api/cases/{id}/ai/actions`, `POST /api/cases/{id}/ai/actions/{action_id}/decide` enforcing deterministic tool allow-lists, daily caps, caller-permission & restricted-department gates, human-in-the-loop approval execution, and ids-only audit logging; UI panel still pending).
 
 ### SLAs, governance & compliance
 *Built: business-calendar SLAs with holidays and wait pausing, forced tenant RLS, restricted departments, case access inspector, hash-chained audit log, legal holds, opt-in retention/erasure, asset register with retirement and visible-case impact.*

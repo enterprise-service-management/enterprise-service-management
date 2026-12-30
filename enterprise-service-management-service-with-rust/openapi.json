@@ -2557,6 +2557,178 @@
         }
       }
     },
+    "/api/ai/policy": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "getAiPolicy",
+        "summary": "Read the tenant's opt-in AI/LLM policy (OQ-3)",
+        "description": "Administrator access required. API keys are never returned.",
+        "responses": {
+          "200": {
+            "description": "Policy state",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "putAiPolicy",
+        "summary": "Update the tenant's opt-in AI/LLM policy, provider, restricted-case gate, and tool allow-list",
+        "description": "Administrator access required. Off by default; restricted cases are excluded unless allow_restricted is true.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "provider_url": { "type": ["string", "null"] },
+                  "model": { "type": "string" },
+                  "api_key": { "type": ["string", "null"] },
+                  "allow_restricted": { "type": "boolean" },
+                  "allowed_tools": { "type": "array", "items": { "type": "string" } },
+                  "max_actions_per_day": { "type": "integer", "minimum": 1, "maximum": 10000 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated policy",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/ai/assist": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "assistCaseWithAi",
+        "summary": "Request opt-in tenant-owned LLM triage, summary, reply draft, or KB draft for a case",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["mode"],
+                "properties": {
+                  "mode": { "type": "string", "enum": ["triage", "summary", "draft_reply", "draft_kb"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated draft or summary",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/ai/actions": {
+      "get": {
+        "tags": ["Cases"],
+        "operationId": "listCaseAiActions",
+        "summary": "List guardrailed AI action proposals on a case",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Action proposals",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "proposeCaseAiAction",
+        "summary": "Propose a guardrailed, allow-listed AI action requiring human-in-the-loop approval",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tool"],
+                "properties": {
+                  "tool": { "type": "string", "enum": ["comment_draft", "set_priority", "assign_case", "draft_kb"] },
+                  "arguments": { "type": "object" },
+                  "rationale": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pending proposal created",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/ai/actions/{action_id}/decide": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "decideCaseAiAction",
+        "summary": "Approve or reject a pending guardrailed AI action proposal",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["decision"],
+                "properties": {
+                  "decision": { "type": "string", "enum": ["approve", "reject"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/settings/semantic": {
       "get": {
         "tags": ["Administration"],

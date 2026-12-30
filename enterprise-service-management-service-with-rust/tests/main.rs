@@ -7566,3 +7566,232 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
     server.abort();
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn ai_policy_adapter_and_guardrailed_actions_enforce_opt_in_restricted_gate_and_approval() {
+    use enterprise_service_management::auth::Caller;
+    use enterprise_service_management::routes::ai::assist_case_with_reqwest;
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-ai", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+    let it_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-ai", "subject": "VPN drops every hour"}),
+        )
+        .await;
+    let it_case_id = it_case["id"].as_str().unwrap();
+    // Internal staff note must NEVER be sent to the AI provider.
+    w.ok(
+        &it,
+        &format!("/api/cases/{it_case_id}/comments"),
+        json!({"body": "SECRET INTERNAL STAFF NOTE", "internal": true}),
+    )
+    .await;
+
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Restricted HR case", "form": {"name": "Bob"}}),
+        )
+        .await;
+    let hr_case_id = hr_case["id"].as_str().unwrap();
+
+    // 1. Default OFF: policy returns enabled=false and assist/actions refuse with 422.
+    let (_, initial) = w.get(&admin, "/api/ai/policy").await;
+    assert_eq!(initial["enabled"], false);
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/assist"),
+            json!({"mode": "summary"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // 2. Spin up a local mock OpenAI-compatible server capturing prompts.
+    let seen_prompts = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
+    let prompt_sink = seen_prompts.clone();
+    let llm_app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+            let prompt_sink = prompt_sink.clone();
+            async move {
+                prompt_sink.lock().await.push(body);
+                axum::Json(json!({
+                    "choices": [{"message": {"content": "Summary: VPN disconnects hourly; check session timeout."}}]
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let llm_task = tokio::spawn(async move {
+        axum::serve(listener, llm_app).await.unwrap();
+    });
+
+    // Admin enables tenant AI policy with allow_restricted=false and narrow tool allow-list.
+    assert_eq!(
+        w.server
+            .put("/api/ai/policy")
+            .add_header("authorization", &admin)
+            .json(&json!({
+                "enabled": true,
+                "provider_url": format!("http://{addr}/v1/chat/completions"),
+                "model": "sovereign-llm-v1",
+                "api_key": "sk-tenant-secret-123",
+                "allow_restricted": false,
+                "allowed_tools": ["set_priority", "draft_kb"],
+                "max_actions_per_day": 1
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    // GET never leaks api_key.
+    let (_, after_put) = w.get(&admin, "/api/ai/policy").await;
+    assert_eq!(after_put["has_api_key"], true);
+    assert!(after_put.get("api_key").is_none());
+
+    // 3. Default HTTP handler refuses loopback (SSRF protection -> 502).
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/assist"),
+            json!({"mode": "summary"})
+        )
+        .await
+        .0,
+        502
+    );
+
+    // 4. Restricted HR case is blocked even for HR staff while allow_restricted=false.
+    assert_eq!(
+        w.post(
+            &hr,
+            &format!("/api/cases/{hr_case_id}/ai/assist"),
+            json!({"mode": "summary"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // 5. Controlled test transport verifies OpenAI-compatible prompt excludes internal notes.
+    let it_caller = Caller {
+        sub: "ian".to_owned(),
+        tenant: "acme".to_owned(),
+        departments: ["it".to_owned()].into_iter().collect(),
+        admin: false,
+        service: false,
+    };
+    let assisted = assist_case_with_reqwest(
+        &w.database.pool,
+        &it_caller,
+        it_case_id.parse().unwrap(),
+        "summary",
+        &reqwest::Client::new(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        assisted["output"]
+            .as_str()
+            .unwrap()
+            .contains("VPN disconnects hourly")
+    );
+    let captured = seen_prompts.lock().await;
+    assert_eq!(captured.len(), 1);
+    let prompt_str = captured[0].to_string();
+    assert!(prompt_str.contains("VPN drops every hour"));
+    assert!(!prompt_str.contains("SECRET INTERNAL STAFF NOTE"));
+
+    // 6. Disallowed tool refused; allow-listed tool creates pending proposal; daily cap blocks 2nd.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/actions"),
+            json!({"tool": "assign_case", "arguments": {"assignee": "ian"}})
+        )
+        .await
+        .0,
+        422
+    );
+    let (p_st, prop) = w
+        .post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/actions"),
+            json!({
+                "tool": "set_priority",
+                "arguments": {"priority": "high"},
+                "rationale": "Recurring VPN outage affects remote staff"
+            }),
+        )
+        .await;
+    assert_eq!(p_st, 201);
+    let action_id = prop["id"].as_str().unwrap();
+
+    // Daily cap = 1 blocks a second proposal.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/actions"),
+            json!({"tool": "draft_kb", "arguments": {"title": "VPN", "body": "Fix"}})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Case priority is STILL normal before human approval.
+    assert_eq!(
+        w.get(&it, &format!("/api/cases/{it_case_id}")).await.1["priority"],
+        "normal"
+    );
+
+    // Human agent approves proposal -> priority updates atomically and re-deciding is refused.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/actions/{action_id}/decide"),
+            json!({"decision": "approve"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        w.get(&it, &format!("/api/cases/{it_case_id}")).await.1["priority"],
+        "high"
+    );
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_case_id}/ai/actions/{action_id}/decide"),
+            json!({"decision": "reject"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    llm_task.abort();
+    w.database.close().await;
+}
