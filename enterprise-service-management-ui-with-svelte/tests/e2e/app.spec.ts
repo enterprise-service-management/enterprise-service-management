@@ -897,6 +897,29 @@ test("employees step through guided troubleshooting to a pre-filled request", as
   );
 });
 
+test("an administrator manages scheduled requests and triggers due runs", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/schedules");
+  await expect(page.getByText("Quarterly access review")).toBeVisible();
+  await page.getByLabel("Catalogue item").selectOption("starter");
+  await page.getByLabel("Requester id").fill("ada");
+  await page.getByLabel("Subject").fill("TLS certificate expiry");
+  await page.getByLabel("Interval in days (blank = one-off expiry)").fill("");
+  await page.getByRole("button", { name: "Add schedule" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    'Scheduled "TLS certificate expiry".',
+  );
+  await expect(
+    page.getByRole("rowheader", { name: "TLS certificate expiry" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Run due schedules now" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Opened 1 scheduled case(s).",
+  );
+});
+
 const pages = [
   "/",
   "/request/starter",
@@ -915,6 +938,7 @@ const pages = [
   "/admin/sla",
   "/admin/assets",
   "/admin/macros",
+  "/admin/schedules",
   "/admin/webhooks",
   "/audit",
 ];

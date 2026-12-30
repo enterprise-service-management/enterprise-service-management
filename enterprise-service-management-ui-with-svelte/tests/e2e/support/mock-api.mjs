@@ -169,6 +169,19 @@ const gets = {
   [`/api/cases/${archived}`]: closed,
   [`/api/cases/${resolvableId}`]: resolvable,
   "/api/departments": departments,
+  "/api/schedules": [
+    {
+      id: "sc1",
+      catalogue_key: "starter",
+      subject: "Quarterly access review",
+      description: "Audit privileged roles.",
+      requester: "ada",
+      interval_days: 90,
+      next_run_at: "2027-04-01T09:00:00Z",
+      last_run_at: null,
+      active: true,
+    },
+  ],
   "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
     {
@@ -655,6 +668,29 @@ http
           department_id: dept?.id ?? article.department_id,
           published: body.published ?? article.published,
         });
+        return send(200, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/schedules") {
+        const added = {
+          id: `sc-${gets["/api/schedules"].length + 1}`,
+          ...body,
+          last_run_at: null,
+          active: true,
+        };
+        gets["/api/schedules"].push(added);
+        return send(200, { id: added.id });
+      }
+      if (req.method === "POST" && url.pathname === "/api/schedules/run") {
+        return send(200, { opened: 1 });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/schedules/")
+      ) {
+        const sid = url.pathname.slice("/api/schedules/".length);
+        gets["/api/schedules"] = gets["/api/schedules"].filter(
+          (s) => s.id !== sid,
+        );
         return send(200, {});
       }
       if (req.method === "PUT" && url.pathname.startsWith("/api/webhooks/")) {

@@ -390,3 +390,15 @@ export interface GuidedFlow {
   nodes: FlowNode[];
   published: boolean;
 }
+
+export interface ScheduledRequest {
+  id: string;
+  catalogue_key: string;
+  subject: string;
+  description: string;
+  requester: string;
+  interval_days: number | null;
+  next_run_at: string;
+  last_run_at: string | null;
+  active: boolean;
+}

@@ -11,6 +11,7 @@
     { href: "/admin/sla", label: "Service level (SLA) policies" },
     { href: "/admin/assets", label: "Assets" },
     { href: "/admin/macros", label: "Macros" },
+    { href: "/admin/schedules", label: "Schedules" },
     { href: "/admin/webhooks", label: "Webhooks" },
   ];
 </script>
