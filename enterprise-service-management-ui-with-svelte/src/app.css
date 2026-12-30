@@ -10,15 +10,21 @@
     var(--color-neutral, #111827)
   );
   --esm-primary-fg: var(--color-primary-content, #ffffff);
-  --esm-link: color-mix(
-    in oklch,
-    var(--color-primary, #1d4ed8) 70%,
-    var(--color-base-content, #111827)
+  --esm-link: var(
+    --lily-link,
+    color-mix(
+      in oklch,
+      var(--color-primary, #1d4ed8) 70%,
+      var(--color-base-content, #111827)
+    )
   );
-  --esm-danger: color-mix(
-    in oklch,
-    var(--color-error, #b91c1c) 55%,
-    var(--esm-fg)
+  --esm-danger: var(
+    --lily-error-text,
+    color-mix(in oklch, var(--color-error, #b91c1c) 55%, var(--esm-fg))
+  );
+  --esm-border-strong: var(
+    --lily-border-strong,
+    color-mix(in oklch, var(--esm-fg) 55%, var(--esm-bg))
   );
   --esm-stage-done: #0f5f58;
   --esm-stage-active: #0a7369;
@@ -35,24 +41,6 @@
   color: var(--esm-fg);
   background: var(--esm-bg);
 }
-:root[data-text-size="smallest"] {
-  font-size: 75%;
-}
-:root[data-text-size="smaller"] {
-  font-size: 87.5%;
-}
-:root[data-text-size="small"] {
-  font-size: 93.75%;
-}
-:root[data-text-size="large"] {
-  font-size: 112.5%;
-}
-:root[data-text-size="larger"] {
-  font-size: 125%;
-}
-:root[data-text-size="largest"] {
-  font-size: 150%;
-}
 * {
   box-sizing: border-box;
 }
@@ -65,7 +53,7 @@ body {
 .app-root {
   display: contents;
 }
-a {
+a:not(.button, .skip-link, [class$="-button"], [class*="-button "]) {
   color: var(--esm-link);
 }
 h1,
@@ -94,7 +82,7 @@ textarea {
   min-height: 2.25rem;
   color: var(--esm-fg);
   background: var(--esm-bg);
-  border: 1px solid color-mix(in oklch, var(--esm-fg) 55%, var(--esm-bg));
+  border: 1px solid var(--esm-border-strong);
   border-radius: var(--esm-radius);
   max-width: 100%;
 }
@@ -113,7 +101,7 @@ button.button {
   padding: 0.4rem 0.875rem;
   color: var(--esm-fg);
   background: var(--esm-surface);
-  border: 1px solid color-mix(in oklch, var(--esm-fg) 55%, var(--esm-bg));
+  border: 1px solid var(--esm-border-strong);
   border-radius: var(--esm-radius);
   cursor: pointer;
 }
@@ -148,6 +136,10 @@ button.button:disabled {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+.error-notice {
+  margin-block: 0.75rem;
+  border-radius: var(--esm-radius);
 }
 .field-error {
   color: var(--esm-danger);

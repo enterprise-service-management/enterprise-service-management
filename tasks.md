@@ -29,13 +29,14 @@ implemented and tested:
 - External system-of-record signed outbound connector registry, idempotent run log, `/admin/connectors` UI, and background SSRF-safe HTTP delivery worker (`GET`/`POST`/`DELETE /api/connectors`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, `jobs::deliver_connector_runs`)
 - Caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, and `create_case` preserving forced RLS, `cases::load()`, rate limits, and audit logging
 - Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), declarative test-to-production config promotion (`GET /api/config/export`, `POST /api/config/import` with `dry_run`), optional AES-256-GCM at-rest secret encryption with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`, `POST /api/compliance/rotate-secrets` covering webhooks, federation peers, connectors and AI keys), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
-- Extracted shared SvelteKit BFF package (`axa-sveltekit-bff@0.1.0` published on npm and consumed by ESM UI), procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
+- Extracted shared SvelteKit BFF package (`axa-sveltekit-bff@0.1.0` published on npm and consumed by ESM UI), adopted `axa 0.33.0` + `axa-test 0.24.0` (replacing `src/oidc.rs`, custom key-fetch/dispatch, raw RLS `begin`, and `_FILE` secret helpers), upgraded to `@lilydesignsystem/themes@0.18.1` + `@lilydesignsystem/svelte-headless@0.27.2` + `@lilydesignsystem/svelte-data-grid@0.13.2` (adopting Lily tokens, `SkipLink`, `ErrorNotice`, and built-in text-size rules), plus procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
 
 Apply migrations `20261229000003_protect_associations.sql` through
 `20261230000021_ai_policy_and_actions.sql` with the service's `db migrate` before rollout.
 
-`PW_PORT=14593 make test` passed locally with 127 Rust tests (18 unit + 75 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 32 domain), 142 UI unit tests and 48 Chromium tests
+`PW_PORT=14593 make test` passed locally with 120 Rust tests (11 unit + 75 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 32 domain; the 7 former `oidc::tests` now live in
+`axa-oidc-auth`), 142 UI unit tests and 48 Chromium tests
 (including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 27
 routes). Browser tests used stand-ins; ClamAV, Microsoft Graph, OpenAI-compatible LLM, federation
 and connector HTTP workers were tested against local loopback mocks. Live UI-to-service edits,
@@ -45,7 +46,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 
 **Remaining open items** are strictly external/release/review work or held-back upstream updates:
 - Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / load & failover tests
-- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and remaining Rust `axa`/Lily extraction.
+- Held-back upstream updates (Rust `1.101`, TypeScript 7, `axum-test` 22, upcoming `@lilydesignsystem/*` releases with `SortableTable` and standalone `preferences.css`), GitHub Dependabot enablement, published container images/packages, and PPM adoption of `axa 0.33.0` / `axa-sveltekit-bff` / Lily compositions.
 
 ## Review
 
@@ -56,7 +57,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 
 ## Held-back updates
 
-- [ ] `axa` 0.32 and `axa-test` 0.23: inside the release cooldown on 2026-12-28 (workspace `rust-version` is now 1.99).
+- [x] `axa` 0.32 and `axa-test` 0.23: superseded by adopting `axa` 0.33.0 and `axa-test` 0.24.0 on 2026-12-30 (workspace `rust-version` is 1.99).
 - [ ] Rust 1.101: no `rust:1.101.0-trixie` image yet.
 - [ ] TypeScript 7: `typescript-eslint` does not support it.
 - [ ] `axum-test` 22: only a release candidate.
@@ -81,7 +82,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 - [x] Edit webhook settings.
 - [x] Knowledge, assets and ready tasks now have pages. The audit log already accepts `after`.
 - [x] Task due times pause while a case waits.
-- [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md) (SvelteKit BFF kit extracted and published as `axa-sveltekit-bff@0.1.0` on npm and consumed by ESM; Rust `axa` crates, Lily components, and PPM adoption remain open).
+- [ ] Extraction into axa and Lily: [candidates](spec/extraction-candidates.md) (SvelteKit BFF extracted as `axa-sveltekit-bff@0.1.0`, Rust `axa 0.33.0` primitives adopted in ESM, and published Lily `0.18.1`/`0.27.2`/`0.13.2` improvements adopted in ESM; awaiting next `@lilydesignsystem/*` npm releases for `SortableTable` and standalone `preferences.css`, plus PPM adoption).
 
 ## Ideas from HaloITSM ([assessment](spec/lessons/halo/index.md))
 

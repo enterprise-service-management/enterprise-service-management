@@ -5,6 +5,7 @@
   import { fromAction } from "svelte/attachments";
   import ThemePicker from "@lilydesignsystem/svelte-theme-picker";
   import TextSizePicker from "@lilydesignsystem/svelte-text-size-picker";
+  import { SkipLink } from "@lilydesignsystem/svelte-headless";
   import type { Snippet } from "svelte";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import CommandPalette from "#lib/components/CommandPalette.svelte";
@@ -62,6 +63,7 @@
 </svelte:head>
 <svelte:window onkeydown={onGlobalKey} />
 
+<SkipLink href="#main-content" label="Skip to main content" />
 <header class="topbar">
   <button
     type="button"
@@ -156,7 +158,7 @@
   </div>
 </header>
 
-<main>
+<main id="main-content" tabindex="-1">
   {#if !data.me && data.problem && page.url.pathname !== "/signin"}
     <ErrorNotice message={data.problem} />
     <p><a class="button" href="/signin">Sign in</a></p>

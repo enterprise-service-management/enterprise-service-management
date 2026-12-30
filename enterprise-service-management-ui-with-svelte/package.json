@@ -21,11 +21,11 @@
   },
   "dependencies": {
     "axa-sveltekit-bff": "0.1.0",
-    "@lilydesignsystem/svelte-data-grid": "0.12.2",
-    "@lilydesignsystem/svelte-headless": "0.24.0",
+    "@lilydesignsystem/svelte-data-grid": "0.13.2",
+    "@lilydesignsystem/svelte-headless": "0.27.2",
     "@lilydesignsystem/svelte-text-size-picker": "0.5.0",
     "@lilydesignsystem/svelte-theme-picker": "0.7.0",
-    "@lilydesignsystem/themes": "0.16.0"
+    "@lilydesignsystem/themes": "0.18.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
