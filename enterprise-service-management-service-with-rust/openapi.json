@@ -1540,6 +1540,39 @@
         }
       }
     },
+    "/api/cases/{id}/pir": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "initiatePostIncidentReview",
+        "summary": "Initiate an opt-in Post-Incident Review (PIR) on a resolved or closed major incident",
+        "description": "Owning department agent only (`404` if unseen). Spawns a linked PIR/problem case and/or attaches a designated PIR runbook.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "catalogue_key": { "type": ["string", "null"] },
+                  "runbook_key": { "type": ["string", "null"] },
+                  "subject": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Post-incident review initiated",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/draft-article": {
       "post": {
         "tags": ["Cases"],

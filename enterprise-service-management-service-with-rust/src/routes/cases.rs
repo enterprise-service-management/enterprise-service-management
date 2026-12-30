@@ -51,6 +51,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/tasks/{key}", post(complete))
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/cases/{id}/broadcast", post(broadcast))
+        .add("/cases/{id}/pir", post(initiate_pir))
         .add("/cases/{id}/draft-article", post(draft_article))
         .add("/cases/{id}/workaround", put(set_workaround))
         .add("/cases/{id}/hazard", put(assess_hazard))
@@ -1487,6 +1488,116 @@ async fn set_workaround(
     format::json(json!({
         "known_error": input.known_error,
         "workaround": workaround,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PirInput {
+    #[serde(default)]
+    catalogue_key: Option<String>,
+    #[serde(default)]
+    runbook_key: Option<String>,
+    #[serde(default)]
+    subject: Option<String>,
+}
+
+/// Initiates an opt-in Post-Incident Review (PIR) on a resolved or closed major incident by
+/// spawning a linked review/problem case (`caused_by`) and/or attaching a PIR runbook.
+async fn initiate_pir(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<PirInput>,
+) -> Result<Response> {
+    let case_id = parse_id(&case)?;
+    let catalogue_key = input
+        .catalogue_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let runbook_key = input
+        .runbook_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if catalogue_key.is_none() && runbook_key.is_none() {
+        return invalid("provide catalogue_key, runbook_key, or both");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case_id, true).await?;
+    if access != Access::Agent {
+        return forbidden("only owning department staff may initiate a post-incident review");
+    }
+    if found["major_incident"] != true {
+        return invalid("post-incident reviews apply only to major incidents");
+    }
+    let status = found["status"].as_str().unwrap_or("");
+    if status != "resolved" && status != "closed" {
+        return invalid("resolve or close the major incident before initiating a PIR");
+    }
+    let mut pir_case_id: Option<uuid::Uuid> = None;
+    let mut pir_case_number: Option<i64> = None;
+    if let Some(cat) = catalogue_key {
+        let num = found["number"].as_i64().unwrap_or(0);
+        let subj = input
+            .subject
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || {
+                    format!(
+                        "Post-Incident Review: {}",
+                        found["subject"].as_str().unwrap_or("Major incident")
+                    )
+                },
+                ToOwned::to_owned,
+            );
+        let req = Request {
+            catalogue_key: cat.to_owned(),
+            subject: subj,
+            description: format!("Post-Incident Review for Major Incident Case #{num}."),
+            form: Map::new(),
+            language: found["language"].as_str().map(ToOwned::to_owned),
+        };
+        let (new_id, new_num) = create(&mut tx, &caller.sub, &caller.sub, "portal", req).await?;
+        sqlx::query(
+            "INSERT INTO case_links (from_case, to_case, relation) VALUES ($1, $2, 'caused_by')",
+        )
+        .bind(new_id)
+        .bind(case_id)
+        .execute(&mut *tx)
+        .await?;
+        pir_case_id = Some(new_id);
+        pir_case_number = Some(new_num);
+    }
+    let target_case = pir_case_id.unwrap_or(case_id);
+    let steps_added = if let Some(rb) = runbook_key {
+        super::runbooks::attach_in_tx(&mut tx, &caller, target_case, &found["form_data"], rb)
+            .await?
+    } else {
+        0
+    };
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.pir_initiated",
+        &case_id.to_string(),
+        json!({
+            "pir_case_id": pir_case_id,
+            "runbook_key": runbook_key,
+            "steps_added": steps_added,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "major_incident_id": case_id,
+        "pir_case_id": pir_case_id,
+        "pir_case_number": pir_case_number,
+        "runbook_key": runbook_key,
+        "steps_added": steps_added,
     }))
 }
 

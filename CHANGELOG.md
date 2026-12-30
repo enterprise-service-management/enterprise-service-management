@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added opt-in Post-Incident Review (PIR) initiation (`POST /api/cases/{id}/pir`) for resolved or closed major incidents, spawning a linked PIR/problem case (`caused_by`) and/or attaching a reusable PIR checklist runbook in one audited transaction. One-click PIR button on `/cases/[id]` is not built yet.
+
 Added opt-in public service-status / outage advisories (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}` under forced RLS) and displayed active advisories as an accessible banner on the `/` self-service portal (explicitly authored advisories only; never auto-exposes internal or restricted case subjects). Apply migration `20261230000015_status_notices.sql` before rollout. Admin publishing UI screen is not built yet; browser tests used stand-ins.
 
 Added Change Calendar scheduling (`PUT /api/cases/{id}/schedule` with `change_type` `standard`/`normal`/`emergency` and `planned_start`/`planned_end`), tenant change-freeze/blackout windows (`GET`/`POST /api/change-freezes`, `DELETE /api/change-freezes/{id}` under forced RLS), concurrent shared-asset and freeze conflict detection, and `GET /api/changes/calendar`. Apply migration `20261230000014_change_calendar.sql` before rollout. Visual change calendar UI is not built yet.

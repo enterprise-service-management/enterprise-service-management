@@ -164,27 +164,17 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Attaches a reusable runbook's steps (with optional approval gates) to an active case.
-async fn apply_to_case(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Path((case_str, runbook_key)): Path<(String, String)>,
-) -> Result<Response> {
-    let case_id = parse_id(&case_str)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let (found, access) = cases::load(&mut tx, &caller, case_id, true).await?;
-    if access != Access::Agent {
-        return forbidden("only the owning department may apply a runbook to a case");
-    }
-    if matches!(
-        found["status"].as_str(),
-        Some("closed" | "rejected" | "cancelled")
-    ) {
-        return invalid("cannot apply a runbook to a closed, rejected or cancelled case");
-    }
+/// Attaches a reusable runbook's steps inside an open tenant transaction and returns the step count.
+pub(super) async fn attach_in_tx(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    case_id: uuid::Uuid,
+    form_data: &Value,
+    runbook_key: &str,
+) -> Result<usize> {
     let steps_val: Option<Value> = sqlx::query_scalar("SELECT steps FROM runbooks WHERE key = $1")
-        .bind(&runbook_key)
-        .fetch_optional(&mut *tx)
+        .bind(runbook_key)
+        .fetch_optional(&mut **tx)
         .await?;
     let Some(steps_val) = steps_val else {
         return Err(Error::NotFound);
@@ -195,29 +185,25 @@ async fn apply_to_case(
         sqlx::query_scalar("SELECT count(*) FROM tasks WHERE case_id = $1 AND key LIKE $2")
             .bind(case_id)
             .bind(format!("{prefix}%"))
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     if already > 0 {
         return invalid(format!(
             "runbook '{runbook_key}' has already been applied to this case"
         ));
     }
-
     let base_pos: i32 =
         sqlx::query_scalar("SELECT coalesce(max(position) + 1, 0) FROM tasks WHERE case_id = $1")
             .bind(case_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
-    let form_map = found["form_data"]
-        .as_object()
-        .cloned()
-        .unwrap_or_else(Map::new);
+    let form_map = form_data.as_object().cloned().unwrap_or_else(Map::new);
     let states = workflow::start(&steps, &form_map);
     let now = Timestamp::now();
     for (offset, (step, state)) in steps.iter().zip(states).enumerate() {
         let dept_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM departments WHERE key = $1")
             .bind(&step.department)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
         let prefixed_key = format!("{prefix}{}", step.key);
         let prefixed_deps: Vec<String> = step
@@ -253,18 +239,40 @@ async fn apply_to_case(
         .bind(&step.approver)
         .bind(sqlx::types::Json(&step.approvers))
         .bind(i32::try_from(step.quorum.unwrap_or(1)).unwrap_or(1))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-
     audit::record(
-        &mut tx,
+        tx,
         &caller.sub,
         "case.runbook_applied",
         &case_id.to_string(),
         json!({"runbook": runbook_key, "steps_added": steps.len()}),
     )
     .await?;
+    Ok(steps.len())
+}
+
+/// Attaches a reusable runbook's steps (with optional approval gates) to an active case.
+async fn apply_to_case(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path((case_str, runbook_key)): Path<(String, String)>,
+) -> Result<Response> {
+    let case_id = parse_id(&case_str)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = cases::load(&mut tx, &caller, case_id, true).await?;
+    if access != Access::Agent {
+        return forbidden("only the owning department may apply a runbook to a case");
+    }
+    if matches!(
+        found["status"].as_str(),
+        Some("closed" | "rejected" | "cancelled")
+    ) {
+        return invalid("cannot apply a runbook to a closed, rejected or cancelled case");
+    }
+    let steps_added =
+        attach_in_tx(&mut tx, &caller, case_id, &found["form_data"], &runbook_key).await?;
     tx.commit().await?;
-    format::json(json!({"runbook": runbook_key, "steps_added": steps.len()}))
+    format::json(json!({"runbook": runbook_key, "steps_added": steps_added}))
 }

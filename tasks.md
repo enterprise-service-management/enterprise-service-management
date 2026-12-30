@@ -4,40 +4,46 @@ Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/
 
 ## Handoff — 2026-12-30
 
-All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the full in-repo backlog
-of shared-services / HaloITSM / Core ESM / public-sector differentiators are implemented and
-tested:
-- `Cmd+K` / `Ctrl+K` command palette (`CommandPalette.svelte`), inline case triage on `/cases`, split-pane bilingual KB & live catalogue preview editors, and privacy-safe agent collision presence & SSE stream (`GET`/`POST /api/cases/{id}/presence`, `GET /api/cases/{id}/events`)
-- Department-owned agent macros (`/api/macros`, `/admin/macros`) and atomic resolve with `resolution_note`
-- Major incident mode (`major_incident`) with linked child-case broadcast updates (`POST /api/cases/{id}/broadcast`) and independent sub-case spawning (`POST /api/cases/{id}/subcases`)
+All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the full in-repo buildable
+backlog of shared-services / HaloITSM / SuperOps / Core ESM / public-sector differentiators are
+implemented and tested:
+- `Cmd+K` / `Ctrl+K` command palette (`CommandPalette.svelte`), inline case triage and accessible `Table` | `Board` Kanban status view on `/cases`, split-pane bilingual KB & live catalogue preview editors, and privacy-safe agent collision presence & SSE stream (`GET`/`POST /api/cases/{id}/presence`, `GET /api/cases/{id}/events`)
+- Department-owned agent macros (`/api/macros`, `/admin/macros`), reusable operational runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply`), and atomic resolve with `resolution_note`
+- Major incident mode (`major_incident`) with linked child-case broadcast updates (`POST /api/cases/{id}/broadcast`), independent sub-case spawning (`POST /api/cases/{id}/subcases`), opt-in Post-Incident Review initiation (`POST /api/cases/{id}/pir`), and opt-in public service-status / outage advisories (`GET`/`POST`/`DELETE /api/status-notices` + `/` portal banner)
+- Known Error Database (KEDB) workarounds (`PUT /api/cases/{id}/workaround`, surfaced automatically as `linked_known_errors` on visible linked cases) and Problem bulk broadcast/resolve
+- Change Calendar scheduling (`PUT /api/cases/{id}/schedule` with `change_type` `standard`/`normal`/`emergency` and `planned_start`/`planned_end`), tenant change-freeze/blackout windows (`GET`/`POST`/`DELETE /api/change-freezes`), shared-asset/freeze conflict detection, and `GET /api/changes/calendar`
 - Built-in department starter packs (`GET /api/starter-packs`, `POST /api/starter-packs/{key}/apply`) for IT, HR (SML onboarding/leavers), Facilities & Estates, Finance, and Legal/FOI
-- Scheduled recurring service requests & expiry triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`, background `FOR UPDATE SKIP LOCKED` sweep)
-- Multi-level conditional & N-of-M quorum approval policies (`approvers` pool & `quorum` on approval steps, `task_votes` under forced RLS)
+- Scheduled recurring service requests & expiry triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`, `/admin/schedules` UI, background `FOR UPDATE SKIP LOCKED` sweep)
+- Multi-level conditional & N-of-M quorum approval policies (`approvers` pool & `quorum` on approval steps, `task_votes` under forced RLS, workflow builder and case UI support)
 - Operational safety & hazard risk scoring (`PUT /api/cases/{id}/hazard`) with critical resolution-note gate
-- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, stale review queue (`?stale=true`), and interactive guided troubleshooting decision-tree flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, runner on `/knowledge`)
-- Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`) and acyclic asset-to-asset dependency impact graph (`GET`/`POST /api/assets/{id}/dependencies`, `DELETE /api/assets/{id}/dependencies/{target}`)
-- Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`), time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
-- PostgreSQL `tsvector` GIN full-text search (`GET /api/search`) under forced RLS with restricted-case oracle protection
-- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual KB fields with `translation_stale`, Active Offer language-skill auto-routing via SCIM 2.0 metadata, and `k >= 5` suppressed `GET /api/analytics/language-parity`)
-- Multi-channel intake: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff`), and portal natural-language front-door prefill
-- Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound` under forced RLS, excluding internal notes)
-- Audit-chain tail anchor (`GET /api/audit/anchor`), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}`), and optional AES-256-GCM at-rest encryption for webhook & federation signing secrets (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`)
-- In-repo procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
+- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, stale review queue (`?stale=true`), point-of-resolution draft KB capture (`POST /api/cases/{id}/draft-article`), and interactive guided troubleshooting decision-tree flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, runner on `/knowledge`)
+- Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`), `maintenance_mode` flag, register filters (`?kind=&site=&maintenance=` + `/admin/assets` filter bar), idempotent inbound MDM/RMM sync (`POST /api/assets/sync`), and acyclic asset-to-asset dependency impact graph (`GET`/`POST`/`DELETE /api/assets/{id}/dependencies` + `/admin/assets` panel)
+- Tenant-level fallback default SLA policies (`GET`/`PUT /api/sla-policies/defaults`), low-CSAT (`<= 2`) ids-only `case.satisfaction.low` webhook event, Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`), time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
+- PostgreSQL `tsvector` GIN full-text search (`GET /api/search`) and local-first similar-case/triage suggestions (`POST /api/cases/triage`, zero external LLM) under forced RLS with restricted-case oracle protection
+- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual KB fields with `translation_stale`, Active Offer language-skill auto-routing via SCIM 2.0 metadata, `k >= 5` suppressed `GET /api/analytics/language-parity`, and deterministic bilingual `en`/`cy`/`fr` thank-you detection on resolved email threads)
+- Multi-channel intake & collaboration: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff`), permission-safe `@username` mention notifications (`case.mentioned`), and portal natural-language front-door prefill
+- Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound`, `/admin/federation` & case UI)
+- External system-of-record signed outbound connector registry & idempotent runs (`GET`/`POST`/`DELETE /api/connectors`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`)
+- Caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, and `create_case` preserving forced RLS, `cases::load()`, rate limits, and audit logging
+- Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), optional AES-256-GCM at-rest secret encryption (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
+- Extracted shared SvelteKit BFF package (`axa-sveltekit-bff@0.1.0` published on npm and consumed by ESM UI), procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
 
 Apply migrations `20261229000003_protect_associations.sql` through
-`20261230000008_quorum_approvals.sql` with the service's `db migrate` before rollout.
+`20261230000015_status_notices.sql` with the service's `db migrate` before rollout.
 
-`PW_PORT=14593 make test` passed locally with 96 Rust tests (14 unit + 51 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 29 domain), 141 UI unit tests and 35 Chromium tests
-(including axe WCAG 2.2 AA in light and dark modes). Browser tests used stand-ins. Live
-UI-to-service edits, live external webhook/federation delivery, live Slack/Teams/mail relays,
-live Entra ID / OIDC key rotation, live Kubernetes/Quadlet deployments, and a production upgrade
-remain unverified. No deployment or push was made.
+`PW_PORT=14593 make test` passed locally with 113 Rust tests (16 unit + 65 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 30 domain), 141 UI unit tests and 39 Chromium tests
+(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes). Browser tests
+used stand-ins. Live UI-to-service edits, live external webhook/federation/connector delivery,
+live Slack/Teams/mail relays, live external MCP clients, live Entra ID / OIDC key rotation,
+non-Chromium browsers, live Kubernetes/Quadlet deployments, and a production upgrade remain
+unverified. No deployment or push was made.
 
-**Remaining open items** are external/release/review work or explicitly gated design decisions:
-- Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / narrow-screen / load & failover tests
-- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and `axa`/Lily extraction
-- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), external system-of-record iPaaS connectors (OQ-4), file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
+**Remaining open items** are external/release/review work, companion admin UI polish for newer
+APIs, or explicitly gated design decisions:
+- Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / load & failover tests
+- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and remaining Rust `axa`/Lily extraction
+- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), background HTTP dispatch for external connectors/federation, file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
 
 ## Review
 
@@ -88,7 +94,7 @@ remain unverified. No deployment or push was made.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
 - [x] Known Error Database (KEDB) workaround field on `problem` cases (`PUT /api/cases/{id}/workaround`, surfaced automatically as `linked_known_errors` on visible linked incidents) plus opt-in bulk broadcast/resolve via `POST /api/cases/{id}/broadcast` on `problem` cases (UI panel on `/cases/[id]` still pending).
 - [x] Change Calendar API (`GET /api/changes/calendar`), `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows (`PUT /api/cases/{id}/schedule`), tenant change-freeze/blackout periods (`GET`/`POST`/`DELETE /api/change-freezes`), and concurrent shared-asset & freeze conflict detection (visual calendar UI still pending).
-- [ ] Opt-in Post-Incident Review (PIR) auto-initiation on major incident resolution (attaching a designated PIR runbook or spawning a linked `problem` case).
+- [x] Opt-in Post-Incident Review (PIR) auto-initiation (`POST /api/cases/{id}/pir` on resolved/closed major incidents spawning a linked PIR/problem case and/or attaching a PIR checklist runbook in one audited transaction; UI trigger on `/cases/[id]` still pending).
 - [x] Point-of-resolution Knowledge Capture (`POST /api/cases/{id}/draft-article` creating an unpublished draft in the owning department from the latest public resolution note, excluding internal notes; UI button on `/cases/[id]` still pending).
 - [x] Deterministic bilingual (`en`/`cy`/`fr`) "Thank You" detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads log a comment without reopening the case, while substantive follow-ups reopen it to `in_progress` (no live mail gateway tested).
 - [x] Permission-safe internal `@mention` notifications inside agent case comments (`case.mentioned` inbox entry, gated by `inbox_for` department membership so unpermitted users never learn restricted cases exist; `@` autocomplete picker UI still pending).

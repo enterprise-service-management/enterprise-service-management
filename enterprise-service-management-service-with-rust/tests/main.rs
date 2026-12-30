@@ -6466,3 +6466,104 @@ async fn status_notices_publish_portal_advisories_under_tenant_rls() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn post_incident_review_spawns_linked_problem_and_attaches_pir_runbook() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-inc", "name": "IT Incident", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-pir", "name": "Post-Incident Review", "department": "it", "kind": "problem"}),
+    )
+    .await;
+    w.ok(
+        &it,
+        "/api/runbooks",
+        json!({
+            "key": "pir-checklist",
+            "title": "Standard PIR Checklist",
+            "department": "it",
+            "steps": [
+                {"key": "timeline", "title": "Compile incident timeline", "department": "it"},
+                {"key": "signoff", "title": "Service owner sign-off", "department": "it", "kind": "approval", "depends_on": ["timeline"]}
+            ]
+        }),
+    )
+    .await;
+
+    let inc = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-inc", "subject": "Core DNS outage"}),
+        )
+        .await;
+    let inc_id = inc["id"].as_str().unwrap();
+
+    // Declare major incident and resolve it.
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{inc_id}"))
+            .add_header("authorization", &it)
+            .json(&json!({"major_incident": true}))
+            .await
+            .status_code(),
+        200
+    );
+    // Refuses PIR while incident is still open (422).
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{inc_id}/pir"),
+            json!({"catalogue_key": "it-pir", "runbook_key": "pir-checklist"}),
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{inc_id}"))
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved", "resolution_note": "Restored DNS secondary."}))
+            .await
+            .status_code(),
+        200
+    );
+
+    // Initiate PIR -> spawns linked Problem case + attaches PIR checklist runbook.
+    let pir = w
+        .ok(
+            &it,
+            &format!("/api/cases/{inc_id}/pir"),
+            json!({"catalogue_key": "it-pir", "runbook_key": "pir-checklist"}),
+        )
+        .await;
+    let pir_id = pir["pir_case_id"].as_str().unwrap();
+    assert_eq!(pir["steps_added"], 2);
+
+    let pir_detail = w.get(&it, &format!("/api/cases/{pir_id}")).await.1;
+    assert_eq!(pir_detail["kind"], "problem");
+    assert_eq!(
+        pir_detail["subject"],
+        "Post-Incident Review: Core DNS outage"
+    );
+    assert_eq!(pir_detail["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(pir_detail["links"][0]["to_case"], inc_id);
+    assert_eq!(pir_detail["links"][0]["relation"], "caused_by");
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
