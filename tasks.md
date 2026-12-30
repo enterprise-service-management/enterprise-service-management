@@ -87,6 +87,18 @@ remain unverified. No deployment or push was made.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 
+## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
+
+*Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
+- [ ] Tenant-level fallback default SLA policy so cases never slip through unconfigured department/priority gaps.
+- [ ] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar.
+- [ ] Reusable agent runbooks (operational step checklists with optional approval gates, attachable to incidents and changes with audit trails).
+- [ ] Low-CSAT (`<= 2`) escalation hook (automated department-lead inbox alert / webhook without exposing individual scores in analytics).
+- [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
+- [ ] Local-first similar-case & solution suggestions (PostgreSQL `tsvector` over visible resolved cases under forced RLS, zero external LLM call).
+- [ ] Asset `maintenance_mode` flag, register filters (site, kind, retired, maintenance) and inbound Intune / RMM asset-sync connector (integrating endpoint tools rather than rebuilding MDM/RMM).
+- [ ] Optional CIDR IP allow-list for SCIM and machine/admin endpoints (keeping 2FA/password policies in the enterprise IdP).
+
 ## Core ESM capabilities backlog
 
 Mapped against the seven core ESM capability pillars (extending ITSM across HR, finance,
