@@ -6272,3 +6272,135 @@ async fn known_error_workarounds_surface_on_linked_incidents_and_problem_broadca
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn change_calendar_detects_freeze_blackouts_and_concurrent_asset_conflicts() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-chg", "name": "IT Change", "department": "it", "kind": "change"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/assets",
+        json!({"tag": "DB-CORE-1", "name": "Core Postgres", "kind": "database"}),
+    )
+    .await;
+
+    let (status, freeze) = w
+        .post(
+            &admin,
+            "/api/change-freezes",
+            json!({
+                "name": "Year-end financial freeze",
+                "starts_at": "2027-06-10T00:00:00Z",
+                "ends_at": "2027-06-15T23:59:59Z",
+                "reason": "Statutory accounting close"
+            }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let freeze_id = freeze["id"].as_str().unwrap();
+
+    let c1 = w
+        .ok(
+            &it,
+            "/api/requests",
+            json!({"catalogue_key": "it-chg", "subject": "Upgrade DB minor version"}),
+        )
+        .await;
+    let c2 = w
+        .ok(
+            &it,
+            "/api/requests",
+            json!({"catalogue_key": "it-chg", "subject": "Rotate DB TLS cert"}),
+        )
+        .await;
+    let c1_id = c1["id"].as_str().unwrap();
+    let c2_id = c2["id"].as_str().unwrap();
+
+    for cid in [c1_id, c2_id] {
+        w.ok(
+            &it,
+            &format!("/api/cases/{cid}/assets"),
+            json!({"tag": "DB-CORE-1"}),
+        )
+        .await;
+    }
+
+    // Schedule change 1 inside the freeze window -> reports freeze conflict.
+    let s1 = w
+        .server
+        .put(&format!("/api/cases/{c1_id}/schedule"))
+        .add_header("authorization", &it)
+        .json(&json!({
+            "change_type": "normal",
+            "planned_start": "2027-06-11T02:00:00Z",
+            "planned_end": "2027-06-11T04:00:00Z"
+        }))
+        .await;
+    assert_eq!(s1.status_code(), 200);
+    let s1_json: Value = s1.json();
+    assert_eq!(s1_json["conflicts"]["freezes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        s1_json["conflicts"]["asset_overlaps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Schedule change 2 overlapping change 1 on the same DB-CORE-1 asset -> detects both freeze and asset clash.
+    let s2 = w
+        .server
+        .put(&format!("/api/cases/{c2_id}/schedule"))
+        .add_header("authorization", &it)
+        .json(&json!({
+            "change_type": "emergency",
+            "planned_start": "2027-06-11T03:00:00Z",
+            "planned_end": "2027-06-11T05:00:00Z"
+        }))
+        .await;
+    assert_eq!(s2.status_code(), 200);
+    let s2_json: Value = s2.json();
+    assert_eq!(s2_json["conflicts"]["freezes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        s2_json["conflicts"]["asset_overlaps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        s2_json["conflicts"]["asset_overlaps"][0]["asset_tag"],
+        "DB-CORE-1"
+    );
+
+    let cal = w
+        .get(
+            &it,
+            "/api/changes/calendar?from=2027-06-01T00:00:00Z&to=2027-06-30T23:59:59Z",
+        )
+        .await
+        .1;
+    assert_eq!(cal["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(cal["freezes"].as_array().unwrap().len(), 1);
+
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/change-freezes/{freeze_id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        204
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

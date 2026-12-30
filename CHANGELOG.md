@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added Change Calendar scheduling (`PUT /api/cases/{id}/schedule` with `change_type` `standard`/`normal`/`emergency` and `planned_start`/`planned_end`), tenant change-freeze/blackout windows (`GET`/`POST /api/change-freezes`, `DELETE /api/change-freezes/{id}` under forced RLS), concurrent shared-asset and freeze conflict detection, and `GET /api/changes/calendar`. Apply migration `20261230000014_change_calendar.sql` before rollout. Visual change calendar UI is not built yet.
+
 Added Known Error Database (KEDB) support on `problem` cases (`PUT /api/cases/{id}/workaround` storing `known_error` and `workaround`, surfaced automatically as `linked_known_errors` on visible linked cases without leaking restricted problems) and extended `POST /api/cases/{id}/broadcast` so resolving a problem can broadcast and bulk-resolve linked own-department incidents. Apply migration `20261230000013_known_error_database.sql` before rollout. KEDB UI panel on `/cases/[id]` is not built yet.
 
 Added point-of-resolution knowledge capture (`POST /api/cases/{id}/draft-article`) so owning-department agents can generate an unpublished draft KB article from a resolved or closed case's latest public resolution note (strictly excluding internal notes and requiring review before publishing). One-click button in the `/cases/[id]` UI is not built yet.

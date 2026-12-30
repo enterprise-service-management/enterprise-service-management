@@ -1605,6 +1605,117 @@
         }
       }
     },
+    "/api/cases/{id}/schedule": {
+      "put": {
+        "tags": ["Changes"],
+        "operationId": "scheduleChangeCase",
+        "summary": "Set change type and planned implementation window with freeze and asset-overlap conflict detection",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["change_type", "planned_start", "planned_end"],
+                "properties": {
+                  "change_type": { "type": "string", "enum": ["standard", "normal", "emergency"] },
+                  "planned_start": { "type": "string", "format": "date-time" },
+                  "planned_end": { "type": "string", "format": "date-time" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scheduled with conflict report",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/change-freezes": {
+      "get": {
+        "tags": ["Changes"],
+        "operationId": "listChangeFreezes",
+        "summary": "List tenant change-freeze / blackout periods",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Changes"],
+        "operationId": "createChangeFreeze",
+        "summary": "Create a tenant change-freeze / blackout period",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "starts_at", "ends_at"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "starts_at": { "type": "string", "format": "date-time" },
+                  "ends_at": { "type": "string", "format": "date-time" },
+                  "reason": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Identifier" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/change-freezes/{id}": {
+      "delete": {
+        "tags": ["Changes"],
+        "operationId": "deleteChangeFreeze",
+        "summary": "Delete a tenant change-freeze period",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/changes/calendar": {
+      "get": {
+        "tags": ["Changes"],
+        "operationId": "getChangeCalendar",
+        "summary": "List visible scheduled changes and change-freeze windows",
+        "parameters": [
+          { "name": "from", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/satisfaction": {
       "post": {
         "tags": ["Cases"],

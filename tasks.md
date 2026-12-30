@@ -87,7 +87,7 @@ remain unverified. No deployment or push was made.
 - [x] Major incident mode with child-incident linking and broadcast updates.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
 - [x] Known Error Database (KEDB) workaround field on `problem` cases (`PUT /api/cases/{id}/workaround`, surfaced automatically as `linked_known_errors` on visible linked incidents) plus opt-in bulk broadcast/resolve via `POST /api/cases/{id}/broadcast` on `problem` cases (UI panel on `/cases/[id]` still pending).
-- [ ] Change Calendar, `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows, tenant change-freeze/blackout periods, and concurrent-asset conflict warnings.
+- [x] Change Calendar API (`GET /api/changes/calendar`), `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows (`PUT /api/cases/{id}/schedule`), tenant change-freeze/blackout periods (`GET`/`POST`/`DELETE /api/change-freezes`), and concurrent shared-asset & freeze conflict detection (visual calendar UI still pending).
 - [ ] Opt-in Post-Incident Review (PIR) auto-initiation on major incident resolution (attaching a designated PIR runbook or spawning a linked `problem` case).
 - [x] Point-of-resolution Knowledge Capture (`POST /api/cases/{id}/draft-article` creating an unpublished draft in the owning department from the latest public resolution note, excluding internal notes; UI button on `/cases/[id]` still pending).
 - [x] Deterministic bilingual (`en`/`cy`/`fr`) "Thank You" detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads log a comment without reopening the case, while substantive follow-ups reopen it to `in_progress` (no live mail gateway tested).
