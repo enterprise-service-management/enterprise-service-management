@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added background SSRF-safe HTTP delivery worker for outbound cross-entity federation brokering (`jobs::deliver_federation_events`, `federation_outbox` under forced RLS with `FOR UPDATE SKIP LOCKED`, exponential backoff, fresh per-attempt HMAC-SHA256 `X-ESM-Federation-Signature` signing, remote case-number acknowledgement updates, and ids-only `federation.delivered` / `federation.delivery_failed` audit events). Apply migration `20261230000017_federation_delivery.sql` before rollout. Tested against a local loopback receiver and SSRF refusal; live multi-instance peer delivery remains unverified.
+
 Added the conversational intake handoff widget on the `/` self-service portal (`POST /api/channels/chat/handoff` with idempotency key and a narrow BFF proxy exception keeping external channel webhooks blocked) so employees can escalate an assistant exchange directly into a `chat`-channel case carrying the full transcript. Browser tests used stand-ins.
 
 Added zero-downtime secret key rotation (`ESM_SECRET_KEY_PREVIOUS` / `ESM_SECRET_KEY_PREVIOUS_FILE` fallback on `secrets::open`, `secrets::rotate_in_tx`, and admin `POST /api/compliance/rotate-secrets`) re-encrypting stored `webhooks`, `federation_peers`, and `connectors` signing secrets under forced RLS with counts-only audit logging. Optional field-level encryption for arbitrary case fields remains unbuilt.

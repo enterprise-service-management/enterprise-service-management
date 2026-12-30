@@ -276,7 +276,12 @@ async fn list_case_links(
             'remote_case_id', l.remote_case_id,
             'remote_case_number', l.remote_case_number,
             'remote_status', l.remote_status,
-            'last_synced_at', l.last_synced_at
+            'last_synced_at', l.last_synced_at,
+            'delivery_status', (
+                SELECT o.status FROM federation_outbox o
+                WHERE o.link_id = l.id
+                ORDER BY o.created_at DESC LIMIT 1
+            )
          ) FROM federated_links l
          JOIN federation_peers p ON p.id = l.peer_id
          WHERE l.case_id = $1
@@ -361,6 +366,56 @@ async fn build_federation_envelope(
     })
 }
 
+async fn record_outbound_link(
+    tx: &mut db::Tx,
+    case_id: uuid::Uuid,
+    peer_id: uuid::Uuid,
+    remote_tenant: &str,
+    endpoint_url: Option<&str>,
+    envelope: &FederationEnvelope,
+    payload_raw: &str,
+) -> Result<uuid::Uuid> {
+    if envelope.mode == "warm_transfer" && matches!(envelope.status.as_str(), "new" | "in_progress")
+    {
+        sqlx::query(
+            "UPDATE cases SET status = 'waiting', waiting_since = coalesce(waiting_since, now()) \
+             WHERE id = $1",
+        )
+        .bind(case_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    let link_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO federated_links (case_id, peer_id, direction, mode, remote_tenant, remote_case_id, remote_status) \
+         VALUES ($1, $2, 'outbound', $3, $4, $5, $6) \
+         ON CONFLICT (tenant, peer_id, remote_case_id) DO UPDATE SET \
+            mode = EXCLUDED.mode, remote_status = EXCLUDED.remote_status, last_synced_at = now() \
+         RETURNING id",
+    )
+    .bind(case_id)
+    .bind(peer_id)
+    .bind(&envelope.mode)
+    .bind(remote_tenant)
+    .bind(case_id.to_string())
+    .bind(&envelope.status)
+    .fetch_one(&mut **tx)
+    .await?;
+    if let Some(url) = endpoint_url.map(str::trim).filter(|u| !u.is_empty()) {
+        sqlx::query(
+            "INSERT INTO federation_outbox (link_id, peer_id, endpoint_url, remote_tenant, payload_raw) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(link_id)
+        .bind(peer_id)
+        .bind(url)
+        .bind(remote_tenant)
+        .bind(payload_raw)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(link_id)
+}
+
 async fn federate_case(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -407,31 +462,15 @@ async fn federate_case(
     let payload_raw = serde_json::to_string(&envelope)?;
     let signature = sign_envelope(&secret, now, payload_raw.as_bytes())?;
 
-    // Warm transfer pauses the local SLA clock while waiting on the partner entity.
-    if input.mode == "warm_transfer" && matches!(envelope.status.as_str(), "new" | "in_progress") {
-        sqlx::query(
-            "UPDATE cases SET status = 'waiting', waiting_since = coalesce(waiting_since, now()) \
-             WHERE id = $1",
-        )
-        .bind(case_id)
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    let link_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO federated_links (case_id, peer_id, direction, mode, remote_tenant, remote_case_id, remote_status) \
-         VALUES ($1, $2, 'outbound', $3, $4, $5, $6) \
-         ON CONFLICT (tenant, peer_id, remote_case_id) DO UPDATE SET \
-            mode = EXCLUDED.mode, remote_status = EXCLUDED.remote_status, last_synced_at = now() \
-         RETURNING id",
+    let link_id = record_outbound_link(
+        &mut tx,
+        case_id,
+        peer_id,
+        &remote_tenant,
+        endpoint_url.as_deref(),
+        &envelope,
+        &payload_raw,
     )
-    .bind(case_id)
-    .bind(peer_id)
-    .bind(&input.mode)
-    .bind(&remote_tenant)
-    .bind(case_id.to_string())
-    .bind(&envelope.status)
-    .fetch_one(&mut *tx)
     .await?;
 
     audit::record(

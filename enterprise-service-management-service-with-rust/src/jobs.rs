@@ -50,6 +50,9 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
                 if let Err(error) = deliver_connector_runs(&pool, &tenant, production).await {
                     tracing::warn!(%tenant, %error, "connector delivery failed");
                 }
+                if let Err(error) = deliver_federation_events(&pool, &tenant, production).await {
+                    tracing::warn!(%tenant, %error, "federation delivery failed");
+                }
             }
         }
     })
@@ -354,6 +357,223 @@ where
                     tx.commit().await?;
                 }
             }
+        }
+    }
+    Ok(delivered)
+}
+
+/// One claimed outbound federation envelope ready to POST to a partner ESM peer.
+#[derive(Debug, Clone)]
+pub struct FederationDelivery {
+    /// Outbox row UUID.
+    pub id: uuid::Uuid,
+    /// Local `federated_links.id` updated on acknowledgement.
+    pub link_id: uuid::Uuid,
+    /// Partner `peer_key`.
+    pub peer_key: String,
+    /// Target tenant header (`X-ESM-Tenant`).
+    pub remote_tenant: String,
+    /// Source tenant header (`X-ESM-Peer`).
+    pub source_tenant: String,
+    /// Target endpoint URL.
+    pub endpoint_url: String,
+    /// Fresh signing timestamp (`X-ESM-Federation-Timestamp`).
+    pub timestamp_secs: i64,
+    /// Fresh `v1=<hex>` HMAC-SHA256 signature (`X-ESM-Federation-Signature`).
+    pub signature: String,
+    /// Canonical JSON body signed by `signature`.
+    pub body: String,
+    /// Attempt count after claiming.
+    pub attempts: i32,
+}
+
+/// Optional remote case metadata returned by the partner peer on `2xx`.
+#[derive(Debug, Default, Clone)]
+pub struct FederationAck {
+    /// Remote case UUID if returned.
+    pub case_id: Option<String>,
+    /// Remote case number if returned.
+    pub case_number: Option<i64>,
+}
+
+/// Delivers queued federation envelopes using the SSRF-safe HTTP client.
+///
+/// # Errors
+///
+/// When the database or HTTP client builder fails.
+pub async fn deliver_federation_events(
+    pool: &PgPool,
+    tenant: &str,
+    production: bool,
+) -> Result<usize> {
+    let client = axa::http_client::Client::builder()
+        .https_only(production)
+        .max_redirects(0)
+        .build()
+        .map_err(axa::Error::wrap)?;
+    deliver_federation_events_with(pool, tenant, move |item| {
+        let client = client.clone();
+        async move {
+            let response = client
+                .post(&item.endpoint_url)?
+                .header("content-type", "application/json")
+                .header("x-esm-tenant", &item.remote_tenant)
+                .header("x-esm-peer", &item.source_tenant)
+                .header(
+                    "x-esm-federation-timestamp",
+                    item.timestamp_secs.to_string(),
+                )
+                .header("x-esm-federation-signature", &item.signature)
+                .body(item.body)
+                .send()
+                .await?;
+            let ok = response.error_for_status()?;
+            let parsed: Value = ok.json().await.unwrap_or_default();
+            Ok(FederationAck {
+                case_id: parsed["case_id"].as_str().map(ToOwned::to_owned),
+                case_number: parsed["case_number"].as_i64(),
+            })
+        }
+    })
+    .await
+}
+
+async fn record_federation_outcome(
+    pool: &PgPool,
+    tenant: &str,
+    id: uuid::Uuid,
+    link_id: uuid::Uuid,
+    peer_key: &str,
+    attempts: i32,
+    outcome: std::result::Result<FederationAck, Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<bool> {
+    match outcome {
+        Ok(ack) => {
+            let mut tx = db::begin(pool, tenant).await?;
+            sqlx::query(
+                "UPDATE federation_outbox SET status = 'delivered', delivered_at = now() WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE federated_links \
+                 SET remote_case_number = coalesce($2, remote_case_number), \
+                     last_synced_at = now() \
+                 WHERE id = $1",
+            )
+            .bind(link_id)
+            .bind(ack.case_number)
+            .execute(&mut *tx)
+            .await?;
+            audit::record(
+                &mut tx,
+                "system",
+                "federation.delivered",
+                &link_id.to_string(),
+                json!({"outbox_id": id, "peer_key": peer_key, "remote_case_id": ack.case_id}),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(true)
+        }
+        Err(error) => {
+            tracing::warn!(outbox = %id, peer = %peer_key, %error, "federation push failed");
+            if attempts >= 5 {
+                let mut tx = db::begin(pool, tenant).await?;
+                sqlx::query("UPDATE federation_outbox SET status = 'failed' WHERE id = $1")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+                audit::record(
+                    &mut tx,
+                    "system",
+                    "federation.delivery_failed",
+                    &link_id.to_string(),
+                    json!({"outbox_id": id, "peer_key": peer_key, "attempts": attempts}),
+                )
+                .await?;
+                tx.commit().await?;
+            }
+            Ok(false)
+        }
+    }
+}
+
+/// Claims due `queued` federation envelopes under forced RLS (`FOR UPDATE SKIP LOCKED`), re-signs
+/// each with a fresh timestamp so backoff retries stay within the 300s freshness window, and
+/// dispatches them through `send`.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn deliver_federation_events_with<F, Fut>(
+    pool: &PgPool,
+    tenant: &str,
+    mut send: F,
+) -> Result<usize>
+where
+    F: FnMut(FederationDelivery) -> Fut,
+    Fut: std::future::Future<
+            Output = std::result::Result<FederationAck, Box<dyn std::error::Error + Send + Sync>>,
+        >,
+{
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: uuid::Uuid,
+        link_id: uuid::Uuid,
+        peer_key: String,
+        remote_tenant: String,
+        endpoint_url: String,
+        secret: String,
+        payload_raw: String,
+        attempts: i32,
+    }
+    let mut tx = db::begin(pool, tenant).await?;
+    let due: Vec<Row> = sqlx::query_as(
+        "WITH claimed AS ( \
+           UPDATE federation_outbox \
+           SET attempts = attempts + 1, \
+               next_attempt_at = now() + make_interval(mins => least(attempts + 1, 30)) \
+           WHERE id IN ( \
+             SELECT o.id FROM federation_outbox o JOIN federation_peers p ON p.id = o.peer_id \
+             WHERE o.status = 'queued' AND p.active AND o.attempts < 5 AND o.next_attempt_at <= now() \
+             ORDER BY o.next_attempt_at LIMIT 20 FOR UPDATE OF o SKIP LOCKED \
+           ) RETURNING * \
+         ) \
+         SELECT cl.id, cl.link_id, p.peer_key, cl.remote_tenant, cl.endpoint_url, \
+                p.secret, cl.payload_raw, cl.attempts \
+         FROM claimed cl JOIN federation_peers p ON p.id = cl.peer_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let mut delivered = 0_usize;
+    for row in due {
+        let now = Timestamp::now().as_second();
+        let secret = crate::secrets::open(&row.secret, &format!("{tenant}:federation"))?;
+        let signature =
+            crate::routes::federation::sign_envelope(&secret, now, row.payload_raw.as_bytes())?;
+        let (id, link_id, peer_key, attempts) =
+            (row.id, row.link_id, row.peer_key.clone(), row.attempts);
+        let outcome = send(FederationDelivery {
+            id,
+            link_id,
+            peer_key: row.peer_key,
+            remote_tenant: row.remote_tenant,
+            source_tenant: tenant.to_owned(),
+            endpoint_url: row.endpoint_url,
+            timestamp_secs: now,
+            signature,
+            body: row.payload_raw,
+            attempts,
+        })
+        .await;
+        if record_federation_outcome(pool, tenant, id, link_id, &peer_key, attempts, outcome)
+            .await?
+        {
+            delivered += 1;
         }
     }
     Ok(delivered)

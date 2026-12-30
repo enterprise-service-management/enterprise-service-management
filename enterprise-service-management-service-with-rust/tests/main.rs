@@ -6835,3 +6835,165 @@ async fn secret_key_rotation_reencrypts_webhooks_federation_and_connectors_under
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn federation_background_worker_pushes_signed_envelopes_and_blocks_ssrf() {
+    struct CapturedFed {
+        remote_tenant: String,
+        peer: String,
+        ts: String,
+        sig: String,
+        body: String,
+    }
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-fed", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+
+    let received: std::sync::Arc<tokio::sync::Mutex<Vec<CapturedFed>>> =
+        std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let sink = received.clone();
+    let receiver_app = axum::Router::new().route(
+        "/api/federation/inbound",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: String| {
+            let sink = sink.clone();
+            async move {
+                let h = |name: &str| {
+                    headers
+                        .get(name)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_owned()
+                };
+                sink.lock().await.push(CapturedFed {
+                    remote_tenant: h("x-esm-tenant"),
+                    peer: h("x-esm-peer"),
+                    ts: h("x-esm-federation-timestamp"),
+                    sig: h("x-esm-federation-signature"),
+                    body,
+                });
+                (
+                    axum::http::StatusCode::CREATED,
+                    axum::Json(
+                        json!({"action": "created", "case_id": "remote-uuid-1", "case_number": 99}),
+                    ),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let receiver_task = tokio::spawn(async move {
+        axum::serve(listener, receiver_app).await.unwrap();
+    });
+
+    let (_, peer) = w
+        .post(
+            &admin,
+            "/api/federation/peers",
+            json!({
+                "peer_key": "central-hub",
+                "name": "Central Hub",
+                "remote_tenant": "central",
+                "default_catalogue_key": "it-fed",
+                "endpoint_url": format!("http://{addr}/api/federation/inbound")
+            }),
+        )
+        .await;
+    let secret = peer["secret"].as_str().unwrap().to_owned();
+
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-fed", "subject": "Cross-entity VPN outage"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+
+    w.ok(
+        &it,
+        &format!("/api/cases/{case_id}/federate"),
+        json!({"peer_key": "central-hub", "mode": "co_own", "note": "Need core router check"}),
+    )
+    .await;
+
+    // 1. Default SSRF-safe worker refuses loopback target.
+    let blocked = jobs::deliver_federation_events(&w.database.pool, "acme", true)
+        .await
+        .unwrap();
+    assert_eq!(blocked, 0);
+    assert!(received.lock().await.is_empty());
+
+    // Reset backoff so controlled test transport can claim and deliver immediately.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE federation_outbox SET next_attempt_at = now() - interval '1 minute'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // 2. Deliver over HTTP to loopback receiver and verify fresh signature + ack update.
+    let http = reqwest::Client::new();
+    let delivered = jobs::deliver_federation_events_with(&w.database.pool, "acme", move |item| {
+        let http = http.clone();
+        async move {
+            let res = http
+                .post(&item.endpoint_url)
+                .header("content-type", "application/json")
+                .header("x-esm-tenant", &item.remote_tenant)
+                .header("x-esm-peer", &item.source_tenant)
+                .header(
+                    "x-esm-federation-timestamp",
+                    item.timestamp_secs.to_string(),
+                )
+                .header("x-esm-federation-signature", &item.signature)
+                .body(item.body)
+                .send()
+                .await?;
+            let ok = res.error_for_status()?;
+            let body: Value = ok.json().await?;
+            Ok(jobs::FederationAck {
+                case_id: body["case_id"].as_str().map(ToOwned::to_owned),
+                case_number: body["case_number"].as_i64(),
+            })
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(delivered, 1);
+
+    let got = received.lock().await;
+    assert_eq!(got.len(), 1);
+    let cap = &got[0];
+    assert_eq!(cap.remote_tenant, "central");
+    assert_eq!(cap.peer, "acme");
+    let expected = enterprise_service_management::routes::federation::sign_envelope(
+        &secret,
+        cap.ts.parse::<i64>().unwrap(),
+        cap.body.as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(cap.sig, expected);
+    assert!(cap.body.contains("Cross-entity VPN outage"));
+
+    let links = w
+        .get(&it, &format!("/api/cases/{case_id}/federation"))
+        .await
+        .1;
+    assert_eq!(links["items"][0]["delivery_status"], "delivered");
+    assert_eq!(links["items"][0]["remote_case_number"], 99);
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+
+    receiver_task.abort();
+    w.database.close().await;
+}
