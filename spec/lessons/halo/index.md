@@ -84,3 +84,42 @@ structural friction commercial per-agent tools struggle with:
 - **Open-source public-sector economics** (zero per-agent licensing friction under the
   existing multi-licence including `OGL-UK-3.0`, single-command sovereign deployment, and
   pre-completed DPIA / ISO 27001 / Cyber Essentials Plus procurement packs).
+
+## Deeper platform capability review (`usehalo.com/platform`, 2026-12-30)
+
+Direct inspection of `https://www.usehalo.com/platform` and its capability subpages
+(`/platform/service-management`, `incident-management`, `major-incident-management`,
+`problem-management`, `change-management`, `asset-management-cmdb`, `asset-discovery`,
+`knowledge-management`, `self-service-portal`, `omnichannel-ticketing`, `collaboration`,
+`customer-sla-management`, `reporting-analytics`, `sequences`, `supplier-management`,
+`contract-management`, `stock-management`, `time-tracking`, `project-management`, `finance`,
+`customer-help-centre`, `sales-crm`, `marketing`, and `/halo-ai`) shows Halo evolving from a
+single ITSM tool into a five-suite monolith (**ITSM + ESM + CSM + CRM/Marketing + PSA**),
+recently reinforced by **Halo Discovery** (agent/agentless network scanning) and **Halo AI**
+(conversational + event-driven process agents, native MCP servers, Skills, and a tenant
+"Blueprint" semantic schema map).
+
+### Stay firmly out of scope (§2)
+
+| Halo platform module | Why ESM should NOT build it |
+| --- | --- |
+| Sales CRM, Marketing & email drip Sequences (`/platform/sales-crm`, `marketing`, `sequences`) | Commercial revenue/marketing automation; completely outside internal enterprise service delivery. |
+| Finance, Billing, Quotes, Sales Orders, Subscription Reselling & Time Tracking (`/platform/finance`, `time-tracking`, `contract-management`) | MSP/PSA commercial billing; ESM is an internal/public-sector service desk, not a billing engine. |
+| Stock, Inventory & Purchase Orders (`/platform/stock-management`) | Belongs in ERP/procurement; integrate via ESM's signed outbound connectors (`POST /api/connectors`). |
+| Project Management (`/platform/project-management`) | Separate portfolio/project discipline (covered by sibling PPM system, not embedded in ESM). |
+| Agent & Agentless Network Discovery (`/platform/asset-discovery`) | Rebuilding endpoint/SNMP scanners duplicates Intune, Jamf, Fleet and Lansweeper; ingest inventory via ESM's idempotent `POST /api/assets/sync` instead. |
+| External Customer/Supplier Portal & Social Media Ticketing (`/platform/customer-help-centre`, `supplier-management`) | Public-facing CRM/B2B portals expand auth and tenant threat surfaces; keep external suppliers on signed connectors/webhooks and contract renewals on `POST /api/schedules`. |
+
+### High-value ideas worth adopting into ESM
+
+| Halo capability | Current ESM state | Advice & guardrail |
+| --- | --- | --- |
+| **Known Error Database (KEDB) & Problem-to-Incident bulk resolution** (`/platform/problem-management`) | `problem` kind, case links (`caused_by`, `resolved_by`) and major-incident `broadcast` exist, but problems have no structured workaround field surfaced on linked incidents or bulk-resolve action. | Add an optional `workaround` / Known Error flag on `problem` cases surfaced automatically on linked incidents, plus opt-in bulk broadcast/resolve for linked own-department incidents (reusing major-incident guardrails). |
+| **Change Calendar, Change Types & Freeze/Blackout Windows** (`/platform/change-management`) | `change` kind, hazard scoring (`PUT /api/cases/{id}/hazard`), and N-of-M quorum CAB voting exist, but no scheduled window, conflict warning, or freeze periods. | Add optional `change_type` (`standard`/`normal`/`emergency`) and `planned_start`/`planned_end` on `change` cases, tenant change-freeze windows, asset-overlap conflict detection, and a calendar view. |
+| **Auto-initiated Post-Incident Review (PIR)** (`/platform/major-incident-management`) | Major incident flag, child linking, `broadcast`, and reusable `runbooks` exist, but closure does not prompt/initiate a PIR or problem record. | Offer opt-in PIR runbook attachment or linked `problem` case creation when a major incident resolves, keeping the full timeline auditable. |
+| **Point-of-resolution Knowledge Capture** (`/platform/knowledge-management`) | KB authoring, unpublished drafts, helpfulness votes and stale-review queues exist, but require manual copy from resolved cases. | Add a one-click "Draft KB article from resolution" action creating an **unpublished draft** in the owning department, stripping internal notes and requiring human review before publishing (critical for restricted departments). |
+| **Deterministic "Thank You" Detection on resolved email threads** (`/halo-ai`) | Raw email gateway ignores automatic/machine mail (`domain/src/email.rs`), but a polite "Thanks!" reply can needlessly reopen a resolved case. | Add deterministic, bilingual (e.g. `en`/`cy`/`fr`), zero-LLM acknowledgement detection in `domain/src/email.rs` so brief gratitude replies append as comments without reopening the case or restarting SLA timers. |
+| **Internal `@mention` collaboration in case comments** (`/platform/collaboration`) | Internal notes, personal inbox notifications and collision presence exist, but no `@mention` routing. | Resolve `@username` mentions in comments strictly against active directory users who already have read access to the case (`404`/no-op for unpermitted users — never leaking restricted cases) and emit a `case.mentioned` inbox entry. |
+| **Portal Service Status / Outage Banner** (`/platform/self-service-portal`) | Major incidents exist internally, but employees visiting `/` cannot see active outage or planned-maintenance notices before opening duplicate tickets. | Add opt-in, explicitly published service-status advisories shown at the top of `/` (never auto-publishing raw internal or restricted case subjects). |
+| **Native MCP Server + Caller-Scoped Tenant Blueprint** (`/halo-ai`) | `GET /api/openapi.json` exists; caller-scoped `POST /api/mcp` is next in the backlog. | Pair `POST /api/mcp` with a read-only `get_blueprint` tool returning the caller's permitted departments, active catalogue form schemas, and workflow keys under forced RLS so external AI agents (Claude, Copilot, Codex, Gemini) understand tenant structure without ever seeing restricted data. |
+| **Named-owner KB approval & usage analytics** (`/platform/knowledge-management`) | Articles have `review_due_at`, `helpful_yes`/`helpful_no`, and `published` toggle, but no named owner or deflection-by-article breakdown. | Lightweight future addition: optional `owner` subject on articles and per-article helpfulness/deflection counts in `/insight`. |

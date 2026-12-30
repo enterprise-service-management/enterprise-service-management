@@ -77,6 +77,7 @@ remain unverified. No deployment or push was made.
 
 ## Ideas from HaloITSM ([assessment](spec/lessons/halo/index.md))
 
+*Keep CRM/Sales, Marketing/Sequences, PSA Billing/Finance, Stock/POs, Project Management, and agent/agentless Network Discovery out of scope (§2); adopt high-leverage ITSM/ESM and safe AI-interoperability patterns.*
 - [x] Halo-inspired case workspace with Lily components (breadcrumb, pill toolbar, chevron
   stage stepper, section bar, avatar activity cards — keeping ESM's top nav bar with no sidebar).
 - [x] Quick kind/work queue filters on `/cases` (`My Work`, `Incidents`, `Requests`, `Problems`,
@@ -85,6 +86,14 @@ remain unverified. No deployment or push was made.
   setup complexity.
 - [x] Major incident mode with child-incident linking and broadcast updates.
 - [x] Agent macros / canned responses and one-click resolve with resolution note.
+- [ ] Known Error Database (KEDB) workaround field on `problem` cases surfaced automatically on linked incidents, plus opt-in bulk broadcast/resolve of linked own-department incidents when a problem resolves.
+- [ ] Change Calendar, `change_type` (`standard`/`normal`/`emergency`), `planned_start`/`planned_end` windows, tenant change-freeze/blackout periods, and concurrent-asset conflict warnings.
+- [ ] Opt-in Post-Incident Review (PIR) auto-initiation on major incident resolution (attaching a designated PIR runbook or spawning a linked `problem` case).
+- [ ] Point-of-resolution Knowledge Capture: one-click "Draft KB article from resolution" creating an unpublished draft in the owning department (stripping internal notes and requiring review before publish).
+- [ ] Deterministic bilingual "Thank You" detection in `domain/src/email.rs` so brief gratitude replies on resolved cases log a comment without needlessly reopening the case or restarting SLA timers.
+- [ ] Permission-safe internal `@mention` notifications inside case comments (`case.mentioned` inbox entry only for active users who already have read visibility of the case).
+- [ ] Opt-in public Service Status / Outage advisory banner on `/` (explicitly published advisories only — never auto-exposing internal or restricted case subjects).
+- [ ] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool / read-only schema summary of permitted departments, active catalogue forms and workflow keys) paired with ESM's native `POST /api/mcp` server.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
