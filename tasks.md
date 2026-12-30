@@ -139,7 +139,7 @@ facilities, legal and IT).
 
 ### Knowledge management & self-service
 *Built: department-authored knowledge articles with editing and publish/unpublish controls, lexical deflection with feedback tracking.*
-- [x] Guided troubleshooting / interactive decision-tree self-service flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, interactive runner on `/knowledge` that resolves or pre-fills `/request/[key]`; visual flow editor still pending).
+- [x] Guided troubleshooting / interactive decision-tree self-service flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, interactive runner on `/knowledge`, and `/admin/flows` visual flow editor).
 - [x] Article feedback ("did this article help?"), review-date reminders and stale-article queues for department authors.
 - [ ] Attachment and rich-media support for knowledge articles and cases (with malware scanning and retention/erasure coverage).
 

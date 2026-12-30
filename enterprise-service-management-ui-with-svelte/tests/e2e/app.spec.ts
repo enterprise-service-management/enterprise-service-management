@@ -1083,6 +1083,23 @@ test("staff views the change calendar and an administrator adds a freeze window"
   ).toBeVisible();
 });
 
+test("an administrator authors and publishes a guided troubleshooting flow", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/flows");
+  await expect(
+    page.getByRole("rowheader", { name: "vpn-check" }),
+  ).toBeVisible();
+  await page.getByLabel("Flow key (lowercase slug)").fill("printer-fix");
+  await page.getByLabel("Flow title").fill("Printer troubleshooter");
+  await page.getByLabel("Owning department").selectOption("it");
+  await page.getByRole("button", { name: "Save flow" }).click();
+  await expect(
+    page.getByRole("rowheader", { name: "printer-fix" }),
+  ).toBeVisible();
+});
+
 test("an employee hands off a portal assistant conversation to a chat case", async ({
   page,
 }) => {
@@ -1172,6 +1189,7 @@ const pages = [
   "/admin/assets",
   "/admin/macros",
   "/admin/runbooks",
+  "/admin/flows",
   "/admin/schedules",
   "/admin/status",
   "/admin/federation",

@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added the `/admin/flows` visual guided troubleshooting flow editor (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`) allowing department staff and administrators to author, edit, publish, and delete acyclic decision-tree flows. Browser tests used stand-ins.
+
 Added paired bilingual fields (`secondary_name`, `secondary_description`, `translation_stale`) on service catalogue items (`POST`/`GET /api/catalogue`), bilingual full-text indexing in `GET /api/search` and `POST /api/cases/triage`, and side-by-side secondary-language inputs and stale badges in `/admin/catalogue`. Apply migration `20261230000018_bilingual_catalogue.sql` before rollout. Browser tests used stand-ins.
 
 Added background SSRF-safe HTTP delivery worker for outbound cross-entity federation brokering (`jobs::deliver_federation_events`, `federation_outbox` under forced RLS with `FOR UPDATE SKIP LOCKED`, exponential backoff, fresh per-attempt HMAC-SHA256 `X-ESM-Federation-Signature` signing, remote case-number acknowledgement updates, and ids-only `federation.delivered` / `federation.delivery_failed` audit events). Apply migration `20261230000017_federation_delivery.sql` before rollout. Tested against a local loopback receiver and SSRF refusal; live multi-instance peer delivery remains unverified.

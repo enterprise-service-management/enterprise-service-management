@@ -1087,6 +1087,34 @@ http
           catalogue: [],
         });
       }
+      if (url.pathname === "/api/flows") {
+        const list = gets["/api/flows"].items;
+        const created = {
+          id: `flow-${list.length + 1}`,
+          key: body.key,
+          title: body.title,
+          description: body.description ?? "",
+          department: body.department,
+          department_name:
+            gets["/api/departments"].find((d) => d.key === body.department)
+              ?.name ?? body.department,
+          fallback_catalogue_key: body.fallback_catalogue_key ?? null,
+          start_node: body.start_node,
+          nodes: body.nodes ?? [],
+          published: Boolean(body.published),
+        };
+        const idx = list.findIndex((f) => f.key === body.key);
+        if (idx >= 0) list[idx] = created;
+        else list.push(created);
+        return send(201, { id: created.id, key: created.key });
+      }
+      if (req.method === "DELETE" && url.pathname.startsWith("/api/flows/")) {
+        const id = url.pathname.slice("/api/flows/".length);
+        gets["/api/flows"].items = gets["/api/flows"].items.filter(
+          (f) => f.id !== id,
+        );
+        return send(204, "");
+      }
       if (url.pathname === "/api/workflows")
         return send(200, { key: body.key, version: 2 });
       if (url.pathname === "/api/documents/extract") {

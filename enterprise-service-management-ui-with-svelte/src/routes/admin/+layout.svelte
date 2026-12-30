@@ -12,6 +12,7 @@
     { href: "/admin/assets", label: "Assets" },
     { href: "/admin/macros", label: "Macros" },
     { href: "/admin/runbooks", label: "Runbooks" },
+    { href: "/admin/flows", label: "Guided flows" },
     { href: "/admin/schedules", label: "Schedules" },
     { href: "/admin/status", label: "Service status" },
     { href: "/admin/federation", label: "Federation" },
