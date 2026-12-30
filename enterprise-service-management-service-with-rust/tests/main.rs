@@ -6007,3 +6007,74 @@ async fn email_thank_you_keeps_resolved_case_closed_while_followup_reopens() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn internal_mentions_notify_owning_colleagues_without_leaking_restricted_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hana = w.who("hana", "acme", &["dept=hr"]);
+    let helen = w.who("helen", "acme", &["dept=hr"]);
+    let ian = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "hr-case", "name": "HR Case", "department": "hr", "kind": "request"}),
+    )
+    .await;
+    let created = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "hr-case", "subject": "Confidential review"}),
+        )
+        .await;
+    let case_id = created["id"].as_str().unwrap();
+
+    // HR agent writes an internal note mentioning HR colleague @helen, IT agent @ian, self @hana, and an email.
+    w.ok(
+        &hana,
+        &format!("/api/cases/{case_id}/comments"),
+        json!({
+            "body": "Looping in @helen, @ian, @hana and foo@example.org for context.",
+            "internal": true
+        }),
+    )
+    .await;
+
+    // Owning HR colleague receives case.mentioned in their inbox.
+    let helen_inbox = w.get(&helen, "/api/notifications").await.1;
+    assert!(
+        helen_inbox
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["kind"] == "case.mentioned" && n["case_id"] == case_id)
+    );
+
+    // Non-HR agent @ian receives ZERO notifications for the restricted HR case.
+    let ian_inbox = w.get(&ian, "/api/notifications").await.1;
+    assert!(
+        !ian_inbox
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["case_id"] == case_id)
+    );
+
+    // Author @hana does not receive a self-mention notification.
+    let hana_inbox = w.get(&hana, "/api/notifications").await.1;
+    assert!(
+        !hana_inbox
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["kind"] == "case.mentioned")
+    );
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

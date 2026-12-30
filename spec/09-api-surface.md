@@ -146,7 +146,8 @@ Membership is checked against the acting agent's claims.
 
 Each inbox entry has `id`, `case_id`, `case_number`, `kind`, `state`, `created_at` and `read`. The state
 records the new priority or status, or the SLA target (`response` or `resolve`). Other entries have null
-state. The list and unread count use the same audience rules (§6.14). Opening a case leaves its entries
+state (including `case.mentioned`, created when an owning agent writes `@username` in a comment; `inbox_for`
+delivers it only to mentioned users who belong to the case's department). The list and unread count use the same audience rules (§6.14). Opening a case leaves its entries
 unread until the reader acknowledges them. New arrivals can shift the page boundaries.
 
 ### Email gateway

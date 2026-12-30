@@ -230,6 +230,8 @@ export function notificationText({
       return "Assigned to you";
     case "case.commented":
       return "New public comment";
+    case "case.mentioned":
+      return "Mentioned you in a note";
     case "case.status_changed":
       return `Status changed to ${words(state ?? "").toLowerCase()}`;
     case "case.priority_changed":

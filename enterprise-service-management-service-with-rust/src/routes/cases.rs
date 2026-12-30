@@ -1356,8 +1356,11 @@ async fn comment(
         return Ok(replay(format::empty_json()?));
     }
     let id = add_comment(&mut tx, case, &caller.sub, &new.body, new.internal).await?;
-    if access == Access::Agent && !new.internal {
-        responded(&mut tx, case).await?;
+    if access == Access::Agent {
+        record_mentions(&mut tx, case, &caller.sub, &new.body).await?;
+        if !new.internal {
+            responded(&mut tx, case).await?;
+        }
     }
     audit::record(
         &mut tx,
@@ -1392,6 +1395,67 @@ async fn add_comment(
         .bind(internal)
         .fetch_one(&mut **tx)
         .await?)
+}
+
+/// Extracts up to 10 distinct `@username` mentions from a comment, ignoring email addresses and self.
+fn extract_mentions(body: &str, author: &str) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for token in body.split_whitespace() {
+        let Some(rest) = token.strip_prefix('@') else {
+            continue;
+        };
+        let handle = rest.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']);
+        if handle.is_empty()
+            || handle.len() > 64
+            || handle.eq_ignore_ascii_case(author)
+            || !handle
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            continue;
+        }
+        let key = handle.to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(handle.to_owned());
+            if out.len() >= 10 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Inserts `case.mentioned` inbox rows. Audience enforcement (`teams ? d.key`) happens inside
+/// `inbox_for(who, teams)` at read time so unpermitted users never learn a restricted case exists.
+async fn record_mentions(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    author: &str,
+    body: &str,
+) -> Result<()> {
+    for handle in extract_mentions(body, author) {
+        let target: String = sqlx::query_scalar(
+            "SELECT user_name FROM users WHERE active AND lower(user_name) = lower($1) LIMIT 1",
+        )
+        .bind(&handle)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(handle);
+        if target == author {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO notifications (case_id, kind, assignee, comment_author) \
+             VALUES ($1, 'case.mentioned', $2, $3)",
+        )
+        .bind(case)
+        .bind(&target)
+        .bind(author)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// A receipt retry reads only the case number. A new reply appends one requester comment.

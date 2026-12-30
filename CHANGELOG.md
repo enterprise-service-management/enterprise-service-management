@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added permission-safe `@username` mention notifications inside agent case comments (`case.mentioned` inbox entry, enforced by `inbox_for` department audience rules so unpermitted users never learn a restricted case exists, with UI label in `notificationText`). Autocomplete `@` picker UI in the comment box is not built yet.
+
 Added deterministic bilingual (`en`, `cy`, `fr`) thank-you detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads append a comment without reopening the case or clearing `resolved_at`, while substantive follow-ups reopen the case to `in_progress`. No live mail gateway tested.
 
 Added optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`, pure Rust IPv4/IPv6 CIDR matcher, fail-closed on malformed config) restricting `/scim/*`, `/api/audit*`, `/api/compliance/*`, `/api/federation/peers*`, `/api/connectors*`, `/api/webhooks*`, `/api/assets/sync`, and `/api/channels/email*` while keeping 2FA/password policies in the enterprise IdP. Tested via unit and router integration tests; not yet tested behind a live corporate load balancer.
