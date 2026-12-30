@@ -613,6 +613,39 @@ http
       if (req.method === "POST" && url.pathname.endsWith("/presence")) {
         return send(200, { others: [] });
       }
+      if (req.method === "POST" && url.pathname === "/api/cases/triage") {
+        return send(200, {
+          suggested_catalogue: {
+            key: "starter",
+            name: "New starter",
+            department: "hr",
+            kind: "request",
+            priority: "normal",
+          },
+          suggested_articles: [
+            { id: "a1", title: "Reset your password", department: "it" },
+          ],
+          similar_cases: [
+            {
+              id: archived,
+              number: 3,
+              kind: "request",
+              status: "closed",
+              priority: "normal",
+              department: "it",
+              subject: "Prior laptop provisioning",
+              resolved_at: "2027-01-03T12:00:00Z",
+              latest_public_note: "Issued standard laptop from stock.",
+            },
+          ],
+        });
+      }
+      if (req.method === "PUT" && url.pathname.endsWith("/workaround")) {
+        return send(200, {
+          known_error: Boolean(body?.known_error),
+          workaround: body?.workaround ?? null,
+        });
+      }
       if (req.method === "POST" && url.pathname.endsWith("/subcases")) {
         return send(200, { id: archived, number: 99 });
       }

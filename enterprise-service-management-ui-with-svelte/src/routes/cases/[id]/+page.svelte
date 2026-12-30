@@ -22,6 +22,7 @@
     Relation,
     Status,
     Task,
+    TriageSuggestion,
   } from "#lib/api/types.js";
   import {
     assignmentChange,
@@ -236,6 +237,57 @@
   let accessReport = $state<CaseAccess | null>(null);
   let accessLoading = $state(false);
   let accessProblem = $state<string | null>(null);
+
+  let triageData = $state<TriageSuggestion | null>(null);
+  let triageLoading = $state(false);
+  let knownErrorFlag = $derived(Boolean(found.known_error));
+  let workaroundText = $derived(found.workaround ?? "");
+  let workaroundStatus = $state<string | null>(null);
+
+  async function loadTriage(event: Event) {
+    const details = event.currentTarget as HTMLDetailsElement;
+    if (!details.open || triageData || triageLoading) return;
+    triageLoading = true;
+    try {
+      triageData = await api<TriageSuggestion>("/cases/triage", {
+        method: "POST",
+        body: {
+          subject: found.subject,
+          description: found.description ?? "",
+          exclude_case_id: found.id,
+          limit: 5,
+        },
+      });
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      triageLoading = false;
+    }
+  }
+
+  async function saveWorkaround(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    problem = null;
+    workaroundStatus = null;
+    try {
+      await api(`/cases/${found.id}/workaround`, {
+        method: "PUT",
+        body: {
+          known_error: knownErrorFlag,
+          workaround: workaroundText.trim() || null,
+        },
+      });
+      workaroundStatus = knownErrorFlag
+        ? "Known Error workaround saved."
+        : "Workaround updated.";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   let fedLinks = $state<FederatedLink[] | null>(null);
   let fedLoading = $state(false);
@@ -521,6 +573,65 @@
     Also active on this case:
     {peers.map((p) => `${p.actor} (${p.activity})`).join(", ")}
   </p>
+{/if}
+
+{#if found.linked_known_errors && found.linked_known_errors.length > 0}
+  <section class="card stack" aria-labelledby="kedb-linked-heading">
+    <h2 id="kedb-linked-heading">Linked known error workarounds</h2>
+    <ul>
+      {#each found.linked_known_errors as ke (ke.case_id)}
+        <li>
+          <a href="/cases/{ke.case_id}">
+            <strong>Case {ke.case_number}: {ke.subject}</strong>
+          </a>
+          <p>{ke.workaround}</p>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
+{#if found.can_work && found.kind === "problem"}
+  <section class="card stack" aria-labelledby="kedb-heading">
+    <h2 id="kedb-heading">Known Error Database (KEDB) &amp; bulk update</h2>
+    {#if workaroundStatus}<p role="status">{workaroundStatus}</p>{/if}
+    <form onsubmit={saveWorkaround} class="stack">
+      <label>
+        <input type="checkbox" bind:checked={knownErrorFlag} />
+        Flag as Known Error (surfaces approved workaround on linked incidents)
+      </label>
+      <label class="field">
+        Approved workaround
+        <textarea
+          rows="2"
+          bind:value={workaroundText}
+          required={knownErrorFlag}
+          maxlength="4000"></textarea>
+      </label>
+      <div>
+        <button type="submit" class="button" disabled={busy}>
+          Save workaround
+        </button>
+      </div>
+    </form>
+    {#if broadcastStatus}<p role="status">{broadcastStatus}</p>{/if}
+    <form onsubmit={sendBroadcast} class="stack">
+      <label class="field">
+        Broadcast update to linked incidents
+        <textarea rows="2" bind:value={broadcastBody} required maxlength="10000"
+        ></textarea>
+      </label>
+      <label>
+        <input type="checkbox" bind:checked={broadcastResolveChildren} />
+        Also resolve eligible linked incidents
+      </label>
+      <div>
+        <button type="submit" class="button" disabled={busy}>
+          Broadcast to linked incidents
+        </button>
+      </div>
+    </form>
+  </section>
 {/if}
 
 {#if found.can_work && found.kind === "incident"}
@@ -1149,6 +1260,55 @@
       <pre>{entry.body}</pre>
     </article>
   {/each}
+{/if}
+
+{#if found.can_work}
+  <details class="card" ontoggle={loadTriage}>
+    <summary>Similar cases &amp; suggestions (local)</summary>
+    <div class="stack">
+      <p class="muted">
+        PostgreSQL full-text ranking over visible cases and published articles
+        only. No external AI call; restricted cases and internal notes are never
+        included.
+      </p>
+      {#if triageLoading}
+        <p class="muted">Searching similar cases…</p>
+      {:else if triageData}
+        {#if triageData.suggested_catalogue}
+          <p>
+            Suggested service:
+            <strong>{triageData.suggested_catalogue.name}</strong>
+            ({triageData.suggested_catalogue.department},
+            {words(triageData.suggested_catalogue.kind)})
+          </p>
+        {/if}
+        {#if triageData.suggested_articles.length > 0}
+          <h3>Relevant knowledge articles</h3>
+          <ul>
+            {#each triageData.suggested_articles as a (a.id)}
+              <li><a href="/knowledge">{a.title}</a></li>
+            {/each}
+          </ul>
+        {/if}
+        <h3>Similar visible cases</h3>
+        {#if triageData.similar_cases.length > 0}
+          <ul>
+            {#each triageData.similar_cases as sc (sc.id)}
+              <li>
+                <a href="/cases/{sc.id}">Case {sc.number}: {sc.subject}</a>
+                ({words(sc.status)}, {words(sc.priority)})
+                {#if sc.latest_public_note}
+                  — Latest public note: {sc.latest_public_note}
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="muted">No similar visible cases found.</p>
+        {/if}
+      {/if}
+    </div>
+  </details>
 {/if}
 
 {#if found.can_work}

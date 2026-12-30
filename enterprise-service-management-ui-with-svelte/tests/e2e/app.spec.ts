@@ -965,6 +965,20 @@ test("an administrator registers a federation peer and sees the secret once", as
   ).toBeVisible();
 });
 
+test("an agent inspects local triage suggestions on a case", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("Similar cases & suggestions (local)").click();
+  await expect(
+    page.getByRole("link", { name: "Case 3: Prior laptop provisioning" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Issued standard laptop from stock."),
+  ).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {

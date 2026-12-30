@@ -243,6 +243,17 @@ export interface CaseDetail {
   hazard_likelihood?: number | null;
   hazard_severity?: number | null;
   hazard_summary?: string | null;
+  known_error?: boolean;
+  workaround?: string | null;
+  linked_known_errors?: {
+    case_id: string;
+    case_number: number;
+    subject: string;
+    workaround: string;
+  }[];
+  change_type?: "standard" | "normal" | "emergency" | null;
+  planned_start?: string | null;
+  planned_end?: string | null;
   description?: string;
   form_data?: Record<string, unknown>;
   requester?: string;
@@ -458,6 +469,32 @@ export interface StatusNotice {
   active: boolean;
   created_by: string;
   created_at: string;
+}
+
+export interface TriageSuggestion {
+  suggested_catalogue: {
+    key: string;
+    name: string;
+    department: string;
+    kind: string;
+    priority: Priority;
+  } | null;
+  suggested_articles: {
+    id: string;
+    title: string;
+    department: string | null;
+  }[];
+  similar_cases: {
+    id: string;
+    number: number;
+    kind: string;
+    status: Status;
+    priority: Priority;
+    department: string;
+    subject: string;
+    resolved_at: string | null;
+    latest_public_note: string | null;
+  }[];
 }
 
 export interface DsarExport {

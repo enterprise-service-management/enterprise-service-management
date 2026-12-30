@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added the local triage & similar-cases panel (`POST /api/cases/triage`), linked Known Error workaround banner, and Problem KEDB workaround/bulk-broadcast panel on `/cases/[id]`. Browser tests used stand-ins.
+
 Added opt-in Post-Incident Review (PIR) initiation (`POST /api/cases/{id}/pir`) for resolved or closed major incidents, spawning a linked PIR/problem case (`caused_by`) and/or attaching a reusable PIR checklist runbook in one audited transaction. One-click PIR button on `/cases/[id]` is not built yet.
 
 Added opt-in public service-status / outage advisories (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}` under forced RLS) and displayed active advisories as an accessible banner on the `/` self-service portal (explicitly authored advisories only; never auto-exposes internal or restricted case subjects). Apply migration `20261230000015_status_notices.sql` before rollout. Admin publishing UI screen is not built yet; browser tests used stand-ins.
