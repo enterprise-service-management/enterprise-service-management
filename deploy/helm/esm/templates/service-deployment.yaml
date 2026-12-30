@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-service
+  labels:
+    app.kubernetes.io/name: esm-service
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.service.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: esm-service
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: esm-service
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: service
+          image: {{ .Values.service.image }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+              name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.service.existingSecret }}
+                  key: DATABASE_URL
+            - name: ESM_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.service.existingSecret }}
+                  key: ESM_SECRET_KEY
+                  optional: true
+            - name: ESM_OIDC_ISSUER
+              value: {{ .Values.service.oidc.issuer | quote }}
+            - name: ESM_OIDC_AUDIENCE
+              value: {{ .Values.service.oidc.audience | quote }}
+            - name: ESM_OIDC_ROLE_CLAIM
+              value: {{ .Values.service.oidc.roleClaim | quote }}
+            - name: ESM_OIDC_ROLE_MAP
+              value: {{ .Values.service.oidc.roleMapJson | quote }}
+            - name: ESM_READS_PER_MINUTE
+              value: {{ .Values.service.readsPerMinute | quote }}
+            - name: ESM_WRITES_PER_MINUTE
+              value: {{ .Values.service.writesPerMinute | quote }}
+          livenessProbe:
+            httpGet:
+              path: /_health/live
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /_health/ready
+              port: http
+          startupProbe:
+            httpGet:
+              path: /_health/startup
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-service
+spec:
+  selector:
+    app.kubernetes.io/name: esm-service
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

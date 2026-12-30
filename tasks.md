@@ -2,37 +2,42 @@
 
 Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/13-tasks.md).
 
-## Handoff — 2026-12-29
+## Handoff — 2026-12-30
 
-All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the first wave of
-shared-services / HaloITSM / Core ESM / public-sector differentiators are implemented and
+All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the full in-repo backlog
+of shared-services / HaloITSM / Core ESM / public-sector differentiators are implemented and
 tested:
-- `Cmd+K` / `Ctrl+K` command palette (`CommandPalette.svelte`) and inline case triage on `/cases`
+- `Cmd+K` / `Ctrl+K` command palette (`CommandPalette.svelte`), inline case triage on `/cases`, split-pane bilingual KB & live catalogue preview editors, and privacy-safe agent collision presence & SSE stream (`GET`/`POST /api/cases/{id}/presence`, `GET /api/cases/{id}/events`)
 - Department-owned agent macros (`/api/macros`, `/admin/macros`) and atomic resolve with `resolution_note`
-- Major incident mode (`major_incident`) with linked child-case broadcast updates (`POST /api/cases/{id}/broadcast`)
+- Major incident mode (`major_incident`) with linked child-case broadcast updates (`POST /api/cases/{id}/broadcast`) and independent sub-case spawning (`POST /api/cases/{id}/subcases`)
 - Built-in department starter packs (`GET /api/starter-packs`, `POST /api/starter-packs/{key}/apply`) for IT, HR (SML onboarding/leavers), Facilities & Estates, Finance, and Legal/FOI
+- Scheduled recurring service requests & expiry triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`, background `FOR UPDATE SKIP LOCKED` sweep)
+- Multi-level conditional & N-of-M quorum approval policies (`approvers` pool & `quorum` on approval steps, `task_votes` under forced RLS)
 - Operational safety & hazard risk scoring (`PUT /api/cases/{id}/hazard`) with critical resolution-note gate
-- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, and stale review queue (`?stale=true`)
-- Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`)
-- Time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
+- Knowledge article feedback (`POST /api/knowledge/{id}/feedback`), review-due dates, stale review queue (`?stale=true`), and interactive guided troubleshooting decision-tree flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, runner on `/knowledge`)
+- Facilities & field-equipment asset fields (`site`, `building`, `maintenance_window`, `access_clearance`) and acyclic asset-to-asset dependency impact graph (`GET`/`POST /api/assets/{id}/dependencies`, `DELETE /api/assets/{id}/dependencies/{target}`)
+- Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`), time-series analytics trends (`GET /api/analytics/trends`), cross-department task handoff latency, and audited CSV/JSON exports (`GET /api/analytics/export`)
 - PostgreSQL `tsvector` GIN full-text search (`GET /api/search`) under forced RLS with restricted-case oracle protection
-- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual knowledge fields with automatic `translation_stale` detection, case `language`, and `k >= 5` suppressed `GET /api/analytics/language-parity`)
-- In-repo procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), and sovereign Podman Compose bundle (`deploy/podman/`).
+- Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual KB fields with `translation_stale`, Active Offer language-skill auto-routing via SCIM 2.0 metadata, and `k >= 5` suppressed `GET /api/analytics/language-parity`)
+- Multi-channel intake: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff`), and portal natural-language front-door prefill
+- Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound` under forced RLS, excluding internal notes)
+- Audit-chain tail anchor (`GET /api/audit/anchor`), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}`), and optional AES-256-GCM at-rest encryption for webhook & federation signing secrets (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`)
+- In-repo procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
 
 Apply migrations `20261229000003_protect_associations.sql` through
-`20261229000012_multilingual_parity.sql` with the service's `db migrate` before rollout.
+`20261230000008_quorum_approvals.sql` with the service's `db migrate` before rollout.
 
-`PW_PORT=14593 make test` passed locally with 79 Rust tests (9 unit + 40 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 28 domain), 141 UI unit tests and 34 Chromium tests
+`PW_PORT=14593 make test` passed locally with 96 Rust tests (14 unit + 51 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 29 domain), 141 UI unit tests and 35 Chromium tests
 (including axe WCAG 2.2 AA in light and dark modes). Browser tests used stand-ins. Live
-UI-to-service edits, live external webhook delivery, live Entra ID / OIDC key rotation, and a
-production upgrade remain unverified. No deployment or push was made.
+UI-to-service edits, live external webhook/federation delivery, live Slack/Teams/mail relays,
+live Entra ID / OIDC key rotation, live Kubernetes/Quadlet deployments, and a production upgrade
+remain unverified. No deployment or push was made.
 
-**Remaining open items** are external or deployment/review work: the independent security
-review (especially sign-on), Entra ID / federated SSO / token refresh / key rotation tests,
-load/failover/production recovery tests, held-back dependency updates (`axa` 0.32 after
-cooldown, Rust `1.101`, TypeScript 7 once `typescript-eslint` supports it, `axum-test` 22
-once stable), and extracting shared code into `axa` and Lily.
+**Remaining open items** are external/release/review work or explicitly gated design decisions:
+- Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / narrow-screen / load & failover tests
+- Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and `axa`/Lily extraction
+- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), external system-of-record iPaaS connectors (OQ-4), file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
 
 ## Review
 
@@ -145,7 +150,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 
 ### 2. Federated multi-entity architecture
 - [x] Cross-entity ticket and change brokering protocol (signed, idempotent, opt-in allow-list between sovereign tenants or separate ESM instances — never weakening forced PostgreSQL RLS, OQ-6), excluding restricted internal notes by default (`GET`/`POST /api/federation/peers`, `POST /api/cases/{id}/federate`, `POST /api/federation/inbound`; automatic HTTP push worker and admin UI still pending).
-- [ ] Zero-config enterprise directory & identity packs (shared regional Entra ID / Active Directory, national IdPs, and centralised mail gateway templates).
+- [x] Zero-config enterprise directory & identity packs in-repo ([deploy/identity/](deploy/identity/README.md): Entra ID OIDC+SCIM mapping pack, Keycloak realm template, and centralised mail gateway relay pack; untested against live external providers).
 
 ### 3. Operational safety & non-IT enterprise workflows
 - [x] Built-in operational safety & hazard risk scoring (likelihood × severity / clinical or safety impact gates) embedded in Change Management and Major Incident workflows.
@@ -153,7 +158,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 - [x] Ready-to-run shared-services ESM templates: HR onboarding/leavers, identity access, Facilities & Estates maintenance, and Freedom of Information (FOI) / statutory complaint tracking built on the business-day + holiday SLA calendar.
 
 ### 4. Open-source public-sector economics & procurement readiness
-- [ ] Sovereign deployment kits: published container images, Helm chart and Podman Quadlet / on-premises single-command deployment bundles.
+- [x] Sovereign deployment kits in-repo: Podman Compose ([deploy/podman/](deploy/podman/README.md)), Podman systemd Quadlet ([deploy/quadlet/](deploy/quadlet/README.md)), and Kubernetes Helm chart ([deploy/helm/esm/](deploy/helm/esm/README.md)); published container images and live cluster/systemd tests still pending.
 - [x] Pre-completed procurement & assurance pack in-repo: draft DPIA template ([docs/assurance/dpia-template.md](docs/assurance/dpia-template.md)), ISO 27001 / Cyber Essentials Plus control mapping ([docs/assurance/iso27001-cyber-essentials.md](docs/assurance/iso27001-cyber-essentials.md)), and API security architecture pack ([docs/assurance/api-security.md](docs/assurance/api-security.md)).
 - [x] Collaborative public-good governance docs ([docs/governance.md](docs/governance.md): roadmap co-ownership, support/integration SLA model, keeping zero per-agent licensing friction under the existing multi-licence).
 
@@ -172,7 +177,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 ### PostgreSQL-native search, deduplication & query safety
 - [x] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).
 - [ ] Optional `pgvector` local semantic duplicate-ticket detection (tenant-isolated, opt-in, no external API call).
-- [ ] Evaluate `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the existing live PostgreSQL integration tests.
+- [x] Evaluated `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the live PostgreSQL 19 integration suite ([docs/sqlx-query-checking-evaluation.md](docs/sqlx-query-checking-evaluation.md): decided to retain dynamic `sqlx` + mandatory forced-RLS live Postgres tests).
 
 ### Zero-friction directory, email & federated queue operations
 - [x] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact; background HTTP push and UI controls still pending).

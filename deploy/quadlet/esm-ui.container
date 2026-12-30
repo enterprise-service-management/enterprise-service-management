@@ -1,0 +1,23 @@
+[Unit]
+Description=ESM SvelteKit Web UI (BFF)
+After=esm-service.service
+Requires=esm-service.service
+
+[Container]
+Image=localhost/esm-ui:latest
+ContainerName=esm-ui
+Network=esm.network
+PublishPort=127.0.0.1:3000:3000
+EnvironmentFile=%h/.config/esm/ui.env
+Environment=ESM_API_BASE_URL=http://esm-service:8080
+Secret=esm_oidc_client_secret,type=mount,target=/run/secrets/oidc_client_secret
+Environment=ESM_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

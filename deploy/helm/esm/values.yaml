@@ -1,0 +1,28 @@
+# Reference values for Enterprise Service Management.
+# Container images are NOT published yet; build and push to your sovereign registry first.
+
+service:
+  image: registry.example.internal/esm/service:0.1.0
+  replicas: 2
+  port: 8080
+  readsPerMinute: 300
+  writesPerMinute: 60
+  existingSecret: esm-service-secrets # expects keys: DATABASE_URL, ESM_SECRET_KEY
+  oidc:
+    issuer: ""
+    audience: ""
+    roleClaim: "roles"
+    roleMapJson: "{}"
+
+ui:
+  image: registry.example.internal/esm/ui:0.1.0
+  replicas: 2
+  port: 3000
+  publicOrigin: "https://esm.example.gov.uk"
+  existingSecret: esm-ui-secrets # expects key: ESM_OIDC_CLIENT_SECRET
+  oidc:
+    issuer: ""
+    clientId: ""
+
+networkPolicy:
+  enabled: true

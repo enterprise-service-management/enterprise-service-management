@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added sovereign deployment kits — rootless Podman systemd Quadlet bundle (`deploy/quadlet/`) and Kubernetes Helm chart (`deploy/helm/esm/`) — zero-config enterprise identity & mail gateway packs (`deploy/identity/` for Entra ID OIDC+SCIM, Keycloak realm template, and centralised mail gateway relay), and the `sqlx` offline query-checking evaluation (`docs/sqlx-query-checking-evaluation.md`). None of these deployment templates or identity packs have been tested on a live Kubernetes cluster, systemd host, Entra ID tenant, or live mail relay, and no container images are published yet.
+
 Added optional AES-256-GCM at-rest encryption for webhook and federation signing secrets (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, tenant-bound AAD, `enc:v1:` envelope with transparent read of legacy plaintext rows). Optional field-level encryption for arbitrary case fields and automatic key-rotation re-encryption are not built yet.
 
 Added Microsoft Teams outgoing webhook intake (`POST /api/channels/teams/command`, HMAC-SHA256 verified, returning Adaptive Card JSON for `create`, `status` and suggestions) and idempotent conversational intake handoff (`POST /api/channels/chat/handoff`, opening a case under channel `chat` with the full transcript). Live Microsoft Teams tenant delivery and a dedicated real-time chat widget UI are not built yet.

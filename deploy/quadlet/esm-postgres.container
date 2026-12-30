@@ -1,0 +1,22 @@
+[Unit]
+Description=ESM PostgreSQL 19 database
+After=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:19-alpine
+ContainerName=esm-postgres
+Network=esm.network
+Volume=esm-pgdata.volume:/var/lib/postgresql/data:Z
+Environment=POSTGRES_DB=esm
+Environment=POSTGRES_USER=esm_owner
+Secret=esm_db_owner_password,type=env,target=POSTGRES_PASSWORD
+HealthCmd=pg_isready -U esm_owner -d esm
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=5
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

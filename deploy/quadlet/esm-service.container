@@ -1,0 +1,22 @@
+[Unit]
+Description=ESM Rust API Service
+After=esm-postgres.service
+Requires=esm-postgres.service
+
+[Container]
+Image=localhost/esm-service:latest
+ContainerName=esm-service
+Network=esm.network
+EnvironmentFile=%h/.config/esm/service.env
+Secret=esm_database_url,type=env,target=DATABASE_URL
+Secret=esm_secret_key,type=mount,target=/run/secrets/esm_secret_key
+Environment=ESM_SECRET_KEY_FILE=/run/secrets/esm_secret_key
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

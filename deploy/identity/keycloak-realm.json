@@ -1,0 +1,54 @@
+{
+  "realm": "esm-sovereign",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "esm.admin", "description": "Tenant administrator (no sight of restricted cases)" },
+      { "name": "esm.dept.it", "description": "IT service desk agent" },
+      { "name": "esm.dept.hr", "description": "HR restricted department agent" },
+      { "name": "esm.dept.facilities", "description": "Facilities & Estates agent" },
+      { "name": "esm.dept.finance", "description": "Finance agent" },
+      { "name": "esm.dept.legal", "description": "Legal & FOI agent" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "esm-web-ui",
+      "name": "Enterprise Service Management UI (BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "REPLACE_WITH_GENERATED_SECRET",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://esm.example.gov.uk/signin/oidc/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "esm-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "esm-service",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "esm-realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}
