@@ -5492,3 +5492,173 @@ async fn asset_maintenance_mode_register_filters_and_idempotent_sync() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn external_connectors_queue_signed_idempotent_runs_and_protect_restricted_cases() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "hr-hire", "name": "New Hire", "department": "hr", "kind": "request"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-acc", "name": "Account", "department": "it", "kind": "request"}),
+    )
+    .await;
+
+    let (status, created) = w
+        .post(
+            &admin,
+            "/api/connectors",
+            json!({
+                "key": "workday-hris",
+                "name": "Workday HRIS",
+                "system_kind": "hris",
+                "endpoint_url": "https://hris.example.org/hooks/esm",
+                "allowed_departments": ["hr"]
+            }),
+        )
+        .await;
+    assert_eq!(status, 201);
+    let conn_id = created["id"].as_str().unwrap();
+    assert!(created["secret"].as_str().unwrap().len() >= 32);
+
+    // Listing connectors never exposes the secret.
+    let listed = w.get(&admin, "/api/connectors").await.1;
+    assert_eq!(listed["items"].as_array().unwrap().len(), 1);
+    assert!(listed["items"][0].get("secret").is_none());
+
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "hr-hire", "subject": "Hire Alex"}),
+        )
+        .await;
+    let hr_id = hr_case["id"].as_str().unwrap();
+    let it_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-acc", "subject": "Create SSO"}),
+        )
+        .await;
+    let it_id = it_case["id"].as_str().unwrap();
+
+    // IT cannot trigger an HR-only connector (403).
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{it_id}/connectors/workday-hris/run"),
+            json!({"action": "provision_worker", "idempotency_key": "key-it-1"}),
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Admin outside restricted HR sees 404.
+    assert_eq!(
+        w.post(
+            &admin,
+            &format!("/api/cases/{hr_id}/connectors/workday-hris/run"),
+            json!({
+                "action": "provision_worker",
+                "idempotency_key": "key-admin-1",
+                "confirm_restricted": true
+            }),
+        )
+        .await
+        .0,
+        404
+    );
+
+    // Restricted HR case requires confirm_restricted: true.
+    assert_eq!(
+        w.post(
+            &hr,
+            &format!("/api/cases/{hr_id}/connectors/workday-hris/run"),
+            json!({"action": "provision_worker", "idempotency_key": "key-hr-1"}),
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Valid run queues a signed envelope and replays idempotently on retry.
+    let first = w
+        .ok(
+            &hr,
+            &format!("/api/cases/{hr_id}/connectors/workday-hris/run"),
+            json!({
+                "action": "provision_worker",
+                "idempotency_key": "key-hr-1",
+                "payload": {"cost_centre": "CC-42", "note": "sensitive-payroll-secret"},
+                "confirm_restricted": true
+            }),
+        )
+        .await;
+    assert_eq!(first["replayed"], false);
+    assert!(first["signature"].as_str().unwrap().starts_with("v1="));
+
+    let replay = w
+        .ok(
+            &hr,
+            &format!("/api/cases/{hr_id}/connectors/workday-hris/run"),
+            json!({
+                "action": "provision_worker",
+                "idempotency_key": "key-hr-1",
+                "confirm_restricted": true
+            }),
+        )
+        .await;
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(replay["id"], first["id"]);
+
+    // Conflicting action on the same idempotency_key returns 409.
+    assert_eq!(
+        w.post(
+            &hr,
+            &format!("/api/cases/{hr_id}/connectors/workday-hris/run"),
+            json!({
+                "action": "terminate_worker",
+                "idempotency_key": "key-hr-1",
+                "confirm_restricted": true
+            }),
+        )
+        .await
+        .0,
+        409
+    );
+
+    let runs = w
+        .get(&hr, &format!("/api/cases/{hr_id}/connectors/runs"))
+        .await
+        .1;
+    assert_eq!(runs["items"].as_array().unwrap().len(), 1);
+
+    // Audit never leaks payload content.
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(!log.to_string().contains("sensitive-payroll-secret"));
+
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/connectors/{conn_id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        204
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

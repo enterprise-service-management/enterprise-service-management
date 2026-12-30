@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added external system-of-record connector registry and idempotent signed run log (`GET`/`POST /api/connectors`, `DELETE /api/connectors/{id}`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, OQ-4) under forced RLS with encrypted signing secrets (`ESM_SECRET_KEY`), department allow-lists, restricted-case confirmation, and ids-only audit logging. Apply migration `20261230000012_external_connectors.sql` before rollout. Background HTTP delivery worker and admin UI screen for connectors are not built yet.
+
 Added an accessible `Table` | `Board` Kanban status view toggle on `/cases` with inline agent triage controls and added narrow-screen (`375×812`) Playwright usability and axe WCAG 2.2 AA tests. Tested in Chromium with stand-ins; browsers other than Chromium remain unverified.
 
 Added asset `maintenance_mode` flag, asset register filters (`GET /api/assets?kind=&site=&maintenance=`, with UI filter bar and maintenance checkbox on `/admin/assets`), and idempotent inbound MDM/RMM asset inventory sync (`POST /api/assets/sync`, admin or `svc` machine peer, preserving asset UUIDs and existing case attachments). Apply migration `20261230000011_asset_maintenance_mode.sql` before rollout. Live Intune/Jamf/Fleet connector testing is not done yet; browser tests used stand-ins.

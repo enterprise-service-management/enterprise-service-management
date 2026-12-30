@@ -120,7 +120,7 @@ facilities, legal and IT).
 ### Cross-departmental workflow automation
 *Built: versioned cross-department DAG workflows with conditions, dependencies, pauseable task deadlines, signed outbound webhooks and SCIM user provisioning.*
 - [x] Starter, mover and leaver (SML) orchestration packs coordinating HR, identity provisioning, hardware assets and facilities access removal.
-- [ ] External system-of-record connectors (HRIS, ERP, CRM, IdP) via signed outbound actions or iPaaS webhooks, with idempotent retries and audit trails (OQ-4).
+- [x] External system-of-record connectors (HRIS, ERP, CRM, IdP, iPaaS) registry and signed idempotent run log (`GET`/`POST /api/connectors`, `DELETE /api/connectors/{id}`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, encrypted secrets, department allow-list, `confirm_restricted`, audited; background HTTP dispatch worker & admin UI still pending, OQ-4).
 - [x] Sub-case / child-request spawning for complex multi-team requests that need independent lifecycles or SLAs.
 
 ### Knowledge management & self-service

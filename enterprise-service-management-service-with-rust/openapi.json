@@ -2846,6 +2846,126 @@
         }
       }
     },
+    "/api/connectors": {
+      "get": {
+        "tags": ["Connectors"],
+        "operationId": "listConnectors",
+        "summary": "List registered external system-of-record connectors (secrets omitted)",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Connectors"],
+        "operationId": "createConnector",
+        "summary": "Register an external HRIS/ERP/CRM/IdP/iPaaS connector (signing secret returned once)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["key", "name", "system_kind", "endpoint_url"],
+                "properties": {
+                  "key": { "type": "string" },
+                  "name": { "type": "string" },
+                  "system_kind": { "type": "string", "enum": ["hris", "erp", "crm", "idp", "ipaas", "custom"] },
+                  "endpoint_url": { "type": "string", "format": "uri" },
+                  "allowed_departments": { "type": "array", "items": { "type": "string" } },
+                  "secret": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/connectors/{id}": {
+      "delete": {
+        "tags": ["Connectors"],
+        "operationId": "deleteConnector",
+        "summary": "Remove an external connector",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/connectors/runs": {
+      "get": {
+        "tags": ["Connectors"],
+        "operationId": "listCaseConnectorRuns",
+        "summary": "List signed outbound connector runs for a case",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/connectors/{key}/run": {
+      "post": {
+        "tags": ["Connectors"],
+        "operationId": "triggerCaseConnectorRun",
+        "summary": "Queue a signed, idempotent outbound connector action for a case",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["action", "idempotency_key"],
+                "properties": {
+                  "action": { "type": "string" },
+                  "idempotency_key": { "type": "string" },
+                  "payload": {},
+                  "confirm_restricted": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connector run queued or replayed",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/runbooks/{key}/apply": {
       "post": {
         "tags": ["Runbooks"],
