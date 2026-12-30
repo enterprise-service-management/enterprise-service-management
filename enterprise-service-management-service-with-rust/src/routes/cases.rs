@@ -56,6 +56,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/workaround", put(set_workaround))
         .add("/cases/{id}/hazard", put(assess_hazard))
         .add("/cases/{id}/subcases", post(spawn_subcase))
+        .add("/cases/{id}/merge", post(merge_case))
         .add(
             "/cases/{id}/presence",
             get(presence::read).post(presence::heartbeat),
@@ -1151,6 +1152,125 @@ async fn spawn_subcase(
     .await?;
     tx.commit().await?;
     format::json(json!({"id": child_id, "number": number}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MergeInput {
+    target_case_id: uuid::Uuid,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// Atomically merges a duplicate case into `target_case_id` in the same owning department:
+/// links `duplicate_of`, records cross-reference comments, closes the source case, and audits
+/// `case.merged`. Refuses self-merge, cross-department merge, and unseen/restricted cases.
+async fn merge_case(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(source): Path<String>,
+    Json(input): Json<MergeInput>,
+) -> Result<Response> {
+    let source_id = parse_id(&source)?;
+    let target_id = input.target_case_id;
+    if source_id == target_id {
+        return invalid("cannot merge a case into itself");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // Lock in deterministic UUID order to prevent deadlocks under concurrent merges.
+    let (src_row, src_access, tgt_row, tgt_access) = if source_id < target_id {
+        let (sr, sa) = load(&mut tx, &caller, source_id, true).await?;
+        let (tr, ta) = load(&mut tx, &caller, target_id, true).await?;
+        (sr, sa, tr, ta)
+    } else {
+        let (tr, ta) = load(&mut tx, &caller, target_id, true).await?;
+        let (sr, sa) = load(&mut tx, &caller, source_id, true).await?;
+        (sr, sa, tr, ta)
+    };
+    if src_access != Access::Agent || tgt_access != Access::Agent {
+        return forbidden("only owning-department staff may merge cases");
+    }
+    if src_row["department"] != tgt_row["department"] {
+        return invalid("cases can only be merged within the same owning department");
+    }
+    let src_status = src_row["status"].as_str().unwrap_or("");
+    let tgt_status = tgt_row["status"].as_str().unwrap_or("");
+    if matches!(src_status, "closed" | "cancelled" | "rejected") {
+        return invalid("source case is already finished");
+    }
+    if matches!(tgt_status, "closed" | "cancelled" | "rejected") {
+        return invalid("target case is already finished");
+    }
+    let src_num = src_row["number"].as_i64().unwrap_or(0);
+    let tgt_num = tgt_row["number"].as_i64().unwrap_or(0);
+    let suffix = input
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(String::new, |n| format!(" {n}"));
+
+    sqlx::query(
+        "INSERT INTO case_links (from_case, to_case, relation) VALUES ($1, $2, 'duplicate_of') \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(source_id)
+    .bind(target_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, false)",
+    )
+    .bind(source_id)
+    .bind(&caller.sub)
+    .bind(format!("Merged into Case #{tgt_num}.{suffix}"))
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, true)")
+        .bind(target_id)
+        .bind(&caller.sub)
+        .bind(format!(
+            "Merged duplicate Case #{src_num} into this case.{suffix}"
+        ))
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "UPDATE cases SET status = 'closed', resolved_at = coalesce(resolved_at, now()), \
+         waiting_since = NULL WHERE id = $1",
+    )
+    .bind(source_id)
+    .execute(&mut *tx)
+    .await?;
+    event(&mut tx, source_id, Status::Closed, &caller.sub).await?;
+
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "case.merged",
+        &source_id.to_string(),
+        json!({
+            "target_case_id": target_id,
+            "source_number": src_num,
+            "target_number": tgt_num,
+        }),
+    )
+    .await?;
+    jobs::publish(
+        &mut tx,
+        "case.updated",
+        &json!({"case_id": source_id, "status": "closed"}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "merged_case_id": source_id,
+        "target_case_id": target_id,
+        "target_number": tgt_num,
+        "status": "closed",
+    }))
 }
 
 async fn assess_hazard(

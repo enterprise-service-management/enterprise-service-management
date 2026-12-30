@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added atomic same-department duplicate case merge (`POST /api/cases/{id}/merge`) linking `duplicate_of`, recording cross-reference comments, closing the source case, enforcing deterministic lock ordering and `cases::load()` visibility, and auditing `case.merged`. UI button on `/cases/[id]` remains optional future polish.
+
 Added the `/admin/ai` administration screen to configure opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`) and tenant-owned AI/LLM policy, restricted-case gate, tool allow-lists, and daily caps (`GET`/`PUT /api/ai/policy`). Browser tests used stand-ins.
 
 Added the collapsible Attachments panel (`GET`/`POST /api/cases/{id}/attachments`, download & delete) and the Opt-In AI Assist & Guardrailed Actions approval panel (`POST /api/cases/{id}/ai/assist`, `GET`/`POST /api/cases/{id}/ai/actions`, approve/reject) to `/cases/[id]`. Browser tests used stand-ins.

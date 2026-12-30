@@ -2609,6 +2609,41 @@
         }
       }
     },
+    "/api/cases/{id}/merge": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "mergeCase",
+        "summary": "Atomically merge a duplicate case into a target case in the same owning department",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["target_case_id"],
+                "properties": {
+                  "target_case_id": { "type": "string", "format": "uuid" },
+                  "note": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/ai/assist": {
       "post": {
         "tags": ["Cases"],

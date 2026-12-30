@@ -7795,3 +7795,143 @@ async fn ai_policy_adapter_and_guardrailed_actions_enforce_opt_in_restricted_gat
     llm_task.abort();
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn case_merge_links_duplicate_closes_source_and_refuses_cross_department_merge() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-mrg", "name": "IT Help", "department": "it"}),
+    )
+    .await;
+    let primary = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-mrg", "subject": "Wi-Fi down on floor 2"}),
+        )
+        .await;
+    let dup = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-mrg", "subject": "Second ticket about floor 2 Wi-Fi"}),
+        )
+        .await;
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "HR onboarding", "form": {"name": "Bob"}}),
+        )
+        .await;
+    let (primary_id, dup_id, hr_id) = (
+        primary["id"].as_str().unwrap(),
+        dup["id"].as_str().unwrap(),
+        hr_case["id"].as_str().unwrap(),
+    );
+
+    // Self-merge refused, requester refused, unseen restricted HR target returns 404.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": dup_id})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        w.post(
+            &employee,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": primary_id})
+        )
+        .await
+        .0,
+        403
+    );
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "hr-priv", "name": "HR Confidential", "department": "hr"}),
+    )
+    .await;
+    let hr_private = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "hr-priv", "subject": "Confidential HR matter"}),
+        )
+        .await;
+    let hr_private_id = hr_private["id"].as_str().unwrap();
+
+    // Task-only HR target returns 403; completely unseen restricted HR target returns 404.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": hr_id})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": hr_private_id})
+        )
+        .await
+        .0,
+        404
+    );
+
+    // Valid same-department merge links duplicate_of, adds cross-reference comments, and closes source.
+    let (st, res) = w
+        .post(
+            &it,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": primary_id, "note": "Same outage."}),
+        )
+        .await;
+    assert_eq!(st, 200);
+    assert_eq!(res["status"], "closed");
+
+    let dup_detail = w.get(&it, &format!("/api/cases/{dup_id}")).await.1;
+    assert_eq!(dup_detail["status"], "closed");
+    assert_eq!(dup_detail["links"][0]["to_case"], primary_id);
+    assert_eq!(dup_detail["links"][0]["relation"], "duplicate_of");
+
+    let primary_detail = w.get(&it, &format!("/api/cases/{primary_id}")).await.1;
+    assert!(
+        primary_detail["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["internal"] == true && c["body"].as_str().unwrap().contains("Same outage."))
+    );
+
+    // Merging an already closed source is refused.
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{dup_id}/merge"),
+            json!({"target_case_id": primary_id})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
