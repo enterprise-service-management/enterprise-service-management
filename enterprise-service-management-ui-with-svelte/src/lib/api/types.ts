@@ -77,6 +77,8 @@ export interface Step {
   department: string;
   kind: "work" | "approval";
   approver?: string | null;
+  approvers?: string[];
+  quorum?: number | null;
   depends_on: string[];
   when: Condition[];
   due_hours: number | null;
@@ -138,6 +140,10 @@ export interface ApprovalCover {
 
 export interface Task {
   approver?: string | null;
+  approvers?: string[];
+  quorum?: number;
+  approvals_count?: number;
+  voters?: string[];
   can_decide?: boolean;
   case_id: string;
   case_number?: number;

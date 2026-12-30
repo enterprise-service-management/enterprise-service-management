@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added workflow builder UI fields for N-of-M approval quorum (`approvers` pool and `quorum` count) on `/admin/workflows` and quorum vote progress display on `/cases/[id]`. Browser tests used stand-ins.
+
 Extracted the shared SvelteKit BFF layer (OIDC PKCE/JWKS verification, single-flight session refresh, parameterised cookie policy, auth-service client with `X-CSRF-Token`, proxy guard, security headers, SvelteKit route/hook factories, and container HTTP entry point) into `axa-sveltekit-bff@0.1.0` (`https://github.com/publicprojects-io/axa-sveltekit-bff`, published on npm) and rewired the ESM UI to consume it from npm. Browser tests used stand-ins; live OIDC provider testing, container image build verification, and independent sign-on security review remain open.
 
 Added sovereign deployment kits — rootless Podman systemd Quadlet bundle (`deploy/quadlet/`) and Kubernetes Helm chart (`deploy/helm/esm/`) — zero-config enterprise identity & mail gateway packs (`deploy/identity/` for Entra ID OIDC+SCIM, Keycloak realm template, and centralised mail gateway relay), and the `sqlx` offline query-checking evaluation (`docs/sqlx-query-checking-evaluation.md`). None of these deployment templates or identity packs have been tested on a live Kubernetes cluster, systemd host, Entra ID tenant, or live mail relay, and no container images are published yet.

@@ -837,6 +837,12 @@
         {#if task.can_decide && task.approver !== me?.sub}You can decide on
           their behalf.{/if}
       {/if}
+      {#if task.quorum && task.quorum > 1}
+        Quorum: {task.approvals_count ?? 0} of {task.quorum} approvals recorded.
+        {#if task.approvers && task.approvers.length > 0}
+          Pool: {task.approvers.join(", ")}.
+        {/if}
+      {/if}
       {#if task.completed_by}Completed by {task.completed_by}.{/if}
     </p>
     {#if task.note}<pre>{task.note}</pre>{/if}

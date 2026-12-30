@@ -25,6 +25,10 @@ export interface StepDraft {
   department: string;
   kind: "work" | "approval";
   approver: string;
+  /** Comma-separated subject ids for a pool/quorum approval. */
+  approvers: string;
+  /** Required distinct approvals (`>= 1`). */
+  quorum: string;
   depends_on: string[];
   when: ConditionDraft[];
   due_hours: string;
@@ -72,6 +76,8 @@ export const emptyStep = (): StepDraft => ({
   department: "",
   kind: "work",
   approver: "",
+  approvers: "",
+  quorum: "",
   depends_on: [],
   when: [],
   due_hours: "",
@@ -142,13 +148,29 @@ export function workflowBody(key: string, name: string, drafts: StepDraft[]) {
   const keys = new Set(drafts.map((s) => s.key.trim()));
   const steps: Step[] = drafts.map((s) => {
     const hours = Number(s.due_hours);
+    const pool = [
+      ...new Set(
+        s.approvers
+          .split(",")
+          .map((a) => a.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const quorum = Number(s.quorum);
     return {
       key: s.key.trim(),
       title: s.title.trim(),
       department: s.department,
       kind: s.kind,
-      ...(s.kind === "approval" && s.approver.trim()
+      ...(s.kind === "approval" && pool.length === 0 && s.approver.trim()
         ? { approver: s.approver.trim() }
+        : {}),
+      ...(s.kind === "approval" && pool.length > 0 ? { approvers: pool } : {}),
+      ...(s.kind === "approval" &&
+      s.quorum.trim() &&
+      Number.isInteger(quorum) &&
+      quorum >= 1
+        ? { quorum }
         : {}),
       // A step removed or renamed since it was ticked is dropped.
       depends_on: s.depends_on.filter((d) => keys.has(d) && d !== s.key.trim()),
@@ -168,6 +190,11 @@ export const stepDraft = (s: Step): StepDraft => ({
   department: s.department,
   kind: s.kind ?? "work",
   approver: s.approver ?? "",
+  approvers: (s.approvers ?? []).join(", "),
+  quorum:
+    s.quorum === null || s.quorum === undefined || s.quorum <= 1
+      ? ""
+      : String(s.quorum),
   depends_on: [...(s.depends_on ?? [])],
   when: (s.when ?? []).map(conditionDraft),
   due_hours:

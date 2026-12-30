@@ -64,6 +64,26 @@ describe("editors", () => {
       due_hours: 8,
       when: [],
     });
+
+    const quorumBody = workflowBody("po", "Purchase", [
+      {
+        ...emptyStep(),
+        key: "board",
+        title: "Finance board",
+        department: "finance",
+        kind: "approval",
+        approvers: "fiona, felix, fiona, frank",
+        quorum: "2",
+      },
+    ]);
+    expect(quorumBody.steps[0]).toMatchObject({
+      approvers: ["fiona", "felix", "frank"],
+      quorum: 2,
+    });
+    expect(quorumBody.steps[0]).not.toHaveProperty("approver");
+    const qDraft = stepDraft(quorumBody.steps[0]!);
+    expect(qDraft.approvers).toBe("fiona, felix, frank");
+    expect(qDraft.quorum).toBe("2");
   });
 
   it("builds a catalogue item with only the service's members", () => {

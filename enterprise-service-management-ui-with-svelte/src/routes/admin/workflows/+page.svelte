@@ -113,6 +113,22 @@
               placeholder="Any eligible agent"
             />
           </label>
+          <label class="field">
+            Approver pool (comma-separated, optional)
+            <input
+              bind:value={step.approvers}
+              placeholder="fiona, felix, frank"
+            />
+          </label>
+          <label class="field">
+            Quorum count (optional)
+            <input
+              inputmode="numeric"
+              value={step.quorum}
+              placeholder="1"
+              oninput={(e) => (step.quorum = e.currentTarget.value)}
+            />
+          </label>
         {/if}
         <label class="field">
           Due hours after ready
