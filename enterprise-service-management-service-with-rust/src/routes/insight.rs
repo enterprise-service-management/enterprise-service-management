@@ -24,6 +24,8 @@ pub(super) fn routes() -> Routes {
         .add("/analytics/language-parity", get(language_parity))
         .add("/audit", get(log))
         .add("/audit/verify", get(verify))
+        .add("/audit/anchor", get(anchor))
+        .add("/compliance/dsar/{subject}", get(dsar_export))
         .add("/documents/extract", post(documents))
 }
 
@@ -334,6 +336,102 @@ async fn verify(State(ctx): State<AppContext>, caller: Caller) -> Result<Respons
         Ok(entries) => json!({"intact": true, "entries": entries}),
         Err(seq) => json!({"intact": false, "first_bad_seq": seq}),
     })
+}
+
+/// Returns the immutable tail digest of the tenant's hash-chained audit log for external
+/// off-host WORM / transparency anchoring (spec §12).
+async fn anchor(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    caller.require_admin()?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log")
+        .fetch_one(&mut *tx)
+        .await?;
+    let tail: Option<(i64, String, i64)> =
+        sqlx::query_as("SELECT seq, hash, at_micros FROM audit_log ORDER BY seq DESC LIMIT 1")
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (last_seq, tail_hash, last_at_micros) = tail.unwrap_or((0, String::new(), 0));
+    format::json(json!({
+        "tenant": caller.tenant,
+        "entries": count,
+        "last_seq": last_seq,
+        "tail_hash": tail_hash,
+        "last_at_micros": last_at_micros,
+        "anchored_at": jiff::Timestamp::now().to_string(),
+    }))
+}
+
+/// Subject-access (DSAR) export for one data subject. Strictly omits restricted-department
+/// cases unless the administrator also belongs to that department, reporting their count
+/// explicitly so the restricted department can run its local export. Never includes internal notes.
+async fn dsar_export(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(subject): Path<String>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let subject = subject.trim();
+    if subject.is_empty() || subject.chars().count() > 200 {
+        return invalid("subject is required and at most 200 characters");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let profile: Option<Value> = sqlx::query_scalar(
+        "SELECT to_jsonb(u) - 'tenant' FROM users u WHERE u.user_name = $1 LIMIT 1",
+    )
+    .bind(subject)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let cases: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object( \
+           'id', c.id, 'number', c.number, 'department', d.key, 'kind', c.kind, \
+           'status', c.status, 'priority', c.priority, 'subject', c.subject, \
+           'description', c.description, 'form_data', c.form_data, \
+           'language', c.language, 'created_at', c.created_at, 'resolved_at', c.resolved_at, \
+           'public_comments', coalesce(( \
+             SELECT jsonb_agg(jsonb_build_object('author', m.author, 'body', m.body, 'created_at', m.created_at) ORDER BY m.created_at) \
+             FROM comments m WHERE m.case_id = c.id AND NOT m.internal \
+           ), '[]'::jsonb)) \
+         FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE c.requester = $1 AND ($2::jsonb ? d.key OR NOT d.restricted) \
+         ORDER BY c.number",
+    )
+    .bind(subject)
+    .bind(caller.departments_json())
+    .fetch_all(&mut *tx)
+    .await?;
+    let omitted_restricted_cases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cases c JOIN departments d ON d.id = c.department_id \
+         WHERE c.requester = $1 AND d.restricted AND NOT ($2::jsonb ? d.key)",
+    )
+    .bind(subject)
+    .bind(caller.departments_json())
+    .fetch_one(&mut *tx)
+    .await?;
+    let audit_events_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE actor = $1")
+            .bind(subject)
+            .fetch_one(&mut *tx)
+            .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "compliance.dsar_exported",
+        subject,
+        json!({
+            "cases": cases.len(),
+            "omitted_restricted_cases": omitted_restricted_cases,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "subject": subject,
+        "exported_at": jiff::Timestamp::now().to_string(),
+        "profile": profile,
+        "cases": cases,
+        "omitted_restricted_cases": omitted_restricted_cases,
+        "audit_events_count": audit_events_count,
+    }))
 }
 
 #[derive(Deserialize)]

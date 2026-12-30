@@ -157,6 +157,11 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added external audit-chain hash anchoring checkpoint (`GET /api/audit/anchor`) and audited
+subject-access export (`GET /api/compliance/dsar/{subject}`), strictly omitting restricted
+departments outside the caller's membership and internal staff notes. Automated off-host WORM
+shipping is left to operators.
+
 Added split-pane bilingual knowledge article editing with translation-stale badges on
 `/knowledge`, live form preview pane in `/admin/catalogue`, and the language-parity compliance
 table on `/insight`. Browser tests used stand-ins.

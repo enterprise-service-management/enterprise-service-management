@@ -123,7 +123,7 @@ facilities, legal and IT).
 *Built: business-calendar SLAs with holidays and wait pausing, forced tenant RLS, restricted departments, case access inspector, hash-chained audit log, legal holds, opt-in retention/erasure, asset register with retirement and visible-case impact.*
 - [x] Operational Level Agreements (OLAs) tracking internal handoff targets per task department alongside employee-facing SLAs.
 - [x] Lightweight service-to-asset dependency relationships for multi-asset impact analysis (keeping a full CMDB out of scope, §2).
-- [ ] External audit-chain hash anchoring (tamper-evident tail protection, §12) and subject-access export (DSAR) tooling.
+- [x] External audit-chain hash anchoring checkpoint (`GET /api/audit/anchor`, §12) and subject-access export (`GET /api/compliance/dsar/{subject}`) tooling.
 - [ ] Encrypted storage for webhook signing secrets and optional field-level encryption (§12).
 
 ### Analytics & continuous improvement

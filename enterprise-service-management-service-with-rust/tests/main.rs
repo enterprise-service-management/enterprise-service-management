@@ -4294,3 +4294,88 @@ async fn active_offer_routes_secondary_language_cases_to_qualified_agents_via_sc
     assert_eq!(detail["assignee"], "delyth");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_anchor_and_dsar_export_respect_restricted_departments() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr_admin = w.who("helen", "acme", &["access=admin", "dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    assert_eq!(w.get(&it, "/api/audit/anchor").await.0, 403);
+    assert_eq!(w.get(&it, "/api/compliance/dsar/bob").await.0, 403);
+
+    let (_, anchor_before) = w.get(&admin, "/api/audit/anchor").await;
+    assert!(anchor_before["entries"].as_i64().unwrap() > 0);
+    let hash_before = anchor_before["tail_hash"].as_str().unwrap().to_owned();
+    assert!(!hash_before.is_empty());
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-req", "name": "IT Request", "department": "it"}),
+    )
+    .await;
+    let it_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-req", "subject": "Monitor arm"}),
+        )
+        .await;
+    w.ok(
+        &it,
+        &format!("/api/cases/{}/comments", it_case["id"].as_str().unwrap()),
+        json!({"body": "Internal staff note", "internal": true}),
+    )
+    .await;
+    w.ok(
+        &it,
+        &format!("/api/cases/{}/comments", it_case["id"].as_str().unwrap()),
+        json!({"body": "Ordered for you", "internal": false}),
+    )
+    .await;
+    w.ok(
+        &employee,
+        "/api/requests",
+        json!({"catalogue_key": "new-starter", "subject": "Private HR case", "form": {"name": "Bob"}}),
+    )
+    .await;
+
+    // Tail anchor advances with new audit entries.
+    let (_, anchor_after) = w.get(&admin, "/api/audit/anchor").await;
+    assert!(
+        anchor_after["last_seq"].as_i64().unwrap() > anchor_before["last_seq"].as_i64().unwrap()
+    );
+    assert_ne!(anchor_after["tail_hash"].as_str().unwrap(), hash_before);
+
+    // Outside admin DSAR export includes IT case (public comments only) and omits restricted HR case.
+    let (status, dsar) = w.get(&admin, "/api/compliance/dsar/bob").await;
+    assert_eq!(status, 200);
+    assert_eq!(dsar["cases"].as_array().unwrap().len(), 1);
+    assert_eq!(dsar["cases"][0]["subject"], "Monitor arm");
+    assert_eq!(
+        dsar["cases"][0]["public_comments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        dsar["cases"][0]["public_comments"][0]["body"],
+        "Ordered for you"
+    );
+    assert_eq!(dsar["omitted_restricted_cases"], 1);
+    assert!(!dsar.to_string().contains("Internal staff note"));
+    assert!(!dsar.to_string().contains("Private HR case"));
+
+    // HR administrator DSAR export includes both cases (0 omitted).
+    let (_, hr_dsar) = w.get(&hr_admin, "/api/compliance/dsar/bob").await;
+    assert_eq!(hr_dsar["cases"].as_array().unwrap().len(), 2);
+    assert_eq!(hr_dsar["omitted_restricted_cases"], 0);
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

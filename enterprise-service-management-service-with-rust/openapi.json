@@ -1938,6 +1938,46 @@
         }
       }
     },
+    "/api/audit/anchor": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "anchorAuditChain",
+        "summary": "Read the latest hash-chain tail checkpoint for external WORM anchoring",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/compliance/dsar/{subject}": {
+      "get": {
+        "tags": ["Audit"],
+        "operationId": "exportSubjectAccess",
+        "summary": "Export visible personal data for one data subject (DSAR)",
+        "description": "Administrator access required. Omits restricted-department cases unless the caller belongs to that department, and never exports internal staff notes.",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "maxLength": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/documents/extract": {
       "post": {
         "tags": ["Knowledge"],
