@@ -3,6 +3,7 @@ import {
   allowedProxyPath,
   crossSiteRefusal,
   forwardedRequestHeaders,
+  isAllowedChatHandoff,
   readBoundedBody,
   upstreamUrl,
 } from "../../src/lib/server/proxy-guard";
@@ -15,6 +16,7 @@ describe("proxy guard", () => {
       "scim/v2/Users",
       "api/channels/email",
       "api/Channels/slack/command",
+      "api/channels/teams/command",
       "api/../scim/v2/Users",
       "api/./cases",
       "api//channels/email",
@@ -24,6 +26,24 @@ describe("proxy guard", () => {
       "",
     ]) {
       expect(allowedProxyPath(path), path).toBe(false);
+    }
+  });
+  it("allows only POST api/channels/chat/handoff through the narrow handoff exception", () => {
+    expect(isAllowedChatHandoff("POST", "api/channels/chat/handoff")).toBe(
+      true,
+    );
+    expect(isAllowedChatHandoff("GET", "api/channels/chat/handoff")).toBe(
+      false,
+    );
+    for (const path of [
+      "api/channels/email",
+      "api/channels/slack/command",
+      "api/channels/teams/command",
+      "api/Channels/chat/handoff",
+      "api/channels/chat/handoff/extra",
+      "api/channels/chat/../email",
+    ]) {
+      expect(isAllowedChatHandoff("POST", path), path).toBe(false);
     }
   });
   it("encodes each segment again", () => {

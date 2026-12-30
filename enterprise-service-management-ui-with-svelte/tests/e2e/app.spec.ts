@@ -1083,6 +1083,22 @@ test("staff views the change calendar and an administrator adds a freeze window"
   ).toBeVisible();
 });
 
+test("an employee hands off a portal assistant conversation to a chat case", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/");
+  await page
+    .getByLabel("What do you need help with?")
+    .fill("Need help resetting my account password");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Hand off conversation to a case" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Open chat case" }).click();
+  await expect(page.getByText("Conversation handed off to")).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {

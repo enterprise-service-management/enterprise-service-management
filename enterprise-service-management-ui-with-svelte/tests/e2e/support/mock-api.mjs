@@ -681,6 +681,12 @@ http
       if (req.method === "POST" && url.pathname.endsWith("/presence")) {
         return send(200, { others: [] });
       }
+      if (
+        req.method === "POST" &&
+        url.pathname === "/api/channels/chat/handoff"
+      ) {
+        return send(200, { id, number: 1 });
+      }
       if (req.method === "POST" && url.pathname === "/api/cases/triage") {
         return send(200, {
           suggested_catalogue: {

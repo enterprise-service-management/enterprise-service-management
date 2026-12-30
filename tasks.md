@@ -23,27 +23,26 @@ implemented and tested:
 - Statutory multilingual parity support (`GET`/`PUT /api/languages`, bilingual KB fields with `translation_stale`, Active Offer language-skill auto-routing via SCIM 2.0 metadata, `k >= 5` suppressed `GET /api/analytics/language-parity`, and deterministic bilingual `en`/`cy`/`fr` thank-you detection on resolved email threads)
 - Multi-channel intake & collaboration: Slack (`create`/`status`/suggestions), Microsoft Teams outgoing webhook Adaptive Cards (`POST /api/channels/teams/command`), idempotent conversational chat handoff (`POST /api/channels/chat/handoff`), permission-safe `@username` mention notifications (`case.mentioned`), and portal natural-language front-door prefill
 - Signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, signed `POST /api/federation/inbound`, `/admin/federation` & case UI)
-- External system-of-record signed outbound connector registry & idempotent runs (`GET`/`POST`/`DELETE /api/connectors`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`)
+- External system-of-record signed outbound connector registry, idempotent run log, `/admin/connectors` UI, and background SSRF-safe HTTP delivery worker (`GET`/`POST`/`DELETE /api/connectors`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, `jobs::deliver_connector_runs`)
 - Caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, and `create_case` preserving forced RLS, `cases::load()`, rate limits, and audit logging
-- Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), optional AES-256-GCM at-rest secret encryption (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
+- Audit-chain tail anchor (`GET /api/audit/anchor` + `/audit` UI), restricted-safe audited DSAR export (`GET /api/compliance/dsar/{subject}` + `/audit` UI), optional AES-256-GCM at-rest secret encryption with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`, `POST /api/compliance/rotate-secrets`), and optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine endpoints
 - Extracted shared SvelteKit BFF package (`axa-sveltekit-bff@0.1.0` published on npm and consumed by ESM UI), procurement & assurance pack (`docs/assurance/`), governance guide (`docs/governance.md`), `sqlx` offline evaluation (`docs/sqlx-query-checking-evaluation.md`), sovereign deployment kits (`deploy/podman/`, `deploy/quadlet/`, `deploy/helm/esm/`), and zero-config enterprise identity & mail packs (`deploy/identity/`).
 
 Apply migrations `20261229000003_protect_associations.sql` through
-`20261230000015_status_notices.sql` with the service's `db migrate` before rollout.
+`20261230000016_connector_run_delivery.sql` with the service's `db migrate` before rollout.
 
-`PW_PORT=14593 make test` passed locally with 113 Rust tests (16 unit + 65 integration including
-the PostgreSQL restore drill + 2 OpenAPI + 30 domain), 141 UI unit tests and 39 Chromium tests
-(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes). Browser tests
-used stand-ins. Live UI-to-service edits, live external webhook/federation/connector delivery,
-live Slack/Teams/mail relays, live external MCP clients, live Entra ID / OIDC key rotation,
-non-Chromium browsers, live Kubernetes/Quadlet deployments, and a production upgrade remain
-unverified. No deployment or push was made.
+`PW_PORT=14593 make test` passed locally with 115 Rust tests (16 unit + 67 integration including
+the PostgreSQL restore drill + 2 OpenAPI + 30 domain), 142 UI unit tests and 45 Chromium tests
+(including narrow-screen `375×812` and axe WCAG 2.2 AA in light and dark modes across all 25
+routes). Browser tests used stand-ins. Live UI-to-service edits, live external
+webhook/federation/connector delivery, live Slack/Teams/mail relays, live external MCP clients,
+live Entra ID / OIDC key rotation, non-Chromium browsers, live Kubernetes/Quadlet deployments,
+and a production upgrade remain unverified. No deployment or push was made.
 
-**Remaining open items** are external/release/review work, companion admin UI polish for newer
-APIs, or explicitly gated design decisions:
+**Remaining open items** are external/release/review work or explicitly gated design decisions:
 - Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / load & failover tests
 - Held-back upstream updates (`axa` 0.32, Rust `1.101`, TypeScript 7, `axum-test` 22), GitHub Dependabot enablement, published container images/packages, and remaining Rust `axa`/Lily extraction
-- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), background HTTP dispatch for external connectors/federation, file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
+- Features gated on open product/security decisions or external infrastructure: pluggable tenant LLM adapter & AI triage/agentic actions (OQ-3), file attachments/OCR + malware scanning, `pgvector` semantic duplicate detection, and an in-process Graph/IMAP/SMTP mail worker.
 
 ## Review
 
@@ -124,7 +123,7 @@ facilities, legal and IT).
 - [x] Microsoft Teams intake webhook and Adaptive Card response (`POST /api/channels/teams/command`, HMAC-SHA256 verified, supporting `create`, `status` and suggestions; live Teams tenant untested).
 - [x] Slack case creation (`create <catalogue_key> <subject>`) and requester-scoped status-check (`status <number>`) commands alongside lexical suggestions (live Slack workspace untested).
 - [x] Natural-language "front door" request routing: suggest and pre-fill the matching catalogue item's subject and description from a free-text description on `/`.
-- [x] Conversational intake handoff to a case (`POST /api/channels/chat/handoff`, idempotent multi-turn transcript -> `chat` channel case; dedicated live chat widget UI still pending).
+- [x] Conversational intake handoff to a case (`POST /api/channels/chat/handoff`, idempotent multi-turn transcript -> `chat` channel case, with portal handoff widget on `/`).
 
 ### Service catalogs & structured routing
 *Built: unified active/inactive catalogue, conditional forms, first-match routing rules, four record kinds, approval chains with named approvers and cover.*

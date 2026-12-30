@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, messageOf } from "#lib/api/client.js";
+  import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type { Assistance, CatalogueItem } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { words } from "#lib/format.js";
@@ -12,6 +12,10 @@
   let thanked = $state(false);
   let problem = $state<string | null>(null);
   let busy = $state(false);
+  let transcript = $state<{ role: "user" | "assistant"; text: string }[]>([]);
+  let handoffKey = $state("");
+  let handoffCreated = $state<{ id: string; number: number } | null>(null);
+  const keys = submissionKeys();
 
   const groups = $derived(
     Object.entries(Object.groupBy(data.items, (i) => i.department_name)) as [
@@ -24,12 +28,56 @@
     event.preventDefault();
     busy = true;
     problem = null;
+    handoffCreated = null;
+    const text = message.trim();
     try {
-      answer = await api<Assistance>("/assist", {
+      const res = await api<Assistance>("/assist", {
         method: "POST",
-        body: { message },
+        body: { message: text },
       });
+      answer = res;
       thanked = false;
+      const summary =
+        res.articles.length > 0 || res.catalogue.length > 0
+          ? `Suggested ${res.articles.length} article(s) and ${res.catalogue.length} service(s).`
+          : "No matching articles or services found.";
+      transcript = [
+        ...transcript,
+        { role: "user", text },
+        { role: "assistant", text: summary },
+      ];
+      if (!handoffKey) {
+        handoffKey = res.catalogue[0]?.key ?? data.items[0]?.key ?? "";
+      }
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function handoffChat(event: SubmitEvent) {
+    event.preventDefault();
+    if (!handoffKey || transcript.length === 0) return;
+    busy = true;
+    problem = null;
+    try {
+      const firstUser =
+        transcript.find((t) => t.role === "user")?.text ?? "Chat request";
+      const body = {
+        catalogue_key: handoffKey,
+        subject: firstUser.slice(0, 120),
+        transcript,
+      };
+      handoffCreated = await api<{ id: string; number: number }>(
+        "/channels/chat/handoff",
+        {
+          method: "POST",
+          body,
+          idempotencyKey: keys.forBody("chat-handoff", body),
+        },
+      );
+      keys.finish("chat-handoff");
     } catch (e) {
       problem = messageOf(e);
     } finally {
@@ -128,6 +176,38 @@
             No, it did not help
           </button>
         </div>
+      {/if}
+      {#if data.items.length > 0 && transcript.length > 0}
+        <section class="card stack" aria-labelledby="chat-handoff-heading">
+          <h3 id="chat-handoff-heading">Hand off conversation to a case</h3>
+          <p class="muted">
+            Still need help? Open a case carrying your assistant conversation
+            transcript so you do not have to repeat yourself.
+          </p>
+          {#if handoffCreated}
+            <p role="status">
+              Conversation handed off to
+              <a href="/cases/{handoffCreated.id}">
+                Case {handoffCreated.number}
+              </a>.
+            </p>
+          {:else}
+            <form onsubmit={handoffChat} class="row">
+              <label class="field">
+                Service for handoff
+                <select required bind:value={handoffKey}>
+                  <option value="">Choose a service</option>
+                  {#each data.items as item (item.key)}
+                    <option value={item.key}>{item.name}</option>
+                  {/each}
+                </select>
+              </label>
+              <button type="submit" class="button" disabled={busy}>
+                Open chat case
+              </button>
+            </form>
+          {/if}
+        </section>
       {/if}
     {/if}
   </div>
