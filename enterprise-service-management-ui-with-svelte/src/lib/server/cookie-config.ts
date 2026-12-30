@@ -1,40 +1,18 @@
-// The cookie policy for a request, from this server's settings . The rules are in `cookie-policy.ts`.
+// The cookie policy for a request, from this server's settings via `@axa/sveltekit-bff/kit`.
 
 import * as env from "$app/env/private";
-import {
-  cookiePolicy,
-  ignoredOptInReason,
-  type CookiePolicy,
-  type CookieSettings,
-} from "./cookie-policy";
+import { createCookieHelpers } from "@axa/sveltekit-bff/kit";
 
-const settings: CookieSettings = {
-  ESM_ENV: env.ESM_ENV,
-  ESM_LOCAL_HTTP_COOKIES: env.ESM_LOCAL_HTTP_COOKIES,
-};
+const helpers = createCookieHelpers(
+  () => ({
+    env: env.ESM_ENV,
+    localHttpCookies: env.ESM_LOCAL_HTTP_COOKIES,
+  }),
+  {
+    envVarName: "ESM_ENV",
+    optInVarName: "ESM_LOCAL_HTTP_COOKIES",
+  },
+);
 
-let warned = false;
-
-/** The cookie names and the `Secure` attribute for a request to `url`. */
-export function cookiesFor(url: URL): CookiePolicy {
-  if (!warned) {
-    const why = ignoredOptInReason(url, settings);
-    if (why) {
-      warned = true;
-      console.warn(
-        `ESM_LOCAL_HTTP_COOKIES is set and was ignored: ${why}. The secure cookies are used.`,
-      );
-    }
-  }
-  return cookiePolicy(url, settings);
-}
-
-/** Attributes for `cookies.set` and `cookies.delete`: httpOnly, `Secure` unless the local-HTTP exception is in force. */
-export function cookieOptions(url: URL) {
-  return {
-    path: "/",
-    httpOnly: true,
-    secure: cookiesFor(url).secure,
-    sameSite: "lax",
-  } as const;
-}
+export const cookiesFor = helpers.cookiesFor;
+export const cookieOptions = helpers.cookieOptions;
