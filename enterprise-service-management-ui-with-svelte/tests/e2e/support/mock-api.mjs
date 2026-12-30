@@ -247,6 +247,45 @@ const gets = {
     ],
   },
   [`/api/cases/${id}/federation`]: { items: [] },
+  [`/api/cases/${id}/attachments`]: {
+    items: [
+      {
+        id: "att1",
+        filename: "network-log.txt",
+        content_type: "text/plain",
+        size_bytes: 128,
+        sha256: "abc123",
+        scan_status: "clean",
+        uploaded_by: "sam",
+        created_at: "2027-01-04T10:05:00Z",
+      },
+    ],
+  },
+  [`/api/cases/${id}/ai/actions`]: {
+    items: [
+      {
+        id: "act1",
+        tool: "set_priority",
+        arguments: { priority: "high" },
+        rationale: "Multiple staff impacted",
+        proposed_by: "sam",
+        status: "pending",
+        decided_by: null,
+        decided_at: null,
+        created_at: "2027-01-04T10:10:00Z",
+      },
+    ],
+  },
+  "/api/ai/policy": {
+    enabled: false,
+    provider_url: null,
+    model: "",
+    has_api_key: false,
+    allow_restricted: false,
+    allowed_tools: ["set_priority", "draft_kb"],
+    max_actions_per_day: 50,
+  },
+  "/api/settings/semantic": { enabled: false },
   "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
     {
@@ -1086,6 +1125,89 @@ http
           ],
           catalogue: [],
         });
+      }
+      if (url.pathname === `/api/cases/${id}/attachments`) {
+        const list = gets[`/api/cases/${id}/attachments`].items;
+        const created = {
+          id: `att-${list.length + 1}`,
+          filename: body.filename,
+          content_type: body.content_type,
+          size_bytes: 16,
+          sha256: "deadbeef",
+          scan_status: "clean",
+          uploaded_by: "ada",
+          created_at: "2027-01-04T11:00:00Z",
+        };
+        list.push(created);
+        return send(201, created);
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/attachments/")
+      ) {
+        const attId = url.pathname.slice("/api/attachments/".length);
+        gets[`/api/cases/${id}/attachments`].items = gets[
+          `/api/cases/${id}/attachments`
+        ].items.filter((a) => a.id !== attId);
+        return send(204, "");
+      }
+      if (url.pathname.endsWith("/ai/assist")) {
+        return send(200, {
+          mode: body.mode,
+          model: "sovereign-llm-v1",
+          output: "AI Summary: Employee requires replacement laptop.",
+        });
+      }
+      if (url.pathname === `/api/cases/${id}/ai/actions`) {
+        const list = gets[`/api/cases/${id}/ai/actions`].items;
+        const created = {
+          id: `act-${list.length + 1}`,
+          tool: body.tool,
+          arguments: body.arguments ?? {},
+          rationale: body.rationale ?? "",
+          proposed_by: "ada",
+          status: "pending",
+          decided_by: null,
+          decided_at: null,
+          created_at: "2027-01-04T11:05:00Z",
+        };
+        list.unshift(created);
+        return send(201, created);
+      }
+      if (
+        url.pathname.endsWith("/decide") &&
+        url.pathname.includes("/ai/actions/")
+      ) {
+        const parts = url.pathname.split("/");
+        const actionId = parts[parts.length - 2];
+        const target = gets[`/api/cases/${id}/ai/actions`].items.find(
+          (a) => a.id === actionId,
+        );
+        if (target) {
+          target.status = body.decision === "approve" ? "approved" : "rejected";
+          target.decided_by = "ada";
+        }
+        return send(200, {
+          id: actionId,
+          status: target?.status ?? "approved",
+        });
+      }
+      if (req.method === "PUT" && url.pathname === "/api/ai/policy") {
+        gets["/api/ai/policy"] = {
+          enabled: Boolean(body.enabled),
+          provider_url: body.provider_url ?? null,
+          model: body.model ?? "",
+          has_api_key:
+            Boolean(body.api_key) || gets["/api/ai/policy"].has_api_key,
+          allow_restricted: Boolean(body.allow_restricted),
+          allowed_tools: body.allowed_tools ?? [],
+          max_actions_per_day: Number(body.max_actions_per_day ?? 50),
+        };
+        return send(200, gets["/api/ai/policy"]);
+      }
+      if (req.method === "PUT" && url.pathname === "/api/settings/semantic") {
+        gets["/api/settings/semantic"] = { enabled: Boolean(body.enabled) };
+        return send(200, gets["/api/settings/semantic"]);
       }
       if (url.pathname === "/api/flows") {
         const list = gets["/api/flows"].items;

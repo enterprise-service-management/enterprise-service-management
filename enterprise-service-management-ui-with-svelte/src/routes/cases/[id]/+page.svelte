@@ -16,6 +16,8 @@
   } from "@lilydesignsystem/svelte-headless";
   import { api, messageOf, submissionKeys } from "#lib/api/client.js";
   import type {
+    AiActionProposal,
+    AttachmentMeta,
     CaseAccess,
     ChangeScheduleResult,
     FederatedLink,
@@ -118,9 +120,191 @@
     found.planned_end ? found.planned_end.slice(0, 16) : "",
   );
   let scheduleResult = $state<ChangeScheduleResult | null>(null);
+  let attachments = $state<AttachmentMeta[] | null>(null);
+  let attachmentsLoading = $state(false);
+  let attachmentFile = $state<File | null>(null);
+  let attachmentNotice = $state<string | null>(null);
+  let aiMode = $state<"summary" | "triage" | "draft_reply" | "draft_kb">(
+    "summary",
+  );
+  let aiOutput = $state<string | null>(null);
+  let aiActions = $state<AiActionProposal[] | null>(null);
+  let aiLoading = $state(false);
+  let aiTool = $state<"set_priority" | "comment_draft" | "draft_kb">(
+    "set_priority",
+  );
+  let aiPriorityArg = $state<Priority>("high");
+  let aiTextArg = $state("");
+  let aiTitleArg = $state("");
+  let aiRationale = $state("");
+  let aiNotice = $state<string | null>(null);
   const departmentMacros = $derived(
     data.macros.filter((m) => m.department === found.department),
   );
+
+  function toBase64(bytes: Uint8Array): string {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  async function loadAttachments(event?: Event) {
+    if (event && !(event.currentTarget as HTMLDetailsElement).open) return;
+    attachmentsLoading = true;
+    problem = null;
+    try {
+      const res = await api<{ items: AttachmentMeta[] }>(
+        `/cases/${found.id}/attachments`,
+      );
+      attachments = res.items ?? [];
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      attachmentsLoading = false;
+    }
+  }
+
+  function onAttachmentSelected(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    attachmentFile = input.files?.[0] ?? null;
+  }
+
+  async function uploadAttachment(event: SubmitEvent) {
+    event.preventDefault();
+    if (!attachmentFile) return;
+    busy = true;
+    problem = null;
+    attachmentNotice = null;
+    try {
+      const bytes = new Uint8Array(await attachmentFile.arrayBuffer());
+      const contentType = attachmentFile.type || "text/plain";
+      await api(`/cases/${found.id}/attachments`, {
+        method: "POST",
+        body: {
+          filename: attachmentFile.name,
+          content_type: contentType,
+          data_base64: toBase64(bytes),
+        },
+      });
+      attachmentNotice = `Uploaded "${attachmentFile.name}".`;
+      attachmentFile = null;
+      await loadAttachments();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeAttachment(id: string, filename: string) {
+    busy = true;
+    problem = null;
+    attachmentNotice = null;
+    try {
+      await api(`/attachments/${id}`, { method: "DELETE" });
+      attachmentNotice = `Deleted "${filename}".`;
+      await loadAttachments();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function loadAiActions(event?: Event) {
+    if (event && !(event.currentTarget as HTMLDetailsElement).open) return;
+    aiLoading = true;
+    problem = null;
+    try {
+      const res = await api<{ items: AiActionProposal[] }>(
+        `/cases/${found.id}/ai/actions`,
+      );
+      aiActions = res.items ?? [];
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      aiLoading = false;
+    }
+  }
+
+  async function runAiAssist(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    problem = null;
+    aiOutput = null;
+    try {
+      const res = await api<{ output: string }>(
+        `/cases/${found.id}/ai/assist`,
+        {
+          method: "POST",
+          body: { mode: aiMode },
+        },
+      );
+      aiOutput = res.output;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function proposeAiAction(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    problem = null;
+    aiNotice = null;
+    try {
+      const args =
+        aiTool === "set_priority"
+          ? { priority: aiPriorityArg }
+          : aiTool === "comment_draft"
+            ? { body: aiTextArg.trim(), internal: true }
+            : { title: aiTitleArg.trim(), body: aiTextArg.trim() };
+      await api(`/cases/${found.id}/ai/actions`, {
+        method: "POST",
+        body: {
+          tool: aiTool,
+          arguments: args,
+          rationale: aiRationale.trim(),
+        },
+      });
+      aiNotice = `Proposed "${aiTool}" — awaiting human approval.`;
+      aiRationale = "";
+      aiTextArg = "";
+      aiTitleArg = "";
+      await loadAiActions();
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function decideAiAction(
+    actionId: string,
+    decision: "approve" | "reject",
+  ) {
+    busy = true;
+    problem = null;
+    aiNotice = null;
+    try {
+      await api(`/cases/${found.id}/ai/actions/${actionId}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      aiNotice =
+        decision === "approve"
+          ? "AI action approved and applied."
+          : "AI action rejected.";
+      await Promise.all([loadAiActions(), invalidateAll()]);
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   function insertMention() {
     if (!mentionUser) return;
@@ -1588,6 +1772,175 @@
           <p class="muted">No similar visible cases found.</p>
         {/if}
       {/if}
+    </div>
+  </details>
+{/if}
+
+{#if found.can_work || (me && found.requester === me.sub)}
+  <details class="card" ontoggle={loadAttachments}>
+    <summary>Attachments</summary>
+    <div class="stack">
+      <p class="muted">
+        Allowed types: PDF, PNG, JPEG, WebP, plain text, CSV, DOCX, XLSX (up to
+        1.5 MiB). Checked by MIME allow-list, magic bytes, and malware scan.
+      </p>
+      {#if attachmentNotice}<p role="status">{attachmentNotice}</p>{/if}
+      {#if attachmentsLoading}
+        <p class="muted">Loading attachments…</p>
+      {:else if attachments && attachments.length > 0}
+        <ul>
+          {#each attachments as att (att.id)}
+            <li>
+              <a
+                href="/api/proxy/api/attachments/{att.id}"
+                download={att.filename}
+              >
+                {att.filename}
+              </a>
+              ({att.content_type}, {att.size_bytes} bytes, scan:
+              {att.scan_status})
+              {#if (me?.admin && found.can_work) || me?.sub === att.uploaded_by}
+                <button
+                  type="button"
+                  class="button"
+                  disabled={busy}
+                  aria-label="Delete attachment {att.filename}"
+                  onclick={() => removeAttachment(att.id, att.filename)}
+                >
+                  Delete
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {:else if attachments}
+        <p class="muted">No attachments yet.</p>
+      {/if}
+      <form onsubmit={uploadAttachment} class="row">
+        <label class="field">
+          Attach file
+          <input
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.docx,.xlsx"
+            onchange={onAttachmentSelected}
+          />
+        </label>
+        <button type="submit" class="button" disabled={busy || !attachmentFile}>
+          Upload attachment
+        </button>
+      </form>
+    </div>
+  </details>
+{/if}
+
+{#if found.can_work}
+  <details class="card" ontoggle={loadAiActions}>
+    <summary>AI assist &amp; guardrailed actions (opt-in)</summary>
+    <div class="stack">
+      <p class="muted">
+        Uses only the tenant's opt-in AI policy. Internal staff notes are never
+        sent; restricted cases stay excluded unless explicitly opted in. Every
+        agentic action requires human approval.
+      </p>
+      {#if aiNotice}<p role="status">{aiNotice}</p>{/if}
+      <form onsubmit={runAiAssist} class="row">
+        <label class="field">
+          Assistance mode
+          <select bind:value={aiMode}>
+            <option value="summary">Summarise case</option>
+            <option value="triage">Suggest triage</option>
+            <option value="draft_reply">Draft public reply</option>
+            <option value="draft_kb">Draft KB article</option>
+          </select>
+        </label>
+        <button type="submit" class="button" disabled={busy}>
+          Run AI assist
+        </button>
+      </form>
+      {#if aiOutput}
+        <div class="card">
+          <strong>AI draft output</strong>
+          <pre>{aiOutput}</pre>
+        </div>
+      {/if}
+
+      <h3>Guardrailed action proposals</h3>
+      {#if aiLoading}
+        <p class="muted">Loading proposals…</p>
+      {:else if aiActions && aiActions.length > 0}
+        <ul>
+          {#each aiActions as act (act.id)}
+            <li>
+              <strong>{words(act.tool)}</strong> — {words(act.status)}
+              {#if act.rationale}({act.rationale}){/if}
+              {#if act.status === "pending"}
+                <button
+                  type="button"
+                  class="button primary"
+                  disabled={busy}
+                  onclick={() => decideAiAction(act.id, "approve")}
+                >
+                  Approve {words(act.tool)}
+                </button>
+                <button
+                  type="button"
+                  class="button"
+                  disabled={busy}
+                  onclick={() => decideAiAction(act.id, "reject")}
+                >
+                  Reject {words(act.tool)}
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {:else if aiActions}
+        <p class="muted">No AI action proposals on this case.</p>
+      {/if}
+
+      <form onsubmit={proposeAiAction} class="stack">
+        <div class="row">
+          <label class="field">
+            Allow-listed tool
+            <select bind:value={aiTool}>
+              <option value="set_priority">Set priority</option>
+              <option value="comment_draft">Add internal comment draft</option>
+              <option value="draft_kb">Draft unpublished KB article</option>
+            </select>
+          </label>
+          {#if aiTool === "set_priority"}
+            <label class="field">
+              Target priority
+              <select bind:value={aiPriorityArg}>
+                {#each priorities as p (p)}
+                  <option value={p}>{words(p)}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          {#if aiTool === "draft_kb"}
+            <label class="field">
+              Draft article title
+              <input required bind:value={aiTitleArg} />
+            </label>
+          {/if}
+        </div>
+        {#if aiTool === "comment_draft" || aiTool === "draft_kb"}
+          <label class="field">
+            Draft content
+            <textarea rows="2" required bind:value={aiTextArg}></textarea>
+          </label>
+        {/if}
+        <label class="field">
+          Rationale (optional)
+          <input bind:value={aiRationale} />
+        </label>
+        <div>
+          <button type="submit" class="button" disabled={busy}>
+            Propose guardrailed action
+          </button>
+        </div>
+      </form>
     </div>
   </details>
 {/if}

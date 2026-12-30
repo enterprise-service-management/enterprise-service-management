@@ -1083,6 +1083,24 @@ test("staff views the change calendar and an administrator adds a freeze window"
   ).toBeVisible();
 });
 
+test("an agent manages attachments and approves an opt-in AI action on a case", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("Attachments", { exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "network-log.txt" }),
+  ).toBeVisible();
+  await page.getByText("AI assist & guardrailed actions (opt-in)").click();
+  await page.getByRole("button", { name: "Run AI assist" }).click();
+  await expect(
+    page.getByText("AI Summary: Employee requires replacement laptop."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Approve Set priority" }).click();
+  await expect(page.getByText("AI action approved and applied.")).toBeVisible();
+});
+
 test("an administrator authors and publishes a guided troubleshooting flow", async ({
   page,
 }) => {

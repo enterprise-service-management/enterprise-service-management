@@ -144,14 +144,14 @@ facilities, legal and IT).
 *Built: department-authored knowledge articles with editing and publish/unpublish controls, lexical deflection with feedback tracking.*
 - [x] Guided troubleshooting / interactive decision-tree self-service flows (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`, interactive runner on `/knowledge`, and `/admin/flows` visual flow editor).
 - [x] Article feedback ("did this article help?"), review-date reminders and stale-article queues for department authors.
-- [x] Attachment support for knowledge articles and cases (`GET`/`POST /api/cases/{id}/attachments`, `GET`/`POST /api/knowledge/{id}/attachments`, `GET`/`DELETE /api/attachments/{id}`, fail-closed MIME allow-list & magic-byte validation, EICAR check + optional ClamAV `INSTREAM` TCP hook `ESM_CLAMAV_ADDR`, cascade deletion on case erasure, and DSAR metadata export; live ClamAV daemon & case UI upload widget still pending).
+- [x] Attachment support for knowledge articles and cases (`GET`/`POST /api/cases/{id}/attachments`, `GET`/`POST /api/knowledge/{id}/attachments`, `GET`/`DELETE /api/attachments/{id}`, fail-closed MIME allow-list & magic-byte validation, EICAR check + optional ClamAV `INSTREAM` TCP hook `ESM_CLAMAV_ADDR`, cascade deletion on case erasure, DSAR metadata export, and Attachments panel on `/cases/[id]`; live ClamAV daemon untested).
 
 ### AI-powered triage, deflection & execution
 *Built: lexical assistant (no model call), regex-based document field extraction over pasted text.*
 - [x] Pluggable, tenant-owned LLM policy and OpenAI-compatible adapter (`GET`/`PUT /api/ai/policy`, OQ-3, default off, sealed API key with zero-downtime rotation, strictly excluding restricted cases unless `allow_restricted` is explicitly enabled).
 - [x] AI-assisted triage, summaries, reply drafting and KB drafting (`POST /api/cases/{id}/ai/assist` paired with local-first `POST /api/cases/triage` and opt-in local semantic duplicates; tested against a local mock OpenAI-compatible server — live external LLM providers untested).
 - [x] Document upload + field extraction for invoices and HR forms (`POST /api/documents/extract/upload` supporting `.txt`, `.csv`, pure-Rust text-stream `.pdf`, and optional SSRF-safe `ESM_OCR_URL` sidecar fallback for scanned PDFs/images, plus file upload form on `/documents`; live external OCR sidecar untested).
-- [x] Guardrailed agentic actions (`GET`/`POST /api/cases/{id}/ai/actions`, `POST /api/cases/{id}/ai/actions/{action_id}/decide` enforcing deterministic tool allow-lists, daily caps, caller-permission & restricted-department gates, human-in-the-loop approval execution, and ids-only audit logging; UI panel still pending).
+- [x] Guardrailed agentic actions (`GET`/`POST /api/cases/{id}/ai/actions`, `POST /api/cases/{id}/ai/actions/{action_id}/decide` enforcing deterministic tool allow-lists, daily caps, caller-permission & restricted-department gates, human-in-the-loop approval execution, ids-only audit logging, and approval panel on `/cases/[id]`).
 
 ### SLAs, governance & compliance
 *Built: business-calendar SLAs with holidays and wait pausing, forced tenant RLS, restricted departments, case access inspector, hash-chained audit log, legal holds, opt-in retention/erasure, asset register with retirement and visible-case impact.*

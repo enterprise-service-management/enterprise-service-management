@@ -401,6 +401,39 @@ export interface FlowNode {
   catalogue_key?: string | null;
 }
 
+export interface AttachmentMeta {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  scan_status: "clean" | "quarantined" | "unscanned";
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface AiPolicy {
+  enabled: boolean;
+  provider_url: string | null;
+  model: string;
+  has_api_key: boolean;
+  allow_restricted: boolean;
+  allowed_tools: string[];
+  max_actions_per_day: number;
+}
+
+export interface AiActionProposal {
+  id: string;
+  tool: "comment_draft" | "set_priority" | "assign_case" | "draft_kb";
+  arguments: Record<string, unknown>;
+  rationale: string;
+  proposed_by: string;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
 export interface GuidedFlow {
   id: string;
   key: string;
