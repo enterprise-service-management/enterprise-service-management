@@ -12,6 +12,7 @@ mod cases;
 mod channels;
 mod cover;
 mod email;
+mod federation;
 mod idempotency;
 mod insight;
 mod knowledge;
@@ -73,6 +74,7 @@ pub fn all() -> Vec<Routes> {
         insight::routes(),
         channels::routes(),
         email::routes(),
+        federation::routes(),
         scim::routes(),
     ]
 }

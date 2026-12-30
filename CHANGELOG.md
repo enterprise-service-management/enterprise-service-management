@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added signed cross-entity federation brokering (`GET`/`POST /api/federation/peers`, `DELETE /api/federation/peers/{id}`, `GET /api/cases/{id}/federation`, `POST /api/cases/{id}/federate`, and signed `POST /api/federation/inbound`) with `co_own`, `warm_transfer` (pauses local SLA clock), and `child` modes, strict forced PostgreSQL RLS, exclusion of internal notes, and explicit confirmation for restricted cases. Apply migration `20261230000006_federation_brokering.sql` before rollout. Automatic background HTTP push to remote instances and a federation admin UI screen are not built yet.
+
 Case updates that change nothing return 422 and leave the first response and targets alone. Concurrent edits from two browsers were not tested.
 
 Navigating to another case clears drafts. The case list restores filters with browser history. Tested with stand-ins in Chromium only.

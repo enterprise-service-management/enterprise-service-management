@@ -432,7 +432,7 @@ async fn resume_tasks(tx: &mut db::Tx, case: uuid::Uuid, key: Option<&str>) -> R
 
 /// What a caller may see of a case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Access {
+pub(super) enum Access {
     /// Everything; the caller raised it.
     Requester,
     /// Everything, and may work it.
@@ -444,7 +444,7 @@ enum Access {
 }
 
 /// The case and the caller's access, or `404`: an unseen case does not exist. `lock` holds the row.
-async fn load(
+pub(super) async fn load(
     tx: &mut db::Tx,
     caller: &Caller,
     case: uuid::Uuid,

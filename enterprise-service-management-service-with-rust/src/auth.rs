@@ -157,7 +157,9 @@ pub struct Gate {
 pub fn gate(auth: Auth) -> Arc<Gate> {
     let config = GuardConfig::new("case")
         // Verified by Slack's own request signature instead (routes::channels).
-        .public_path("/api/channels/slack/command");
+        .public_path("/api/channels/slack/command")
+        // Verified by per-tenant peer HMAC-SHA256 signature under forced RLS (routes::federation).
+        .public_path("/api/federation/inbound");
     Arc::new(Gate {
         guard: Guard::new(
             config,

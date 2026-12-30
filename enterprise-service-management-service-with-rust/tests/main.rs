@@ -4550,3 +4550,205 @@ async fn case_presence_and_sse_detect_agent_collisions_without_leaking_restricte
     assert!(!body.contains("Wifi issue"));
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn signed_federation_brokers_cases_across_tenants_without_weakening_rls_or_leaking_notes() {
+    let w = world().await;
+    w.set_up("acme").await;
+    w.set_up("globex").await;
+
+    let acme_admin = w.who("ada", "acme", &["access=admin"]);
+    let acme_it = w.who("ian", "acme", &["dept=it"]);
+    let acme_hr = w.who("hannah", "acme", &["dept=hr"]);
+    let acme_emp = w.who("bob", "acme", &[]);
+    let globex_admin = w.who("gina", "globex", &["access=admin"]);
+    let globex_it = w.who("greg", "globex", &["dept=it"]);
+
+    w.ok(
+        &acme_admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT help", "department": "it"}),
+    )
+    .await;
+    w.ok(
+        &globex_admin,
+        "/api/catalogue",
+        json!({"key": "shared-it", "name": "Shared IT", "department": "it"}),
+    )
+    .await;
+
+    // Register matching allow-listed peers with a shared secret.
+    let shared_secret = "shared-federation-secret-1234567890";
+    let peer_acme = w
+        .ok(
+            &acme_admin,
+            "/api/federation/peers",
+            json!({
+                "peer_key": "globex",
+                "name": "Globex Shared IT",
+                "remote_tenant": "globex",
+                "default_catalogue_key": "it-help",
+                "secret": shared_secret
+            }),
+        )
+        .await;
+    assert_eq!(peer_acme["secret"], shared_secret);
+    let peers = w.get(&acme_admin, "/api/federation/peers").await.1;
+    assert!(peers["items"][0].get("secret").is_none());
+
+    w.ok(
+        &globex_admin,
+        "/api/federation/peers",
+        json!({
+            "peer_key": "acme",
+            "name": "Acme Local Desk",
+            "remote_tenant": "acme",
+            "default_catalogue_key": "shared-it",
+            "secret": shared_secret
+        }),
+    )
+    .await;
+
+    // Restricted HR case requires explicit confirmation to federate.
+    let hr_case = w
+        .ok(
+            &acme_emp,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "Confidential starter", "form": {"name": "Al"}}),
+        )
+        .await;
+    let hr_id = hr_case["id"].as_str().unwrap();
+    assert_eq!(
+        w.post(
+            &acme_hr,
+            &format!("/api/cases/{hr_id}/federate"),
+            json!({"peer_key": "globex", "mode": "co_own"})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Create an IT case with both a public and an internal comment.
+    let case = w
+        .ok(
+            &acme_emp,
+            "/api/requests",
+            json!({"catalogue_key": "it-help", "subject": "Core switch outage", "description": "Building A offline"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+    w.ok(
+        &acme_it,
+        &format!("/api/cases/{case_id}/comments"),
+        json!({"body": "Public diagnostic info", "internal": false}),
+    )
+    .await;
+    w.ok(
+        &acme_it,
+        &format!("/api/cases/{case_id}/comments"),
+        json!({"body": "SECRET INTERNAL NOTE", "internal": true}),
+    )
+    .await;
+
+    // Warm-transfer to globex: local case pauses in 'waiting', internal note is excluded.
+    let fed = w
+        .ok(
+            &acme_it,
+            &format!("/api/cases/{case_id}/federate"),
+            json!({"peer_key": "globex", "mode": "warm_transfer"}),
+        )
+        .await;
+    let payload_raw = fed["payload_raw"].as_str().unwrap();
+    assert!(payload_raw.contains("Public diagnostic info"));
+    assert!(!payload_raw.contains("SECRET INTERNAL NOTE"));
+    let local_after = w.get(&acme_it, &format!("/api/cases/{case_id}")).await.1;
+    assert_eq!(local_after["status"], "waiting");
+
+    let headers = &fed["headers"];
+    let ts = headers["X-ESM-Federation-Timestamp"].as_str().unwrap();
+    let sig = headers["X-ESM-Federation-Signature"].as_str().unwrap();
+
+    // Tampered signature is refused with 401.
+    let bad = w
+        .server
+        .post("/api/federation/inbound")
+        .add_header("content-type", "application/json")
+        .add_header("x-esm-tenant", "globex")
+        .add_header("x-esm-peer", "acme")
+        .add_header("x-esm-federation-timestamp", ts)
+        .add_header(
+            "x-esm-federation-signature",
+            "v1=0000000000000000000000000000000000000000000000000000000000000000",
+        )
+        .bytes(payload_raw.as_bytes().to_vec().into())
+        .await;
+    assert_eq!(bad.status_code(), 401);
+
+    // Valid signed delivery creates a linked case inside globex under forced RLS.
+    let delivered = w
+        .server
+        .post("/api/federation/inbound")
+        .add_header("content-type", "application/json")
+        .add_header("x-esm-tenant", "globex")
+        .add_header("x-esm-peer", "acme")
+        .add_header("x-esm-federation-timestamp", ts)
+        .add_header("x-esm-federation-signature", sig)
+        .bytes(payload_raw.as_bytes().to_vec().into())
+        .await;
+    assert_eq!(delivered.status_code(), 201);
+    let created: Value = delivered.json();
+    assert_eq!(created["action"], "created");
+    let remote_case_id = created["case_id"].as_str().unwrap();
+
+    let remote_case = w
+        .get(&globex_it, &format!("/api/cases/{remote_case_id}"))
+        .await
+        .1;
+    assert_eq!(remote_case["subject"], "Core switch outage");
+    let remote_links = w
+        .get(
+            &globex_it,
+            &format!("/api/cases/{remote_case_id}/federation"),
+        )
+        .await
+        .1;
+    assert_eq!(remote_links["items"][0]["direction"], "inbound");
+    assert_eq!(remote_links["items"][0]["remote_tenant"], "acme");
+
+    // Re-delivering the same envelope idempotently updates the existing case rather than duplicating.
+    let synced = w
+        .server
+        .post("/api/federation/inbound")
+        .add_header("content-type", "application/json")
+        .add_header("x-esm-tenant", "globex")
+        .add_header("x-esm-peer", "acme")
+        .add_header("x-esm-federation-timestamp", ts)
+        .add_header("x-esm-federation-signature", sig)
+        .bytes(payload_raw.as_bytes().to_vec().into())
+        .await;
+    assert_eq!(synced.status_code(), 200);
+    let synced_body: Value = synced.json();
+    assert_eq!(synced_body["action"], "updated");
+    assert_eq!(synced_body["case_id"], remote_case_id);
+
+    // Delete peer works for admin.
+    let peer_id = peer_acme["id"].as_str().unwrap();
+    let del = w
+        .server
+        .delete(&format!("/api/federation/peers/{peer_id}"))
+        .add_header("authorization", &acme_admin)
+        .await;
+    assert_eq!(del.status_code(), 204);
+
+    assert_eq!(
+        w.get(&acme_admin, "/api/audit/verify").await.1["intact"],
+        true
+    );
+    assert_eq!(
+        w.get(&globex_admin, "/api/audit/verify").await.1["intact"],
+        true
+    );
+    w.database.close().await;
+}

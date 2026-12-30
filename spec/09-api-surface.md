@@ -67,6 +67,9 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/replies/claim | originating gateway |
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
 | POST /api/channels/slack/command | Slack signature (`create <catalogue_key> <subject>`, `status <number>` for own requests, or lexical suggestions) |
+| GET, POST /api/federation/peers; DELETE /api/federation/peers/{id} | admin (allow-listed cross-entity peers; signing secret shown once) |
+| GET /api/cases/{id}/federation; POST /api/cases/{id}/federate | owning department agent (`404` if unseen; `co_own`, `warm_transfer` pauses local SLA, or `child`; excludes internal notes; requires `confirm_restricted: true` for restricted cases) |
+| POST /api/federation/inbound | per-tenant peer HMAC-SHA256 signature (`X-ESM-Tenant`, `X-ESM-Peer`, `X-ESM-Federation-Timestamp`, `X-ESM-Federation-Signature`); runs strictly under forced RLS and idempotently creates or syncs the local federated case |
 | GET, POST /scim/v2/Users | admin |
 | GET, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
 

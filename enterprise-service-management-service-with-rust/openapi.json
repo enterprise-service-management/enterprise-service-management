@@ -2629,6 +2629,176 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/api/federation/peers": {
+      "get": {
+        "tags": ["Federation"],
+        "operationId": "listFederationPeers",
+        "summary": "List configured federation peers without secrets",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": { "items": { "type": "array", "items": { "type": "object" } } }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Federation"],
+        "operationId": "createFederationPeer",
+        "summary": "Register an allow-listed federation peer and return its signing secret once",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["peer_key", "name", "remote_tenant", "default_catalogue_key"],
+                "properties": {
+                  "peer_key": { "type": "string" },
+                  "name": { "type": "string" },
+                  "remote_tenant": { "type": "string" },
+                  "default_catalogue_key": { "type": "string" },
+                  "endpoint_url": { "type": ["string", "null"] },
+                  "secret": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/federation/peers/{id}": {
+      "delete": {
+        "tags": ["Federation"],
+        "operationId": "deleteFederationPeer",
+        "summary": "Remove a federation peer",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Success without a response body" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/federation": {
+      "get": {
+        "tags": ["Federation"],
+        "operationId": "listCaseFederationLinks",
+        "summary": "List cross-entity federation links for a case",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": { "items": { "type": "array", "items": { "type": "object" } } }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/cases/{id}/federate": {
+      "post": {
+        "tags": ["Federation"],
+        "operationId": "federateCase",
+        "summary": "Create a signed cross-entity federation envelope (co-own, warm-transfer or child)",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["peer_key", "mode"],
+                "properties": {
+                  "peer_key": { "type": "string" },
+                  "mode": { "type": "string", "enum": ["co_own", "warm_transfer", "child"] },
+                  "note": { "type": ["string", "null"] },
+                  "confirm_restricted": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/federation/inbound": {
+      "post": {
+        "tags": ["Federation"],
+        "operationId": "receiveFederationEnvelope",
+        "summary": "Receive and verify a signed cross-entity federation envelope under forced RLS",
+        "security": [{ "federationSignature": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent sync update",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "201": {
+            "description": "Created local federated case",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -2643,6 +2813,12 @@
         "in": "header",
         "name": "X-Slack-Signature",
         "description": "Slack v0 request signature over the timestamp and raw command body."
+      },
+      "federationSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-ESM-Federation-Signature",
+        "description": "Per-tenant peer HMAC-SHA256 v1 signature over the timestamp and raw JSON envelope, paired with X-ESM-Tenant, X-ESM-Peer and X-ESM-Federation-Timestamp."
       }
     },
     "parameters": {

@@ -144,7 +144,7 @@ multi-entity and bilingual environments (see [§1](spec/01-purpose-and-vision.md
 - [x] Audit-ready language parity analytics: response and resolution time parity metrics by language (`GET /api/analytics/language-parity`) with small-group suppression (`k >= 5`).
 
 ### 2. Federated multi-entity architecture
-- [ ] Cross-entity ticket and change brokering protocol (signed, idempotent, opt-in allow-list between sovereign tenants or separate ESM instances — never weakening forced PostgreSQL RLS, OQ-6), excluding restricted internal notes by default.
+- [x] Cross-entity ticket and change brokering protocol (signed, idempotent, opt-in allow-list between sovereign tenants or separate ESM instances — never weakening forced PostgreSQL RLS, OQ-6), excluding restricted internal notes by default (`GET`/`POST /api/federation/peers`, `POST /api/cases/{id}/federate`, `POST /api/federation/inbound`; automatic HTTP push worker and admin UI still pending).
 - [ ] Zero-config enterprise directory & identity packs (shared regional Entra ID / Active Directory, national IdPs, and centralised mail gateway templates).
 
 ### 3. Operational safety & non-IT enterprise workflows
@@ -175,7 +175,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 - [ ] Evaluate `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the existing live PostgreSQL integration tests.
 
 ### Zero-friction directory, email & federated queue operations
-- [ ] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact).
+- [x] Federated warm-transfer, co-ownership and parent/child case splitting with synced status updates across entity boundaries (over signed brokering, keeping forced RLS intact; background HTTP push and UI controls still pending).
 - [ ] Built-in Microsoft Graph API and IMAP/SMTP mail worker reusing `domain/src/email.rs` (eliminating the need for a separate external mail gateway).
 - [x] Native SCIM 2.0 directory metadata mapping (`department`, `location`, `manager`, `preferredLanguage`, `languages`; live Entra ID/LDAP sync still unverified).
 - [x] Sovereign 15-minute Podman Compose quickstart ([deploy/podman/compose.sovereign.yaml](deploy/podman/compose.sovereign.yaml) and [deploy/podman/README.md](deploy/podman/README.md)) for sovereign on-prem VMs (never exposing bearer tokens to the browser; not yet tested against a live reverse proxy or Entra ID).
