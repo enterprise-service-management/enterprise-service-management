@@ -5096,3 +5096,89 @@ async fn chat_handoff_creates_case_from_transcript_with_idempotency() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn fallback_default_sla_applies_without_dept_policy_and_low_csat_queues_ids_only_webhook() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    // Configure tenant fallback default SLA for normal priority (no IT department SLA set).
+    assert_eq!(
+        w.server
+            .put("/api/sla-policies/defaults")
+            .add_header("authorization", &admin)
+            .json(&json!({
+                "priority": "normal",
+                "response_minutes": 60,
+                "resolve_minutes": 240
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    let defaults = w.get(&admin, "/api/sla-policies/defaults").await.1;
+    assert_eq!(defaults.as_array().unwrap().len(), 1);
+    assert_eq!(defaults[0]["resolve_minutes"], 240);
+
+    // Register a webhook subscribed to low CSAT alerts.
+    w.ok(
+        &admin,
+        "/api/webhooks",
+        json!({"url": "https://hooks.example.org/csat", "events": ["case.satisfaction.low"]}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-help", "name": "IT help", "department": "it"}),
+    )
+    .await;
+
+    // Opening a case in IT with no department SLA gets targets from default_sla_policies.
+    let created = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-help", "subject": "Monitor flicker"}),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap();
+    let detail = w.get(&it, &format!("/api/cases/{id}")).await.1;
+    assert!(detail["response_due"].is_string());
+    assert!(detail["resolve_due"].is_string());
+
+    // Resolve and submit a low rating (2); verify ids-only outbox event is queued (no rating value).
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{id}"))
+            .add_header("authorization", &it)
+            .json(&json!({"status": "resolved"}))
+            .await
+            .status_code(),
+        200
+    );
+    w.ok(
+        &employee,
+        &format!("/api/cases/{id}/satisfaction"),
+        json!({"rating": 2}),
+    )
+    .await;
+
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let outbox: Vec<(String, Value)> =
+        sqlx::query_as("SELECT kind, payload FROM outbox WHERE kind = 'case.satisfaction.low'")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    drop(tx);
+    assert_eq!(outbox.len(), 1);
+    assert_eq!(outbox[0].1["case_id"], id);
+    assert!(outbox[0].1.get("rating").is_none());
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

@@ -272,16 +272,28 @@ async fn ola_deadline(
     Ok(Some(due.to_string()))
 }
 
-/// Sets the response and resolution targets from the policy for the case's department and priority,
-/// counted from `from`. No policy, no target.
+/// Sets the response and resolution targets from the department+priority policy, falling back
+/// to the tenant's `default_sla_policies` row for that priority when none is configured.
 async fn set_targets(tx: &mut db::Tx, case: uuid::Uuid, from: Timestamp) -> Result<()> {
-    let policy: Option<Value> = sqlx::query_scalar(
+    let dept_policy: Option<Value> = sqlx::query_scalar(
         "SELECT to_jsonb(p) FROM sla_policies p JOIN cases c ON c.department_id = p.department_id \
          AND c.priority = p.priority WHERE c.id = $1",
     )
     .bind(case)
     .fetch_optional(&mut **tx)
     .await?;
+    let policy = match dept_policy {
+        Some(p) => Some(p),
+        None => {
+            sqlx::query_scalar(
+                "SELECT to_jsonb(p) FROM default_sla_policies p JOIN cases c ON c.priority = p.priority \
+                 WHERE c.id = $1",
+            )
+            .bind(case)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+    };
     let paused: i32 = sqlx::query_scalar("SELECT paused_minutes FROM cases WHERE id = $1")
         .bind(case)
         .fetch_one(&mut **tx)
@@ -376,10 +388,12 @@ async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &s
 /// spent waiting.
 async fn resume(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     let waiting: Option<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('since', c.waiting_since, 'now', now(), 'calendar', p.calendar, \
+        "SELECT jsonb_build_object('since', c.waiting_since, 'now', now(), 'calendar', coalesce(p.calendar, dp.calendar), \
            'response', CASE WHEN c.first_response_at IS NULL AND c.response_due > c.waiting_since THEN c.response_due END, \
            'resolve', CASE WHEN c.resolve_due > c.waiting_since THEN c.resolve_due END) \
-         FROM cases c LEFT JOIN sla_policies p ON p.department_id = c.department_id AND p.priority = c.priority \
+         FROM cases c \
+         LEFT JOIN sla_policies p ON p.department_id = c.department_id AND p.priority = c.priority \
+         LEFT JOIN default_sla_policies dp ON dp.priority = c.priority \
          WHERE c.id = $1 AND c.waiting_since IS NOT NULL",
     )
     .bind(case)
@@ -756,6 +770,15 @@ async fn record_satisfaction(
         json!({}),
     )
     .await?;
+    // Low-CSAT recovery hook: publishes an ids-only webhook event (never the numeric score).
+    if input.rating <= 2 {
+        jobs::publish(
+            &mut tx,
+            "case.satisfaction.low",
+            &json!({"case_id": case, "number": found["number"]}),
+        )
+        .await?;
+    }
     tx.commit().await?;
     format::empty_json()
 }

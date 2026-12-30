@@ -30,7 +30,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/starter-packs; POST /api/starter-packs/{key}/apply | admin; idempotent installer for built-in department starter packs (`it`, `hr`, `facilities`, `finance`, `legal`) |
 | GET, POST /api/schedules; DELETE /api/schedules/{id}; POST /api/schedules/run | admin (recurring service requests and one-off expiry triggers; also run automatically by the background worker using `FOR UPDATE SKIP LOCKED`) |
 | GET, POST /api/catalogue; DELETE /api/catalogue/{key} | any; admin (`GET ?all=true`, with inactive items: admin; `DELETE` requires department membership when restricted and refuses items with cases with 422) |
-| GET, PUT /api/sla-policies | any; admin |
+| GET, PUT /api/sla-policies; GET, PUT /api/sla-policies/defaults | any; admin (department+priority policies plus tenant-level fallback defaults per priority) |
 | GET, PUT /api/ola-policies | any; admin (internal task handoff targets per task department and priority) |
 | GET, POST /api/assets; PUT /api/assets/{id} | staff; admin (`GET ?all=true`, with retired assets: admin) |
 | GET /api/assets/{id}/cases | staff (visible cases attached to this asset, up to 200, `404` if asset unknown) |

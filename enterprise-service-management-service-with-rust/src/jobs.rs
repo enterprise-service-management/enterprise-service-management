@@ -75,8 +75,9 @@ pub async fn escalate(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usi
     let mut tx = db::begin(pool, tenant).await?;
     let cases: Vec<Value> = db::rows(
         &mut tx,
-        "SELECT to_jsonb(c) || jsonb_build_object('warn_percent', coalesce(p.warn_percent, 80)) FROM cases c \
+        "SELECT to_jsonb(c) || jsonb_build_object('warn_percent', coalesce(p.warn_percent, dp.warn_percent, 80)) FROM cases c \
          LEFT JOIN sla_policies p ON p.department_id = c.department_id AND p.priority = c.priority \
+         LEFT JOIN default_sla_policies dp ON dp.priority = c.priority \
          WHERE c.status IN ('new', 'in_progress') AND (c.response_due IS NOT NULL OR c.resolve_due IS NOT NULL)",
         &[],
     )

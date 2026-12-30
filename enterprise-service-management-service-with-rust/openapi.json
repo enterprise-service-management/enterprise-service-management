@@ -2707,6 +2707,61 @@
         }
       }
     },
+    "/api/sla-policies/defaults": {
+      "get": {
+        "tags": ["SLA"],
+        "operationId": "listDefaultSlaPolicies",
+        "summary": "List tenant-level fallback default SLA policies",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "type": "object" } }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["SLA"],
+        "operationId": "saveDefaultSlaPolicy",
+        "summary": "Create or update a tenant-level fallback default SLA policy for a priority",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["priority", "response_minutes", "resolve_minutes"],
+                "properties": {
+                  "priority": { "$ref": "#/components/schemas/Priority" },
+                  "response_minutes": { "type": "integer", "minimum": 0 },
+                  "resolve_minutes": { "type": "integer", "minimum": 0 },
+                  "warn_percent": { "type": "integer", "minimum": 1, "maximum": 99 },
+                  "calendar": { "oneOf": [{ "$ref": "#/components/schemas/Calendar" }, { "type": "null" }] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/flows": {
       "get": {
         "tags": ["Knowledge"],

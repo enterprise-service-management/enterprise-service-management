@@ -25,6 +25,10 @@ pub(super) fn routes() -> Routes {
         .add("/catalogue", get(catalogue).post(put_item))
         .add("/catalogue/{key}", delete(remove_item))
         .add("/sla-policies", get(policies).put(put_policy))
+        .add(
+            "/sla-policies/defaults",
+            get(default_policies).put(put_default_policy),
+        )
         .add("/ola-policies", get(ola_policies).put(put_ola_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
@@ -465,6 +469,62 @@ async fn put_policy(
     .execute(&mut *tx)
     .await?;
     audit::record(&mut tx, &caller.sub, "sla.saved", &p.department, json!({"priority": p.priority.as_str(), "response_minutes": p.response_minutes, "resolve_minutes": p.resolve_minutes})).await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn default_policies(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(
+        &ctx,
+        &caller,
+        "SELECT to_jsonb(p) - 'tenant' FROM default_sla_policies p ORDER BY p.priority",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultPolicyInput {
+    priority: Priority,
+    response_minutes: u32,
+    resolve_minutes: u32,
+    #[serde(default = "eighty")]
+    warn_percent: u8,
+    calendar: Option<Calendar>,
+}
+
+async fn put_default_policy(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(p): Json<DefaultPolicyInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    for minutes in [p.response_minutes, p.resolve_minutes] {
+        if let Err(why) = sla::due(jiff::Timestamp::now(), minutes, p.calendar.as_ref()) {
+            return invalid(why);
+        }
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    sqlx::query(
+        "INSERT INTO default_sla_policies (priority, response_minutes, resolve_minutes, warn_percent, calendar) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant, priority) DO UPDATE SET \
+         response_minutes = $2, resolve_minutes = $3, warn_percent = $4, calendar = $5",
+    )
+    .bind(p.priority.as_str())
+    .bind(i32::try_from(p.response_minutes).unwrap_or(i32::MAX))
+    .bind(i32::try_from(p.resolve_minutes).unwrap_or(i32::MAX))
+    .bind(i32::from(p.warn_percent))
+    .bind(p.calendar.as_ref().map(sqlx::types::Json))
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "sla.default_saved",
+        p.priority.as_str(),
+        json!({"priority": p.priority.as_str(), "response_minutes": p.response_minutes, "resolve_minutes": p.resolve_minutes}),
+    )
+    .await?;
     tx.commit().await?;
     format::empty_json()
 }
@@ -961,9 +1021,10 @@ async fn webhooks(State(ctx): State<AppContext>, caller: Caller) -> Result<Respo
 }
 
 /// The events a webhook may ask for.
-const EVENTS: [&str; 5] = [
+const EVENTS: [&str; 6] = [
     "case.created",
     "case.status_changed",
+    "case.satisfaction.low",
     "task.completed",
     "sla.escalated",
     "approval.decided",

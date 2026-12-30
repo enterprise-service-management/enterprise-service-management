@@ -90,10 +90,10 @@ remain unverified. No deployment or push was made.
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
 
 *Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
-- [ ] Tenant-level fallback default SLA policy so cases never slip through unconfigured department/priority gaps.
+- [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation; admin UI editor still pending).
 - [ ] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar.
 - [ ] Reusable agent runbooks (operational step checklists with optional approval gates, attachable to incidents and changes with audit trails).
-- [ ] Low-CSAT (`<= 2`) escalation hook (automated department-lead inbox alert / webhook without exposing individual scores in analytics).
+- [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
 - [ ] Local-first similar-case & solution suggestions (PostgreSQL `tsvector` over visible resolved cases under forced RLS, zero external LLM call).
 - [ ] Asset `maintenance_mode` flag, register filters (site, kind, retired, maintenance) and inbound Intune / RMM asset-sync connector (integrating endpoint tools rather than rebuilding MDM/RMM).
