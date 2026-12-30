@@ -147,7 +147,7 @@ facilities, legal and IT).
 *Built: lexical assistant (no model call), regex-based document field extraction over pasted text.*
 - [ ] Pluggable, tenant-owned LLM policy and adapter (OQ-3), strictly excluding restricted cases unless explicitly opted in.
 - [ ] AI-assisted triage (suggested queue, priority, kind and duplicate detection) and agent response/KB drafting.
-- [ ] Document upload + OCR extraction for invoices and HR forms (replacing paste-only text extraction).
+- [x] Document upload + field extraction for invoices and HR forms (`POST /api/documents/extract/upload` supporting `.txt`, `.csv`, pure-Rust text-stream `.pdf`, and optional SSRF-safe `ESM_OCR_URL` sidecar fallback for scanned PDFs/images, plus file upload form on `/documents`; live external OCR sidecar untested).
 - [ ] Guardrailed agentic actions: deterministic tool allow-lists, spending/scope caps, caller-permission enforcement, human-in-the-loop approval gates and full audit logging.
 
 ### SLAs, governance & compliance

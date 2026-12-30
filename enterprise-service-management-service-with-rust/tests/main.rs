@@ -7246,3 +7246,82 @@ async fn attachments_enforce_visibility_malware_checks_erasure_and_dsar() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn document_upload_extracts_pdf_and_csv_fields_without_storing_files() {
+    use base64::Engine as _;
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+
+    // Non-staff is refused.
+    assert_eq!(
+        w.post(
+            &employee,
+            "/api/documents/extract/upload",
+            json!({"filename": "inv.txt", "content_type": "text/plain", "data_base64": b64(b"Invoice No: INV-1")})
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Valid text-stream PDF extracts invoice fields cleanly.
+    let pdf = b"%PDF-1.4\nBT\n(Invoice No: INV-7744) Tj\n(Date: 2027-03-01) Tj\n(Total due: GBP 880.50) Tj\nET\n";
+    let (st, res) = w
+        .post(
+            &it,
+            "/api/documents/extract/upload",
+            json!({"filename": "march-invoice.pdf", "content_type": "application/pdf", "data_base64": b64(pdf)}),
+        )
+        .await;
+    assert_eq!(st, 200);
+    assert_eq!(res["source"], "pdf");
+    let fields = res["fields"].as_array().unwrap();
+    assert!(
+        fields
+            .iter()
+            .any(|f| f["field"] == "invoice_number" && f["value"] == "INV-7744")
+    );
+    assert!(
+        fields
+            .iter()
+            .any(|f| f["field"] == "total" && f["value"] == "GBP 880.50")
+    );
+
+    // Fake PDF header is refused with 422.
+    assert_eq!(
+        w.post(
+            &it,
+            "/api/documents/extract/upload",
+            json!({"filename": "bad.pdf", "content_type": "application/pdf", "data_base64": b64(b"not pdf")})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Plain CSV HR form extracts starter details.
+    let csv = b"Starter name: Clara Evans\nStart date: 2027-04-01\nEmail: clara@example.org\n";
+    let (st_csv, csv_res) = w
+        .post(
+            &it,
+            "/api/documents/extract/upload",
+            json!({"filename": "starter.csv", "content_type": "text/csv", "data_base64": b64(csv)}),
+        )
+        .await;
+    assert_eq!(st_csv, 200);
+    assert_eq!(csv_res["source"], "text");
+    assert!(
+        csv_res["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["field"] == "employee_name" && f["value"] == "Clara Evans")
+    );
+    w.database.close().await;
+}

@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added staff document upload extraction (`POST /api/documents/extract/upload` supporting UTF-8 `.txt`/`.csv`, pure-Rust PDF literal text-stream extraction via `domain::extract::extract_pdf_text`, and optional SSRF-safe `ESM_OCR_URL` sidecar fallback for scanned PDFs/images, discarding uploaded bytes immediately) and a file-upload form on `/documents`. Live external OCR sidecars remain untested; browser tests used stand-ins.
+
 Added tenant-isolated case and knowledge article attachments (`GET`/`POST /api/cases/{id}/attachments`, `GET`/`POST /api/knowledge/{id}/attachments`, `GET`/`DELETE /api/attachments/{id}`) with fail-closed MIME allow-list, magic-byte verification, built-in EICAR rejection, optional ClamAV `INSTREAM` TCP scanning (`ESM_CLAMAV_ADDR`), safe download headers (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`), automatic cascade deletion on case erasure, DSAR metadata export, and BFF header relay. Apply migration `20261230000019_attachments.sql` before rollout. ClamAV scanning was tested against an in-process mock TCP responder; live ClamAV daemon and attachment upload UI on `/cases/[id]` remain unbuilt/untested.
 
 Added the `/admin/flows` visual guided troubleshooting flow editor (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`) allowing department staff and administrators to author, edit, publish, and delete acyclic decision-tree flows. Browser tests used stand-ins.

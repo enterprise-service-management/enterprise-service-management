@@ -38,6 +38,56 @@ static PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 /// The longest text read.
 pub const MAX_TEXT: usize = 100_000;
 
+/// Extracts literal text strings (`(...)`) from uncompressed PDF text blocks (`BT ... ET`),
+/// joining text objects with newlines so line-based extractors can read invoice/HR fields
+/// without requiring an external OCR service.
+#[must_use]
+pub fn extract_pdf_text(bytes: &[u8]) -> String {
+    let mut lines = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'(' {
+            i += 1;
+            let mut depth = 1_usize;
+            let mut buf = Vec::new();
+            while i < bytes.len() && depth > 0 {
+                match bytes[i] {
+                    b'\\' if i + 1 < bytes.len() => {
+                        i += 1;
+                        match bytes[i] {
+                            b'n' => buf.push(b'\n'),
+                            b'r' => buf.push(b'\r'),
+                            b't' => buf.push(b'\t'),
+                            other => buf.push(other),
+                        }
+                    }
+                    b'(' => {
+                        depth += 1;
+                        buf.push(b'(');
+                    }
+                    b')' => {
+                        depth -= 1;
+                        if depth > 0 {
+                            buf.push(b')');
+                        }
+                    }
+                    b => buf.push(b),
+                }
+                i += 1;
+            }
+            if let Ok(s) = String::from_utf8(buf) {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    lines.push(trimmed.to_owned());
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    lines.join("\n")
+}
+
 /// The first value of each field in `text`.
 #[must_use]
 pub fn extract(text: &str) -> Vec<Found> {
@@ -75,5 +125,16 @@ mod tests {
     #[test]
     fn every_pattern_compiles() {
         assert_eq!(PATTERNS.len(), 8);
+    }
+
+    #[test]
+    fn extracts_literal_text_streams_from_pdf() {
+        let pdf = b"%PDF-1.4\n1 0 obj\n<< /Length 90 >>\nstream\nBT\n(Invoice No: INV-9910) Tj\n(Date: 2027-02-14) Tj\n(Total due: GBP 450.00) Tj\nET\nendstream\nendobj\n";
+        let text = extract_pdf_text(pdf);
+        let got = extract(&text);
+        let value = |f: &str| got.iter().find(|x| x.field == f).map(|x| x.value.as_str());
+        assert_eq!(value("invoice_number"), Some("INV-9910"));
+        assert_eq!(value("invoice_date"), Some("2027-02-14"));
+        assert_eq!(value("total"), Some("GBP 450.00"));
     }
 }

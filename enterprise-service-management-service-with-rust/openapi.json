@@ -2614,6 +2614,40 @@
         }
       }
     },
+    "/api/documents/extract/upload": {
+      "post": {
+        "tags": ["Knowledge"],
+        "operationId": "extractUploadedDocument",
+        "summary": "Extract fields from an uploaded text, CSV, or PDF document (optional ESM_OCR_URL for scanned files)",
+        "description": "Staff only. Uploaded bytes are discarded immediately and never stored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["filename", "content_type", "data_base64"],
+                "properties": {
+                  "filename": { "type": "string", "maxLength": 200 },
+                  "content_type": { "type": "string" },
+                  "data_base64": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted fields",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/documents/extract": {
       "post": {
         "tags": ["Knowledge"],

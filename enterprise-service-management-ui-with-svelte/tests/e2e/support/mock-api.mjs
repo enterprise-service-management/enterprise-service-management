@@ -1122,6 +1122,13 @@ http
           fields: [{ field: "invoice_number", value: "INV-1", line: 1 }],
         });
       }
+      if (url.pathname === "/api/documents/extract/upload") {
+        return send(200, {
+          source: "pdf",
+          extracted_chars: 48,
+          fields: [{ field: "invoice_number", value: "INV-UPLOAD-9", line: 1 }],
+        });
+      }
       return send(200, {});
     });
   })

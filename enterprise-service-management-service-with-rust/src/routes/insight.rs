@@ -28,6 +28,7 @@ pub(super) fn routes() -> Routes {
         .add("/compliance/dsar/{subject}", get(dsar_export))
         .add("/compliance/rotate-secrets", post(rotate_secrets))
         .add("/documents/extract", post(documents))
+        .add("/documents/extract/upload", post(documents_upload))
 }
 
 fn staff(caller: &Caller) -> Result<()> {
@@ -483,4 +484,148 @@ async fn documents(caller: Caller, Json(doc): Json<Document>) -> Result<Response
         return invalid("the document is too long");
     }
     format::json(json!({"fields": extract::extract(&doc.text)}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentUpload {
+    filename: String,
+    content_type: String,
+    data_base64: String,
+}
+
+async fn call_ocr_sidecar(
+    url: &str,
+    filename: &str,
+    content_type: &str,
+    data_base64: &str,
+) -> std::result::Result<String, String> {
+    let client = axa::http_client::Client::builder()
+        .https_only(false)
+        .max_redirects(0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client
+        .post(url)
+        .map_err(|e| e.to_string())?
+        .header("content-type", "application/json")
+        .body(
+            json!({
+                "filename": filename,
+                "content_type": content_type,
+                "data_base64": data_base64,
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let ok = response.error_for_status().map_err(|e| e.to_string())?;
+    let body: Value = ok.json().await.map_err(|e| e.to_string())?;
+    body["text"]
+        .as_str()
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| "OCR sidecar did not return a text field".to_owned())
+}
+
+async fn extract_uploaded_text(
+    filename: &str,
+    content_type: &str,
+    data_base64: &str,
+    bytes: Vec<u8>,
+) -> Result<(&'static str, String)> {
+    match content_type {
+        "text/plain" | "text/csv" => {
+            let s = String::from_utf8(bytes).map_err(|_| {
+                Error::CustomError(
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    axa::error::ErrorDetail::new("invalid", "text/csv upload must be valid UTF-8"),
+                )
+            })?;
+            Ok(("text", s))
+        }
+        "application/pdf" => {
+            if !bytes.starts_with(b"%PDF-") {
+                return invalid("PDF upload must start with %PDF- header");
+            }
+            let extracted = extract::extract_pdf_text(&bytes);
+            if extracted.trim().is_empty()
+                && let Ok(ocr_url) = std::env::var("ESM_OCR_URL")
+                && !ocr_url.trim().is_empty()
+            {
+                let ocr_text =
+                    call_ocr_sidecar(ocr_url.trim(), filename, content_type, data_base64)
+                        .await
+                        .map_err(|why| {
+                            tracing::warn!(%why, "OCR sidecar failed");
+                            Error::CustomError(
+                                axum::http::StatusCode::BAD_GATEWAY,
+                                axa::error::ErrorDetail::new("ocr_failed", "OCR sidecar failed"),
+                            )
+                        })?;
+                Ok(("ocr", ocr_text))
+            } else {
+                Ok(("pdf", extracted))
+            }
+        }
+        "image/png" | "image/jpeg" | "image/webp" => {
+            let Some(ocr_url) = std::env::var("ESM_OCR_URL")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+            else {
+                return invalid(
+                    "image OCR requires ESM_OCR_URL to be configured; upload a text, CSV, or text-based PDF",
+                );
+            };
+            let ocr_text = call_ocr_sidecar(&ocr_url, filename, content_type, data_base64)
+                .await
+                .map_err(|why| {
+                    tracing::warn!(%why, "OCR sidecar failed");
+                    Error::CustomError(
+                        axum::http::StatusCode::BAD_GATEWAY,
+                        axa::error::ErrorDetail::new("ocr_failed", "OCR sidecar failed"),
+                    )
+                })?;
+            Ok(("ocr", ocr_text))
+        }
+        _ => invalid(
+            "unsupported content_type; allowed: text/plain, text/csv, application/pdf, or images with ESM_OCR_URL",
+        ),
+    }
+}
+
+/// Extracts fields from an uploaded text, CSV, or PDF document (with optional `ESM_OCR_URL`
+/// sidecar fallback for scanned PDFs/images). Bytes are discarded immediately and never stored.
+async fn documents_upload(caller: Caller, Json(doc): Json<DocumentUpload>) -> Result<Response> {
+    use base64::Engine as _;
+
+    staff(&caller)?;
+    let filename = doc.filename.trim();
+    if filename.is_empty() || filename.len() > 200 {
+        return invalid("filename is required (at most 200 characters)");
+    }
+    let content_type = doc.content_type.trim().to_ascii_lowercase();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(doc.data_base64.trim())
+        .map_err(|_| {
+            Error::CustomError(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                axa::error::ErrorDetail::new("invalid", "data_base64 is not valid base64"),
+            )
+        })?;
+    if bytes.is_empty() || bytes.len() > 1_500_000 {
+        return invalid("document upload must be between 1 byte and 1.5 MiB");
+    }
+    let (source, mut text) =
+        extract_uploaded_text(filename, &content_type, &doc.data_base64, bytes).await?;
+    if text.len() > extract::MAX_TEXT {
+        text.truncate(text.floor_char_boundary(extract::MAX_TEXT));
+    }
+    let extracted_chars = text.chars().count();
+    format::json(json!({
+        "source": source,
+        "extracted_chars": extracted_chars,
+        "fields": extract::extract(&text),
+    }))
 }
