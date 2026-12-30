@@ -87,7 +87,15 @@
         <ul>
           {#each answer.catalogue as item (item.key)}
             <li>
-              <a href="/request/{encodeURIComponent(item.key)}">{item.name}</a>
+              <a
+                href="/request/{encodeURIComponent(
+                  item.key,
+                )}?subject={encodeURIComponent(
+                  message.trim().slice(0, 120),
+                )}&description={encodeURIComponent(message.trim())}"
+              >
+                {item.name}
+              </a>
               {item.description}
             </li>
           {/each}

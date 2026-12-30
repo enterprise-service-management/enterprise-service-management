@@ -65,7 +65,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/channels/email/raw?catalogue_key=… | mail gateway (`svc`), MIME bytes and `X-ESM-Sender` |
 | POST /api/channels/email/replies/claim | originating gateway |
 | POST /api/channels/email/replies/{id}/delivered | originating gateway |
-| POST /api/channels/slack/command | Slack signature |
+| POST /api/channels/slack/command | Slack signature (`create <catalogue_key> <subject>`, `status <number>` for own requests, or lexical suggestions) |
 | GET, POST /scim/v2/Users | admin |
 | GET, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
 

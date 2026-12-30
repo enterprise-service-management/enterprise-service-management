@@ -12,8 +12,10 @@
 
   let { data }: { data: PageData } = $props();
 
-  let subject = $state("");
-  let description = $state("");
+  // svelte-ignore state_referenced_locally
+  let subject = $state(data.prefill.subject);
+  // svelte-ignore state_referenced_locally
+  let description = $state(data.prefill.description);
   // svelte-ignore state_referenced_locally
   let values = $state<Values>(initialValues(data.item.form));
   let byField = $state<Record<string, string>>({});

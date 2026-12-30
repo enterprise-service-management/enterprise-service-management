@@ -92,9 +92,39 @@ fn slack_signed(secret: &str, timestamp: &str, body: &[u8], signature: &str, now
 struct Command {
     #[serde(default)]
     text: String,
+    #[serde(default)]
+    user_id: String,
+    #[serde(default)]
+    user_name: String,
 }
 
-/// A Slack slash command: answers with article and catalogue titles, visible only to the asker.
+#[derive(Debug, PartialEq, Eq)]
+enum SlackAction<'a> {
+    Create { key: &'a str, subject: &'a str },
+    Status(i64),
+    Suggest(&'a str),
+}
+
+fn parse_slack_command(text: &str) -> SlackAction<'_> {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix("create ") {
+        let mut parts = rest.trim().splitn(2, char::is_whitespace);
+        if let Some(key) = parts.next().filter(|k| !k.is_empty()) {
+            let subject = parts.next().map_or("", str::trim);
+            return SlackAction::Create { key, subject };
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix("status ")
+        && let Ok(num) = rest.trim().trim_start_matches('#').parse::<i64>()
+        && num > 0
+    {
+        return SlackAction::Status(num);
+    }
+    SlackAction::Suggest(trimmed)
+}
+
+/// A Slack slash command: supports `create <catalogue_key> <subject>`, `status <number>`
+/// (requester's own cases only), or lexical article & catalogue suggestions.
 /// Off unless `ESM_SLACK_SIGNING_SECRET` and `ESM_SLACK_TENANT` are set.
 async fn slack(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -> Result<Response> {
     let get = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
@@ -123,22 +153,81 @@ async fn slack(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
     }
     let command: Command = serde_urlencoded::from_bytes(&body).map_err(Error::wrap)?;
     let mut tx = db::begin(&ctx.db, &tenant).await?;
-    let (articles, items) = knowledge::suggest(&mut tx, &command.text).await?;
-    let lines: Vec<String> = articles
-        .iter()
-        .map(|a| format!("Article: {}", a["title"].as_str().unwrap_or_default()))
-        .chain(
-            items
+    let requester = slack_requester(&mut tx, &command.user_id, &command.user_name).await?;
+    let text = match parse_slack_command(&command.text) {
+        SlackAction::Create { key, subject } => {
+            let req = cases::Request {
+                catalogue_key: key.to_owned(),
+                subject: subject.to_owned(),
+                description: String::new(),
+                form: Map::new(),
+                language: None,
+            };
+            match cases::create(&mut tx, &requester, &requester, "slack", req).await {
+                Ok((_, number)) => {
+                    tx.commit().await?;
+                    format!("Created Case #{number}.")
+                }
+                Err(_) => format!(
+                    "Could not open '{key}' from Slack. Please submit it in the web portal if it requires form fields."
+                ),
+            }
+        }
+        SlackAction::Status(number) => {
+            let row: Option<(String, String)> = sqlx::query_as(
+                "SELECT status, priority FROM cases WHERE number = $1 AND requester = $2",
+            )
+            .bind(number)
+            .bind(&requester)
+            .fetch_optional(&mut *tx)
+            .await?;
+            match row {
+                Some((status, priority)) => {
+                    format!("Case #{number}: {status} ({priority} priority).")
+                }
+                None => format!("Case #{number} was not found in your requests."),
+            }
+        }
+        SlackAction::Suggest(query) => {
+            let (articles, items) = knowledge::suggest(&mut tx, query).await?;
+            let lines: Vec<String> = articles
                 .iter()
-                .map(|i| format!("Request: {}", i["name"].as_str().unwrap_or_default())),
-        )
-        .collect();
-    let text = if lines.is_empty() {
-        "Nothing found. Raise a request in the service portal.".to_string()
-    } else {
-        lines.join("\n")
+                .map(|a| format!("Article: {}", a["title"].as_str().unwrap_or_default()))
+                .chain(items.iter().map(|i| {
+                    format!(
+                        "Request: {} (key: {})",
+                        i["name"].as_str().unwrap_or_default(),
+                        i["key"].as_str().unwrap_or_default()
+                    )
+                }))
+                .collect();
+            if lines.is_empty() {
+                "Nothing found. Raise a request in the service portal.".to_string()
+            } else {
+                lines.join("\n")
+            }
+        }
     };
     format::json(json!({"response_type": "ephemeral", "text": text}))
+}
+
+async fn slack_requester(tx: &mut db::Tx, user_id: &str, user_name: &str) -> Result<String> {
+    if !user_name.trim().is_empty() {
+        let matched: Option<String> =
+            sqlx::query_scalar("SELECT user_name FROM users WHERE user_name = $1 AND active")
+                .bind(user_name.trim())
+                .fetch_optional(&mut **tx)
+                .await?;
+        if let Some(u) = matched {
+            return Ok(u);
+        }
+    }
+    let id = user_id.trim();
+    Ok(if id.is_empty() {
+        "slack:unknown".to_owned()
+    } else {
+        format!("slack:{id}")
+    })
 }
 
 #[cfg(test)]
@@ -165,5 +254,22 @@ mod tests {
         assert!(!slack_signed("t", "1000", b"text=hi", &sig, 1100));
         assert!(!slack_signed("s", "1000", b"text=ho", &sig, 1100));
         assert!(!slack_signed("s", "1000", b"text=hi", "v0=zz", 1100));
+    }
+
+    #[test]
+    fn slack_command_parses_create_status_and_suggestions() {
+        assert_eq!(
+            parse_slack_command("create it-incident VPN is down"),
+            SlackAction::Create {
+                key: "it-incident",
+                subject: "VPN is down"
+            }
+        );
+        assert_eq!(parse_slack_command("status #42"), SlackAction::Status(42));
+        assert_eq!(parse_slack_command("status 7"), SlackAction::Status(7));
+        assert_eq!(
+            parse_slack_command("reset my password"),
+            SlackAction::Suggest("reset my password")
+        );
     }
 }

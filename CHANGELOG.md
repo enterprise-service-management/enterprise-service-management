@@ -157,6 +157,11 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Extended Slack slash commands (`POST /api/channels/slack/command`) with `create <catalogue_key> <subject>`
+and requester-scoped `status <number>` commands, and wired the portal assistant's suggested
+catalogue links to pre-fill subject and description on `/request/[key]`. Live Slack workspace
+delivery was not tested; browser tests used stand-ins.
+
 Added scheduled recurring service requests and one-off contract/licence/right-to-work expiry
 triggers (`GET`/`POST /api/schedules`, `DELETE /api/schedules/{id}`, `POST /api/schedules/run`,
 and background `FOR UPDATE SKIP LOCKED` sweep in `jobs::spawn`). Apply migration
