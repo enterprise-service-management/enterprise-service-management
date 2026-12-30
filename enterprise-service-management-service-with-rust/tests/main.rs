@@ -6567,3 +6567,146 @@ async fn post_incident_review_spawns_linked_problem_and_attaches_pir_runbook() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn connector_background_worker_delivers_signed_runs_and_blocks_ssrf() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-acc", "name": "Account", "department": "it", "kind": "request"}),
+    )
+    .await;
+
+    // Spin up a local test HTTP receiver to verify signed envelope headers and body.
+    let received: std::sync::Arc<tokio::sync::Mutex<Vec<(String, String, String)>>> =
+        std::sync::Arc::default();
+    let sink = received.clone();
+    let receiver_app = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: String| {
+            let sink = sink.clone();
+            async move {
+                let sig = headers
+                    .get("x-esm-signature")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let ts = headers
+                    .get("x-esm-timestamp")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                sink.lock().await.push((ts, sig, body));
+                axum::http::StatusCode::OK
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let receiver_task = tokio::spawn(async move {
+        axum::serve(listener, receiver_app).await.unwrap();
+    });
+
+    let (_, conn) = w
+        .post(
+            &admin,
+            "/api/connectors",
+            json!({
+                "key": "idp-sync",
+                "name": "Local IdP Receiver",
+                "system_kind": "idp",
+                "endpoint_url": format!("http://{addr}/hook"),
+                "allowed_departments": ["it"]
+            }),
+        )
+        .await;
+    let secret = conn["secret"].as_str().unwrap().to_owned();
+
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-acc", "subject": "Provision SSO"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+
+    w.ok(
+        &it,
+        &format!("/api/cases/{case_id}/connectors/idp-sync/run"),
+        json!({
+            "action": "create_user",
+            "idempotency_key": "deliver-1",
+            "payload": {"group": "engineering"}
+        }),
+    )
+    .await;
+
+    // 1. Default SSRF-safe worker refuses loopback (0 delivered).
+    let blocked = jobs::deliver_connector_runs(&w.database.pool, "acme", true)
+        .await
+        .unwrap();
+    assert_eq!(blocked, 0);
+    assert!(received.lock().await.is_empty());
+
+    // Reset next_attempt_at so the controlled test transport can claim and deliver immediately.
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query("UPDATE connector_runs SET next_attempt_at = now() - interval '1 minute'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // 2. Deliver through HTTP to the local receiver and verify HMAC signature & status transition.
+    let http = reqwest::Client::new();
+    let delivered = jobs::deliver_connector_runs_with(&w.database.pool, "acme", move |item| {
+        let http = http.clone();
+        async move {
+            let res = http
+                .post(&item.endpoint_url)
+                .header("content-type", "application/json")
+                .header("x-esm-tenant", "acme")
+                .header("x-esm-connector", &item.connector_key)
+                .header("x-esm-timestamp", item.timestamp_secs.to_string())
+                .header("x-esm-signature", &item.signature)
+                .header("idempotency-key", &item.idempotency_key)
+                .body(item.body)
+                .send()
+                .await?;
+            res.error_for_status()?;
+            Ok(())
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(delivered, 1);
+
+    let got = received.lock().await;
+    assert_eq!(got.len(), 1);
+    let (ts, sig, body) = &got[0];
+    let expected = enterprise_service_management::routes::federation::sign_envelope(
+        &secret,
+        ts.parse::<i64>().unwrap(),
+        body.as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(sig, &expected);
+    assert!(body.contains("create_user"));
+
+    let runs = w
+        .get(&it, &format!("/api/cases/{case_id}/connectors/runs"))
+        .await
+        .1;
+    assert_eq!(runs["items"][0]["status"], "succeeded");
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+
+    receiver_task.abort();
+    w.database.close().await;
+}

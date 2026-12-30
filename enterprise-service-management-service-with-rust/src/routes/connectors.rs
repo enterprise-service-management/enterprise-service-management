@@ -312,11 +312,11 @@ async fn queue_signed_run(
         "idempotency_key": input.idempotency_key,
         "payload": input.payload,
     });
-    let body = serde_json::to_vec(&envelope).map_err(|e| Error::string(&e.to_string()))?;
-    let signature = sign_envelope(&opened, ts, &body)?;
+    let body = serde_json::to_string(&envelope).map_err(|e| Error::string(&e.to_string()))?;
+    let signature = sign_envelope(&opened, ts, body.as_bytes())?;
     let run_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO connector_runs (connector_id, case_id, idempotency_key, action, status, timestamp_secs, signature) \
-         VALUES ($1, $2, $3, $4, 'queued', $5, $6) RETURNING id",
+        "INSERT INTO connector_runs (connector_id, case_id, idempotency_key, action, status, timestamp_secs, signature, body) \
+         VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7) RETURNING id",
     )
     .bind(conn.id)
     .bind(case_id)
@@ -324,6 +324,7 @@ async fn queue_signed_run(
     .bind(action)
     .bind(ts)
     .bind(&signature)
+    .bind(&body)
     .fetch_one(&mut **tx)
     .await?;
     audit::record(

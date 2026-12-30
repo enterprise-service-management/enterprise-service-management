@@ -14,7 +14,7 @@ mod channels;
 mod connectors;
 mod cover;
 mod email;
-mod federation;
+pub mod federation;
 mod flows;
 mod idempotency;
 mod insight;

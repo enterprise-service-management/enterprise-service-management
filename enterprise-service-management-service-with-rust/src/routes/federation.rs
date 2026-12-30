@@ -48,7 +48,11 @@ fn generate_secret() -> Result<String> {
 }
 
 /// Computes `v1=<hex>` HMAC-SHA256 signature over `"{timestamp}:{body}"`.
-pub(crate) fn sign_envelope(secret: &str, timestamp: i64, body: &[u8]) -> Result<String> {
+///
+/// # Errors
+///
+/// Returns an error if the HMAC key cannot be initialized.
+pub fn sign_envelope(secret: &str, timestamp: i64, body: &[u8]) -> Result<String> {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes())
         .map_err(|e| Error::string(&e.to_string()))?;
     mac.update(timestamp.to_string().as_bytes());

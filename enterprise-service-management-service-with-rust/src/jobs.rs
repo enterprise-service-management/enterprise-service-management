@@ -47,6 +47,9 @@ pub fn spawn(pool: PgPool, production: bool) -> tokio::task::JoinHandle<()> {
                 if let Err(error) = deliver(&pool, &tenant, production).await {
                     tracing::warn!(%tenant, %error, "webhook delivery failed");
                 }
+                if let Err(error) = deliver_connector_runs(&pool, &tenant, production).await {
+                    tracing::warn!(%tenant, %error, "connector delivery failed");
+                }
             }
         }
     })
@@ -187,6 +190,173 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
         }
     }
     Ok(())
+}
+
+/// One claimed outbound connector delivery envelope ready to POST.
+#[derive(Debug, Clone)]
+pub struct ConnectorDelivery {
+    /// Run UUID.
+    pub id: uuid::Uuid,
+    /// Connector key.
+    pub connector_key: String,
+    /// Destination URL.
+    pub endpoint_url: String,
+    /// Idempotency key echoed in `Idempotency-Key`.
+    pub idempotency_key: String,
+    /// Signing timestamp (`X-ESM-Timestamp`).
+    pub timestamp_secs: i64,
+    /// `v1=<hex>` HMAC-SHA256 signature (`X-ESM-Signature`).
+    pub signature: String,
+    /// Exact JSON body signed by `signature`.
+    pub body: String,
+    /// Delivery attempt count after claiming.
+    pub attempts: i32,
+}
+
+/// Delivers queued external connector runs using the SSRF-safe HTTP client.
+///
+/// # Errors
+///
+/// When the database or HTTP client builder fails.
+pub async fn deliver_connector_runs(
+    pool: &PgPool,
+    tenant: &str,
+    production: bool,
+) -> Result<usize> {
+    let client = axa::http_client::Client::builder()
+        .https_only(production)
+        .max_redirects(0)
+        .build()
+        .map_err(axa::Error::wrap)?;
+    let tenant_owned = tenant.to_owned();
+    deliver_connector_runs_with(pool, tenant, move |item| {
+        let client = client.clone();
+        let tenant = tenant_owned.clone();
+        async move {
+            let response = client
+                .post(&item.endpoint_url)?
+                .header("content-type", "application/json")
+                .header("x-esm-tenant", &tenant)
+                .header("x-esm-connector", &item.connector_key)
+                .header("x-esm-timestamp", item.timestamp_secs.to_string())
+                .header("x-esm-signature", &item.signature)
+                .header("idempotency-key", &item.idempotency_key)
+                .body(item.body)
+                .send()
+                .await?;
+            response.error_for_status()?;
+            Ok(())
+        }
+    })
+    .await
+}
+
+/// Claims due `queued` connector runs under forced RLS (`FOR UPDATE SKIP LOCKED`) and dispatches
+/// them through `send`. Marks `succeeded` on success, retries up to 5 attempts, then marks `failed`.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn deliver_connector_runs_with<F, Fut>(
+    pool: &PgPool,
+    tenant: &str,
+    mut send: F,
+) -> Result<usize>
+where
+    F: FnMut(ConnectorDelivery) -> Fut,
+    Fut: std::future::Future<
+            Output = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>,
+        >,
+{
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: uuid::Uuid,
+        connector_key: String,
+        endpoint_url: String,
+        idempotency_key: String,
+        timestamp_secs: i64,
+        signature: String,
+        body: String,
+        attempts: i32,
+    }
+    let mut tx = db::begin(pool, tenant).await?;
+    let due: Vec<Row> = sqlx::query_as(
+        "WITH claimed AS ( \
+           UPDATE connector_runs \
+           SET attempts = attempts + 1, \
+               next_attempt_at = now() + make_interval(mins => least(attempts + 1, 30)) \
+           WHERE id IN ( \
+             SELECT r.id FROM connector_runs r JOIN connectors c ON c.id = r.connector_id \
+             WHERE r.status = 'queued' AND c.active AND r.attempts <= 5 AND r.next_attempt_at <= now() \
+             ORDER BY r.next_attempt_at LIMIT 20 FOR UPDATE OF r SKIP LOCKED \
+           ) RETURNING * \
+         ) \
+         SELECT cl.id, c.key AS connector_key, c.endpoint_url, cl.idempotency_key, \
+                cl.timestamp_secs, cl.signature, cl.body, cl.attempts \
+         FROM claimed cl JOIN connectors c ON c.id = cl.connector_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let mut delivered = 0_usize;
+    for row in due {
+        let id = row.id;
+        let key = row.connector_key.clone();
+        let attempts = row.attempts;
+        let outcome = send(ConnectorDelivery {
+            id,
+            connector_key: row.connector_key,
+            endpoint_url: row.endpoint_url,
+            idempotency_key: row.idempotency_key,
+            timestamp_secs: row.timestamp_secs,
+            signature: row.signature,
+            body: row.body,
+            attempts,
+        })
+        .await;
+        match outcome {
+            Ok(()) => {
+                let mut tx = db::begin(pool, tenant).await?;
+                sqlx::query(
+                    "UPDATE connector_runs SET status = 'succeeded', delivered_at = now() WHERE id = $1",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+                audit::record(
+                    &mut tx,
+                    "system",
+                    "connector.run_succeeded",
+                    &id.to_string(),
+                    json!({"connector_key": key}),
+                )
+                .await?;
+                tx.commit().await?;
+                delivered += 1;
+            }
+            Err(error) => {
+                tracing::warn!(run = %id, connector = %key, %error, "connector run delivery failed");
+                if attempts >= 5 {
+                    let mut tx = db::begin(pool, tenant).await?;
+                    sqlx::query("UPDATE connector_runs SET status = 'failed' WHERE id = $1")
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
+                    audit::record(
+                        &mut tx,
+                        "system",
+                        "connector.run_failed",
+                        &id.to_string(),
+                        json!({"connector_key": key, "attempts": attempts}),
+                    )
+                    .await?;
+                    tx.commit().await?;
+                }
+            }
+        }
+    }
+    Ok(delivered)
 }
 
 /// Remove expired admission counters and retry receipts. Expiration is also

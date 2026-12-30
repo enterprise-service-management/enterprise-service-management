@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added background SSRF-safe HTTP delivery worker for queued external connector runs (`jobs::deliver_connector_runs`, using `FOR UPDATE SKIP LOCKED`, exponential backoff, HMAC-SHA256 `X-ESM-Signature` / `Idempotency-Key` headers, and ids-only `connector.run_succeeded` / `connector.run_failed` audit events). Apply migration `20261230000016_connector_run_delivery.sql` before rollout. Tested against a local loopback receiver and SSRF refusal; live external HRIS/ERP/iPaaS delivery remains unverified.
+
 Added the `/changes` Change Calendar & Freeze-Window management screen (`GET /api/changes/calendar`, `POST`/`DELETE /api/change-freezes`) linked from the top navigation menu for staff and administrators. Browser tests used stand-ins.
 
 Added `/admin/runbooks` operational runbook authoring UI (`GET`/`POST`/`DELETE /api/runbooks`) and `/admin/connectors` external system-of-record connector management UI (`GET`/`POST`/`DELETE /api/connectors`, with one-time signing secret display). Browser tests used stand-ins.
