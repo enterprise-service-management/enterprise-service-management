@@ -682,6 +682,82 @@
         }
       }
     },
+    "/api/assets/{id}/dependencies": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listAssetDependencies",
+        "summary": "List direct upstream and downstream dependencies of an asset",
+        "description": "Staff or administrator access required.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "addAssetDependency",
+        "summary": "Add a directed dependency between two assets (acyclic)",
+        "description": "Administrator access required.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["depends_on"],
+                "properties": {
+                  "depends_on": { "type": "string", "format": "uuid" },
+                  "relation": {
+                    "type": "string",
+                    "enum": ["depends_on", "hosted_on", "powered_by", "connected_to"]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/assets/{id}/dependencies/{target}": {
+      "delete": {
+        "tags": ["Administration"],
+        "operationId": "removeAssetDependency",
+        "summary": "Remove a directed dependency between two assets",
+        "description": "Administrator access required.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/users": {
       "get": {
         "tags": ["Administration"],

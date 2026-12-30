@@ -4099,3 +4099,120 @@ async fn ola_policies_set_internal_task_targets_and_report_handoff_breaches() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn asset_dependencies_track_impact_and_refuse_cycles() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    let web = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "WEB-1", "name": "Portal Web", "kind": "service"}),
+        )
+        .await;
+    let db = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "DB-1", "name": "Primary DB", "kind": "database"}),
+        )
+        .await;
+    let ups = w
+        .ok(
+            &admin,
+            "/api/assets",
+            json!({"tag": "UPS-1", "name": "Room A UPS", "kind": "power"}),
+        )
+        .await;
+    let (web_id, db_id, ups_id) = (
+        web["id"].as_str().unwrap(),
+        db["id"].as_str().unwrap(),
+        ups["id"].as_str().unwrap(),
+    );
+
+    // Self-dependency and non-admin writes are refused.
+    assert_eq!(
+        w.post(
+            &admin,
+            &format!("/api/assets/{web_id}/dependencies"),
+            json!({"depends_on": web_id})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/assets/{web_id}/dependencies"),
+            json!({"depends_on": db_id})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        w.get(&employee, &format!("/api/assets/{web_id}/dependencies"))
+            .await
+            .0,
+        403
+    );
+
+    w.ok(
+        &admin,
+        &format!("/api/assets/{web_id}/dependencies"),
+        json!({"depends_on": db_id, "relation": "depends_on"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        &format!("/api/assets/{db_id}/dependencies"),
+        json!({"depends_on": ups_id, "relation": "powered_by"}),
+    )
+    .await;
+
+    // Transitive cycle UPS-1 -> WEB-1 is refused with 422.
+    assert_eq!(
+        w.post(
+            &admin,
+            &format!("/api/assets/{ups_id}/dependencies"),
+            json!({"depends_on": web_id})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // DB-1 sees WEB-1 depending on it and UPS-1 as its dependency.
+    let (status, deps) = w
+        .get(&it, &format!("/api/assets/{db_id}/dependencies"))
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(deps["depends_on"][0]["tag"], "UPS-1");
+    assert_eq!(deps["depends_on"][0]["relation"], "powered_by");
+    assert_eq!(deps["depended_on_by"][0]["tag"], "WEB-1");
+
+    // Admin removes the dependency cleanly.
+    assert_eq!(
+        w.server
+            .delete(&format!("/api/assets/{web_id}/dependencies/{db_id}"))
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(
+        w.get(&it, &format!("/api/assets/{db_id}/dependencies"))
+            .await
+            .1["depended_on_by"],
+        json!([])
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

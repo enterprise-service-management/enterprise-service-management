@@ -29,6 +29,14 @@ pub(super) fn routes() -> Routes {
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
         .add("/assets/{id}/cases", get(asset_cases))
+        .add(
+            "/assets/{id}/dependencies",
+            get(asset_dependencies).post(add_asset_dependency),
+        )
+        .add(
+            "/assets/{id}/dependencies/{target}",
+            delete(remove_asset_dependency),
+        )
         .add("/users", get(users))
         .add("/webhooks", get(webhooks).post(add_webhook))
         .add("/webhooks/{id}", put(edit_webhook).delete(remove_webhook))
@@ -734,6 +742,144 @@ async fn edit_asset(
         )
         .await?;
     }
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn asset_dependencies(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<Response> {
+    if caller.departments.is_empty() && !caller.admin {
+        return crate::auth::forbidden("staff only");
+    }
+    let id = parse_id(&id)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM assets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(Error::NotFound);
+    }
+    let depends_on: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', a.id, 'tag', a.tag, 'name', a.name, 'kind', a.kind, 'relation', d.relation) \
+         FROM asset_dependencies d JOIN assets a ON a.id = d.depends_on_id \
+         WHERE d.asset_id = $1 ORDER BY a.tag",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let depended_on_by: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id', a.id, 'tag', a.tag, 'name', a.name, 'kind', a.kind, 'relation', d.relation) \
+         FROM asset_dependencies d JOIN assets a ON a.id = d.asset_id \
+         WHERE d.depends_on_id = $1 ORDER BY a.tag",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    format::json(json!({"depends_on": depends_on, "depended_on_by": depended_on_by}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetDependencyInput {
+    depends_on: uuid::Uuid,
+    #[serde(default)]
+    relation: Option<String>,
+}
+
+async fn add_asset_dependency(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Json(input): Json<AssetDependencyInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let id = parse_id(&id)?;
+    if id == input.depends_on {
+        return invalid("an asset cannot depend on itself");
+    }
+    let relation = input.relation.as_deref().unwrap_or("depends_on");
+    if !matches!(
+        relation,
+        "depends_on" | "hosted_on" | "powered_by" | "connected_to"
+    ) {
+        return invalid("relation must be depends_on, hosted_on, powered_by or connected_to");
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let both_exist: i64 = sqlx::query_scalar("SELECT count(*) FROM assets WHERE id IN ($1, $2)")
+        .bind(id)
+        .bind(input.depends_on)
+        .fetch_one(&mut *tx)
+        .await?;
+    if both_exist != 2 {
+        return Err(Error::NotFound);
+    }
+    let cycle: bool = sqlx::query_scalar(
+        "WITH RECURSIVE walk(node) AS ( \
+           SELECT depends_on_id FROM asset_dependencies WHERE asset_id = $1 \
+           UNION \
+           SELECT d.depends_on_id FROM asset_dependencies d JOIN walk w ON d.asset_id = w.node \
+         ) SELECT EXISTS(SELECT 1 FROM walk WHERE node = $2)",
+    )
+    .bind(input.depends_on)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if cycle {
+        return invalid("dependency would create a cycle");
+    }
+    let added = sqlx::query(
+        "INSERT INTO asset_dependencies (asset_id, depends_on_id, relation) VALUES ($1, $2, $3) \
+         ON CONFLICT (tenant, asset_id, depends_on_id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(input.depends_on)
+    .bind(relation)
+    .execute(&mut *tx)
+    .await?;
+    if added.rows_affected() > 0 {
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "asset.dependency_added",
+            &id.to_string(),
+            json!({"depends_on": input.depends_on, "relation": relation}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn remove_asset_dependency(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path((id, target)): Path<(String, String)>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    let id = parse_id(&id)?;
+    let target = parse_id(&target)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let deleted =
+        sqlx::query("DELETE FROM asset_dependencies WHERE asset_id = $1 AND depends_on_id = $2")
+            .bind(id)
+            .bind(target)
+            .execute(&mut *tx)
+            .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "asset.dependency_removed",
+        &id.to_string(),
+        json!({"depends_on": target}),
+    )
+    .await?;
     tx.commit().await?;
     format::empty_json()
 }

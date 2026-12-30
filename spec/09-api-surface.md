@@ -33,6 +33,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, PUT /api/ola-policies | any; admin (internal task handoff targets per task department and priority) |
 | GET, POST /api/assets; PUT /api/assets/{id} | staff; admin (`GET ?all=true`, with retired assets: admin) |
 | GET /api/assets/{id}/cases | staff (visible cases attached to this asset, up to 200, `404` if asset unknown) |
+| GET, POST /api/assets/{id}/dependencies; DELETE /api/assets/{id}/dependencies/{target} | staff (`GET`); admin (`POST`/`DELETE`, acyclic dependency graph between assets) |
 | GET /api/users | staff (active provisioned `user_name` and `display_name`, ordered by display name then user name) |
 | GET, POST /api/webhooks; PUT, DELETE /api/webhooks/{id} | admin |
 | POST /api/requests | any |

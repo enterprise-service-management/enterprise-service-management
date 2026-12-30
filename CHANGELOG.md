@@ -157,6 +157,11 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added lightweight acyclic asset-to-asset dependency relationships
+(`GET`/`POST /api/assets/{id}/dependencies`, `DELETE /api/assets/{id}/dependencies/{target}`)
+for multi-asset upstream/downstream impact analysis. Apply migration
+`20261230000002_asset_dependencies.sql` before rollout. Production upgrade was not tested.
+
 Added Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`,
 OLA tracking in `/api/analytics/trends` handoffs, and OLA controls on `/admin/sla`) to track
 internal task-department handoff targets alongside employee-facing SLAs. Apply migration
