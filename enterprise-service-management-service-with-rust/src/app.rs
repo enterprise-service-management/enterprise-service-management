@@ -78,7 +78,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 server::shutdown_signal().await;
             } else {
                 let sign_on = auth::Auth::from_env().await?;
-                sign_on.spawn_key_refresh();
+                let _refresh = sign_on.spawn_key_refresh();
                 let app = router(&ctx, sign_on)?;
                 server::serve(app, &ctx.config.server).await?;
             }

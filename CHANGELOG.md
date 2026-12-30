@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Upgraded the Rust service to `axa 0.33.0` and `axa-test 0.24.0`, deleting `src/oidc.rs` (770 lines) and adopting `axa::oidc` (`OidcSettings`, `OidcVerifier`), `axa::paseto::Guard::with_verifier` multi-verifier dispatch, `axa::paseto::key_fetch` (`KeySetSource`, `load_verifier`, `spawn_key_refresh`, adding `ESM_PASETO_KEYS_FILE` support), `axa::postgres_sqlx::begin_with_role`, and `axa::environment::secret_from_env`.
+
 Added test-to-production declarative tenant configuration promotion (`GET /api/config/export`, `POST /api/config/import` with `dry_run` rollback preview and idempotent apply for languages, departments, workflows, catalogue items, SLA/default SLA/OLA policies, runbooks, and guided flows — strictly excluding cases, PII, and signing/API secrets). Tested cross-tenant UAT-to-prod promotion; admin UI screen remains optional future polish.
 
 Added atomic same-department duplicate case merge (`POST /api/cases/{id}/merge`) linking `duplicate_of`, recording cross-reference comments, closing the source case, enforcing deterministic lock ordering and `cases::load()` visibility, and auditing `case.merged`. UI button on `/cases/[id]` remains optional future polish.

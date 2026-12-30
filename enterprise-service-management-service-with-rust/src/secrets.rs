@@ -31,28 +31,21 @@ fn decode_key(raw: &str) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
-fn read_env_key(file_var: &str, raw_var: &str) -> Result<Option<[u8; 32]>> {
-    if let Ok(path) = std::env::var(file_var)
-        && !path.trim().is_empty()
-    {
-        let contents = std::fs::read_to_string(path.trim())
-            .map_err(|e| Error::string(&format!("cannot read {file_var}: {e}")))?;
-        return decode_key(&contents).map(Some);
-    }
-    if let Ok(raw) = std::env::var(raw_var)
-        && !raw.trim().is_empty()
-    {
-        return decode_key(&raw).map(Some);
-    }
-    Ok(None)
+fn read_env_key(raw_var: &str) -> Result<Option<[u8; 32]>> {
+    let Some(raw) =
+        axa::environment::secret_from_env(raw_var).map_err(|e| Error::string(&e.to_string()))?
+    else {
+        return Ok(None);
+    };
+    decode_key(&raw).map(Some)
 }
 
 fn configured_key() -> Result<Option<[u8; 32]>> {
-    read_env_key("ESM_SECRET_KEY_FILE", "ESM_SECRET_KEY")
+    read_env_key("ESM_SECRET_KEY")
 }
 
 fn configured_previous_key() -> Result<Option<[u8; 32]>> {
-    read_env_key("ESM_SECRET_KEY_PREVIOUS_FILE", "ESM_SECRET_KEY_PREVIOUS")
+    read_env_key("ESM_SECRET_KEY_PREVIOUS")
 }
 
 /// Seals `plaintext` using `key` and associated data `aad`.

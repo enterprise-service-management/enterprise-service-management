@@ -10,7 +10,7 @@ pub mod ip_allowlist;
 pub mod jobs;
 mod limits;
 pub mod mail_worker;
-pub mod oidc;
+pub use axa::oidc;
 pub mod routes;
 pub mod secrets;
 

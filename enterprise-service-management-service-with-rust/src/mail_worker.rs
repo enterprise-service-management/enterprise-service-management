@@ -39,13 +39,7 @@ impl GraphMailConfig {
         let tenant = get("ESM_GRAPH_TENANT")?;
         let mailbox = get("ESM_GRAPH_MAILBOX")?;
         let catalogue_key = get("ESM_GRAPH_CATALOGUE_KEY")?;
-        let bearer_token = get("ESM_GRAPH_TOKEN").or_else(|| {
-            let path = get("ESM_GRAPH_TOKEN_FILE")?;
-            std::fs::read_to_string(path)
-                .ok()
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty())
-        })?;
+        let bearer_token = axa::environment::secret_from_env("ESM_GRAPH_TOKEN").ok()??;
         let gateway_id = get("ESM_GRAPH_GATEWAY_ID").unwrap_or_else(|| "graph-worker".to_owned());
         let api_base = get("ESM_GRAPH_API_BASE")
             .unwrap_or_else(|| "https://graph.microsoft.com/v1.0".to_owned())

@@ -1,4 +1,8 @@
 //! Who is calling: a verified token, its tenant and departments (spec §7).
+//!
+//! Token verification (PASETO key loading/refresh + OIDC discovery/JWKS + multi-verifier
+//! dispatch) comes from `axa::paseto` and `axa::oidc`. This module layers ESM's optional
+//! CIDR IP allow-list and the tenant-scoped `Caller` extractor (SCIM active check & rate limits).
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -6,41 +10,30 @@ use authentication_verifier::{Claims, Policy, ReloadablePolicy, ReloadableVerifi
 use axa::{
     AppContext, Error,
     error::ErrorDetail,
-    paseto::{Guard, GuardConfig, Rejection, bearer_token, derive_action},
+    oidc::{OidcSettings, OidcVerifier},
+    paseto::{
+        Guard, GuardConfig, Rejection, derive_action,
+        key_fetch::{KeySetSource, load_verifier, spawn_key_refresh},
+    },
 };
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, StatusCode, request::Parts},
+    http::{StatusCode, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 
-use crate::{
-    ip_allowlist::AllowList,
-    oidc::{self, OidcVerifier},
-};
+use crate::ip_allowlist::AllowList;
 
 /// The audience the shared authentication service puts in every token.
 pub const DEFAULT_AUDIENCE: &str = "main-x-service";
 const DEFAULT_ISSUER: &str = "authentication-service";
 
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
-}
-
-/// Where the authentication service's published keys are fetched from, to follow rotation.
-#[derive(Debug, Clone)]
-struct KeySource {
-    url: String,
-    issuer: String,
-    audience: String,
-}
-
 /// Who may sign a token this service accepts: the shared authentication service (PASETO), a
 /// deployment's own `OpenID` Connect provider, or both. There is no switch to turn checking off.
 pub struct Auth {
     paseto: Arc<ReloadableVerifier>,
-    keys: Option<KeySource>,
+    key_source: Option<KeySetSource>,
     oidc: Option<Arc<OidcVerifier>>,
     allowlist: Option<Arc<AllowList>>,
 }
@@ -48,7 +41,7 @@ pub struct Auth {
 impl std::fmt::Debug for Auth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Auth")
-            .field("keys", &self.keys)
+            .field("key_source", &self.key_source)
             .field("oidc", &self.oidc)
             .field("allowlist", &self.allowlist)
             .finish_non_exhaustive()
@@ -59,7 +52,7 @@ impl From<Verifier> for Auth {
     fn from(verifier: Verifier) -> Self {
         Self {
             paseto: Arc::new(ReloadableVerifier::new(verifier)),
-            keys: None,
+            key_source: None,
             oidc: None,
             allowlist: None,
         }
@@ -81,51 +74,38 @@ impl Auth {
         self
     }
 
-    /// What the environment names: `ESM_PASETO_KEYS` or `ESM_PASETO_KEYS_URL` (with
-    /// `ESM_TOKEN_ISSUER` and `ESM_TOKEN_AUDIENCE`), and `ESM_OIDC_*`.
+    /// What the environment names: `ESM_PASETO_KEYS` / `ESM_PASETO_KEYS_FILE` /
+    /// `ESM_PASETO_KEYS_URL` (with `ESM_TOKEN_ISSUER` and `ESM_TOKEN_AUDIENCE`), and `ESM_OIDC_*`.
     ///
     /// # Errors
     ///
     /// With neither way of signing in configured, or either one invalid: the service does not
     /// start. A key set that cannot be fetched is invalid unless `ESM_PASETO_KEYS` is also set.
     pub async fn from_env() -> axa::Result<Self> {
-        let oidc = oidc::settings_from_lookup(env).map_err(|e| Error::string(&e))?;
-        let issuer = env("ESM_TOKEN_ISSUER").unwrap_or_else(|| DEFAULT_ISSUER.into());
-        let audience = env("ESM_TOKEN_AUDIENCE").unwrap_or_else(|| DEFAULT_AUDIENCE.into());
-        let inline = env("ESM_PASETO_KEYS");
-        let url = env("ESM_PASETO_KEYS_URL");
-        if inline.is_none() && url.is_none() && oidc.is_none() {
+        let oidc_settings =
+            OidcSettings::from_env("ESM").map_err(|e| Error::string(&e.to_string()))?;
+        let mut source = KeySetSource::from_env("ESM", DEFAULT_ISSUER, DEFAULT_AUDIENCE)
+            .map_err(|e| Error::string(&e.to_string()))?;
+        if source.inline_keys_json.is_none() && source.keys_url.is_none() && oidc_settings.is_none()
+        {
             return Err(Error::string(
-                "set ESM_PASETO_KEYS or ESM_PASETO_KEYS_URL, or ESM_OIDC_ISSUER",
+                "set ESM_PASETO_KEYS, ESM_PASETO_KEYS_FILE, ESM_PASETO_KEYS_URL, or ESM_OIDC_ISSUER",
             ));
         }
-        let parse = |text: &str| -> axa::Result<Verifier> {
-            let keys = serde_json::from_str(text)?;
-            Verifier::from_paseto_keys_value(&keys, &issuer, &audience).map_err(Error::wrap)
+        source.allow_empty_keys = oidc_settings.is_some();
+        let paseto = load_verifier(&source)
+            .await
+            .map_err(|e| Error::string(&e.to_string()))?;
+        let mut auth = Self {
+            paseto,
+            key_source: source.keys_url.is_some().then_some(source),
+            oidc: None,
+            allowlist: None,
         };
-        let fallback = inline.as_deref().map(parse).transpose()?;
-        let verifier = match (&url, fallback) {
-            (Some(url), fallback) => {
-                match Verifier::from_paseto_keys_url(url, &issuer, &audience).await {
-                    Ok(fetched) => fetched,
-                    Err(error) => {
-                        tracing::warn!(%error, "the published key set could not be fetched");
-                        fallback.ok_or_else(|| Error::wrap(error))?
-                    }
-                }
-            }
-            (None, Some(verifier)) => verifier,
-            // OpenID Connect only: an empty key set refuses every PASETO token.
-            (None, None) => parse(r#"{"keys":[]}"#)?,
-        };
-        let mut auth = Self::from(verifier);
-        auth.keys = url.map(|url| KeySource {
-            url,
-            issuer,
-            audience,
-        });
-        if let Some(settings) = oidc {
-            auth = auth.with_oidc(OidcVerifier::new(settings));
+        if let Some(settings) = oidc_settings {
+            let verifier =
+                OidcVerifier::new(settings).map_err(|e| Error::string(&e.to_string()))?;
+            auth = auth.with_oidc(verifier);
         }
         if let Some(list) = AllowList::from_env()? {
             auth = auth.with_ip_allowlist(list);
@@ -134,30 +114,18 @@ impl Auth {
     }
 
     /// Polls the published key set every `ESM_PASETO_KEYS_REFRESH_SECS` (an hour; `0` never).
-    pub fn spawn_key_refresh(&self) {
-        let Some(source) = self.keys.clone() else {
-            return;
-        };
-        let secs = env("ESM_PASETO_KEYS_REFRESH_SECS")
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(3600);
-        if secs == 0 {
-            return;
-        }
-        let holder = self.paseto.clone();
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(secs));
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                match Verifier::from_paseto_keys_url(&source.url, &source.issuer, &source.audience)
-                    .await
-                {
-                    Ok(fetched) => holder.store(fetched),
-                    Err(error) => tracing::warn!(%error, "key refresh failed; keeping the keys"),
-                }
-            }
-        });
+    /// Dropping or sending `true` on the returned shutdown sender stops the refresh task.
+    #[must_use]
+    pub fn spawn_key_refresh(
+        &self,
+    ) -> Option<(
+        tokio::sync::watch::Sender<bool>,
+        tokio::task::JoinHandle<()>,
+    )> {
+        let source = self.key_source.clone()?;
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let handle = spawn_key_refresh(self.paseto.clone(), source, rx)?;
+        Some((tx, handle))
     }
 }
 
@@ -165,11 +133,10 @@ impl Auth {
 #[derive(Debug)]
 pub struct Gate {
     guard: Guard,
-    oidc: Option<Arc<OidcVerifier>>,
     allowlist: Option<Arc<AllowList>>,
 }
 
-/// Builds the guard over every route.
+/// Builds the guard over every route, registering OIDC via `axa::paseto::Guard::with_verifier`.
 #[must_use]
 pub fn gate(auth: Auth) -> Arc<Gate> {
     let config = GuardConfig::new("case")
@@ -179,30 +146,18 @@ pub fn gate(auth: Auth) -> Arc<Gate> {
         .public_path("/api/channels/teams/command")
         // Verified by per-tenant peer HMAC-SHA256 signature under forced RLS (routes::federation).
         .public_path("/api/federation/inbound");
+    let mut guard = Guard::new(
+        config,
+        auth.paseto,
+        Arc::new(ReloadablePolicy::new(Policy::default_policy())),
+    );
+    if let Some(oidc) = auth.oidc {
+        guard = guard.with_verifier(oidc);
+    }
     Arc::new(Gate {
-        guard: Guard::new(
-            config,
-            auth.paseto,
-            Arc::new(ReloadablePolicy::new(Policy::default_policy())),
-        ),
-        oidc: auth.oidc,
+        guard,
         allowlist: auth.allowlist,
     })
-}
-
-impl Gate {
-    async fn claims(&self, headers: &HeaderMap) -> Result<Claims, Rejection> {
-        if let Some(oidc) = &self.oidc {
-            let token = bearer_token(headers)?;
-            if oidc::unverified_issuer(token).as_deref() == Some(oidc.issuer()) {
-                return oidc.verify(token).await.map_err(|error| {
-                    tracing::debug!(%error, "bearer token refused");
-                    Rejection(StatusCode::UNAUTHORIZED, "invalid token".into())
-                });
-            }
-        }
-        self.guard.claims(headers)
-    }
 }
 
 /// Verifies the bearer token and applies the policy; handlers find the [`Claims`] on the request.
@@ -226,7 +181,7 @@ pub async fn middleware(
         return next.run(request).await;
     }
     let action = derive_action(request.method(), path, gate.guard.config());
-    let claims = match gate.claims(request.headers()).await {
+    let claims = match gate.guard.verify_claims(request.headers()).await {
         Ok(claims) => claims,
         Err(rejection) => return rejection.into_response(),
     };

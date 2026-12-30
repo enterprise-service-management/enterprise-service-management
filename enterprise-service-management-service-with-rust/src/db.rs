@@ -7,21 +7,14 @@ use sqlx::{PgPool, Postgres, Transaction};
 /// A tenant's transaction.
 pub type Tx = Transaction<'static, Postgres>;
 
-/// Begins a transaction that can see and write only `tenant`'s rows.
+/// Begins a transaction that can see and write only `tenant`'s rows, via
+/// `axa::postgres_sqlx::begin_with_role`.
 ///
 /// # Errors
 ///
 /// When the database refuses.
 pub async fn begin(pool: &PgPool, tenant: &str) -> Result<Tx> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL ROLE esm_app")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("SELECT set_config('esm.tenant', $1, true)")
-        .bind(tenant)
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
+    Ok(axa::postgres_sqlx::begin_with_role(pool, "esm_app", &[("esm.tenant", tenant)]).await?)
 }
 
 /// The rows of `query` as a JSON array. `query` is one `SELECT` with every value bound.

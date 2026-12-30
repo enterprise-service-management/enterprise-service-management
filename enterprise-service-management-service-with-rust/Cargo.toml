@@ -23,12 +23,11 @@ repository.workspace = true
 
 [dependencies]
 enterprise-service-management-domain = { version = "0.1.0", path = "domain" }
-axa = { version = "0.31", features = ["postgres-sqlx", "paseto", "webhooks", "http-client"] }
+axa = { version = "0.33.0", features = ["postgres-sqlx", "paseto", "paseto-key-fetch", "oidc", "webhooks", "http-client"] }
 authentication-verifier = { version = "0.10.0", features = ["paseto", "fetch"] }
 axum = "0.8"
 aws-lc-rs = "1"
 futures-core = "0.3"
-jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 jiff = { version = "1", features = ["serde"] }
@@ -45,8 +44,9 @@ tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
-axa-test = { version = "0.22", features = ["paseto", "postgres-sqlx"] }
+axa-test = { version = "0.24.0", features = ["paseto", "postgres-sqlx"] }
 axum-test = "21"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

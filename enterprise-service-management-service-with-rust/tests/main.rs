@@ -865,7 +865,7 @@ Gc/gtIhTyl+CZJRNvIA6LLb3PfKHFbXDtr3foVOqWsbuncgcMXm+/vd7
 async fn an_openid_provider_signs_people_in_and_only_its_role_map_grants_anything() {
     const ISSUER: &str = "https://id.example.org/realm";
     let w = world().await;
-    let settings = oidc::settings_from_lookup(|name| match name {
+    let settings = oidc::OidcSettings::from_lookup("ESM", |name| match name {
         "ESM_OIDC_ISSUER" => Some(ISSUER.into()),
         "ESM_OIDC_AUDIENCES" => Some("esm".into()),
         "ESM_OIDC_ROLE_MAP" => {
@@ -882,7 +882,7 @@ async fn an_openid_provider_signs_people_in_and_only_its_role_map_grants_anythin
     }]}))
     .unwrap();
     let auth = Auth::from(w.keys.verifier("authentication-service", "main-x-service"))
-        .with_oidc(oidc::OidcVerifier::with_keys(settings, keys));
+        .with_oidc(oidc::OidcVerifier::with_keys(settings, keys).unwrap());
     w.set_up("acme").await;
     let server = TestServer::new(app::router(&w.context(), auth).unwrap());
     let me = async |token: &str| {
@@ -901,9 +901,12 @@ async fn an_openid_provider_signs_people_in_and_only_its_role_map_grants_anythin
     assert_eq!(value["tenant"], "acme");
     assert_eq!(value["departments"], json!(["it"]));
 
-    // A tenant claimed by the token itself counts for nothing.
-    let claiming = json!({"sub": "x", "tenant": "acme", "attrs": {"tenant": ["acme"]}});
+    // A tenant claimed by the token itself counts for nothing (role_map only).
+    let claiming = json!({"sub": "x", "email_verified": true, "tenant": "acme", "attrs": {"tenant": ["acme"]}});
     assert_eq!(me(&provider_token(ISSUER, &claiming)).await.0, 403);
+    // Missing email_verified is refused fail-closed with 401 when require_verified_email is true.
+    let unverified = json!({"sub": "x", "roles": ["acme-it"]});
+    assert_eq!(me(&provider_token(ISSUER, &unverified)).await.0, 401);
     // Another issuer is left to the PASETO verifier, which refuses it.
     assert_eq!(
         me(&provider_token("https://elsewhere.example", &person))
