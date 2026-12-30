@@ -107,7 +107,7 @@ APIs, or explicitly gated design decisions:
 *Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
 - [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation, with admin UI editor on `/admin/sla`).
 - [x] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar (tested in Chromium desktop and `375×812` mobile viewports with axe WCAG 2.2 AA).
-- [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates and audit trails; authoring UI still pending).
+- [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates, audit trails, `/admin/runbooks` authoring UI, and case apply panel).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
 - [x] Opt-in MCP (Model Context Protocol) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with caller bearer-token auth (`initialize`, `tools/list`, `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case` — strictly preserving forced RLS, restricted-case `404`s, rate limits and audit logging; live external MCP client untested).
 - [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes, with collapsible panel on `/cases/[id]`).
@@ -135,7 +135,7 @@ facilities, legal and IT).
 ### Cross-departmental workflow automation
 *Built: versioned cross-department DAG workflows with conditions, dependencies, pauseable task deadlines, signed outbound webhooks and SCIM user provisioning.*
 - [x] Starter, mover and leaver (SML) orchestration packs coordinating HR, identity provisioning, hardware assets and facilities access removal.
-- [x] External system-of-record connectors (HRIS, ERP, CRM, IdP, iPaaS) registry and signed idempotent run log (`GET`/`POST /api/connectors`, `DELETE /api/connectors/{id}`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, encrypted secrets, department allow-list, `confirm_restricted`, audited; background HTTP dispatch worker & admin UI still pending, OQ-4).
+- [x] External system-of-record connectors (HRIS, ERP, CRM, IdP, iPaaS) registry and signed idempotent run log (`GET`/`POST /api/connectors`, `DELETE /api/connectors/{id}`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, encrypted secrets, department allow-list, `confirm_restricted`, audited, with `/admin/connectors` admin UI; background HTTP dispatch worker next, OQ-4).
 - [x] Sub-case / child-request spawning for complex multi-team requests that need independent lifecycles or SLAs.
 
 ### Knowledge management & self-service

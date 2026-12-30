@@ -11,9 +11,11 @@
     { href: "/admin/sla", label: "Service level (SLA) policies" },
     { href: "/admin/assets", label: "Assets" },
     { href: "/admin/macros", label: "Macros" },
+    { href: "/admin/runbooks", label: "Runbooks" },
     { href: "/admin/schedules", label: "Schedules" },
     { href: "/admin/status", label: "Service status" },
     { href: "/admin/federation", label: "Federation" },
+    { href: "/admin/connectors", label: "Connectors" },
     { href: "/admin/webhooks", label: "Webhooks" },
   ];
 </script>

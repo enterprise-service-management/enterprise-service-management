@@ -1031,6 +1031,39 @@ test("an administrator sets fallback default SLAs and publishes a status notice"
   ).toBeVisible();
 });
 
+test("an administrator authors a runbook and registers an external connector", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/runbooks");
+  await expect(
+    page.getByRole("rowheader", { name: "db-failover" }),
+  ).toBeVisible();
+  await page.getByLabel("Runbook key (lowercase slug)").fill("cert-renew");
+  await page.getByLabel("Runbook title").fill("TLS Certificate Renewal");
+  await page.getByLabel("Owning department").selectOption("it");
+  await page.getByRole("button", { name: "Save runbook" }).click();
+  await expect(
+    page.getByRole("rowheader", { name: "cert-renew" }),
+  ).toBeVisible();
+
+  await page.goto("/admin/connectors");
+  await expect(
+    page.getByRole("rowheader", { name: "erp-finance" }),
+  ).toBeVisible();
+  await page.getByLabel("Connector key (lowercase slug)").fill("workday-hris");
+  await page.getByLabel("Display name").fill("Workday HRIS");
+  await page.getByLabel("System kind").selectOption("hris");
+  await page
+    .getByLabel("Endpoint URL (HTTPS)")
+    .fill("https://hris.example.org/hooks/esm");
+  await page.getByRole("button", { name: "Register connector" }).click();
+  await expect(page.getByText("generated-connector-secret-5678")).toBeVisible();
+  await expect(
+    page.getByRole("rowheader", { name: "workday-hris" }),
+  ).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {
@@ -1102,9 +1135,11 @@ const pages = [
   "/admin/sla",
   "/admin/assets",
   "/admin/macros",
+  "/admin/runbooks",
   "/admin/schedules",
   "/admin/status",
   "/admin/federation",
+  "/admin/connectors",
   "/admin/webhooks",
   "/audit",
 ];

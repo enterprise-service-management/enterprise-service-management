@@ -209,6 +209,19 @@ const gets = {
       },
     ],
   },
+  "/api/connectors": {
+    items: [
+      {
+        id: "cn1",
+        key: "erp-finance",
+        name: "Finance ERP",
+        system_kind: "erp",
+        endpoint_url: "https://erp.example.org/hooks/esm",
+        allowed_departments: ["it"],
+        active: true,
+      },
+    ],
+  },
   [`/api/cases/${id}/federation`]: { items: [] },
   "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
@@ -864,6 +877,54 @@ http
         gets["/api/status-notices"].items = gets[
           "/api/status-notices"
         ].items.filter((n) => n.id !== nid);
+        return send(204, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/runbooks") {
+        const added = {
+          id: `rb-${gets["/api/runbooks"].items.length + 1}`,
+          key: body.key,
+          title: body.title,
+          description: body.description ?? "",
+          department: body.department,
+          steps: body.steps ?? [],
+        };
+        gets["/api/runbooks"].items.push(added);
+        return send(200, { id: added.id });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/runbooks/")
+      ) {
+        const rid = url.pathname.slice("/api/runbooks/".length);
+        gets["/api/runbooks"].items = gets["/api/runbooks"].items.filter(
+          (r) => r.id !== rid,
+        );
+        return send(204, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/connectors") {
+        const added = {
+          id: `cn-${gets["/api/connectors"].items.length + 1}`,
+          key: body.key,
+          name: body.name,
+          system_kind: body.system_kind,
+          endpoint_url: body.endpoint_url,
+          allowed_departments: body.allowed_departments ?? [],
+          active: true,
+        };
+        gets["/api/connectors"].items.push(added);
+        return send(201, {
+          ...added,
+          secret: body.secret ?? "generated-connector-secret-5678",
+        });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/connectors/")
+      ) {
+        const cid = url.pathname.slice("/api/connectors/".length);
+        gets["/api/connectors"].items = gets["/api/connectors"].items.filter(
+          (c) => c.id !== cid,
+        );
         return send(204, {});
       }
       if (req.method === "POST" && url.pathname === "/api/federation/peers") {

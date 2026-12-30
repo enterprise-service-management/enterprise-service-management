@@ -515,6 +515,17 @@ export interface Runbook {
   created_at?: string;
 }
 
+export interface ExternalConnector {
+  id: string;
+  key: string;
+  name: string;
+  system_kind: "hris" | "erp" | "crm" | "idp" | "ipaas" | "custom";
+  endpoint_url: string;
+  allowed_departments: string[];
+  active: boolean;
+  created_at?: string;
+}
+
 export interface ChangeScheduleResult {
   change_type: "standard" | "normal" | "emergency";
   planned_start: string;
