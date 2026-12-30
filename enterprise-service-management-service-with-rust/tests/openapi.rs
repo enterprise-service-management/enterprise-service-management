@@ -105,7 +105,8 @@ fn check_responses(doc: &Value, operation: &Value) {
         } else if status.starts_with('2') {
             let content = &response["content"];
             let has_schema = content["application/json"]["schema"].is_object()
-                || content["text/event-stream"]["schema"].is_object();
+                || content["text/event-stream"]["schema"].is_object()
+                || content["application/octet-stream"]["schema"].is_object();
             assert!(has_schema, "{operation}");
         }
     }

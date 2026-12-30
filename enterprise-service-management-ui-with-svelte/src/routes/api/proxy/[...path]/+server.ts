@@ -7,9 +7,18 @@ import { bearerFor } from "#lib/server/bearer.js";
 import { apiUrl } from "#lib/server/config.js";
 import { isAllowedChatHandoff } from "#lib/server/proxy-guard.js";
 
+const relayHeaders = [
+  "content-type",
+  "content-disposition",
+  "x-content-type-options",
+  "retry-after",
+  "idempotent-replayed",
+];
+
 const proxy = createProxyHandler({
   apiUrl,
   bearerFor,
+  relayHeaders,
 });
 
 // Narrow proxy for the authenticated portal conversational handoff endpoint;

@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added tenant-isolated case and knowledge article attachments (`GET`/`POST /api/cases/{id}/attachments`, `GET`/`POST /api/knowledge/{id}/attachments`, `GET`/`DELETE /api/attachments/{id}`) with fail-closed MIME allow-list, magic-byte verification, built-in EICAR rejection, optional ClamAV `INSTREAM` TCP scanning (`ESM_CLAMAV_ADDR`), safe download headers (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`), automatic cascade deletion on case erasure, DSAR metadata export, and BFF header relay. Apply migration `20261230000019_attachments.sql` before rollout. ClamAV scanning was tested against an in-process mock TCP responder; live ClamAV daemon and attachment upload UI on `/cases/[id]` remain unbuilt/untested.
+
 Added the `/admin/flows` visual guided troubleshooting flow editor (`GET`/`POST /api/flows`, `DELETE /api/flows/{id}`) allowing department staff and administrators to author, edit, publish, and delete acyclic decision-tree flows. Browser tests used stand-ins.
 
 Added paired bilingual fields (`secondary_name`, `secondary_description`, `translation_stale`) on service catalogue items (`POST`/`GET /api/catalogue`), bilingual full-text indexing in `GET /api/search` and `POST /api/cases/triage`, and side-by-side secondary-language inputs and stale badges in `/admin/catalogue`. Apply migration `20261230000018_bilingual_catalogue.sql` before rollout. Browser tests used stand-ins.

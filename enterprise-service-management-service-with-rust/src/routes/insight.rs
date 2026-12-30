@@ -391,6 +391,10 @@ async fn dsar_export(
            'public_comments', coalesce(( \
              SELECT jsonb_agg(jsonb_build_object('author', m.author, 'body', m.body, 'created_at', m.created_at) ORDER BY m.created_at) \
              FROM comments m WHERE m.case_id = c.id AND NOT m.internal \
+           ), '[]'::jsonb), \
+           'attachments', coalesce(( \
+             SELECT jsonb_agg(jsonb_build_object('id', att.id, 'filename', att.filename, 'content_type', att.content_type, 'size_bytes', att.size_bytes, 'sha256', att.sha256, 'created_at', att.created_at) ORDER BY att.created_at) \
+             FROM attachments att WHERE att.case_id = c.id \
            ), '[]'::jsonb)) \
          FROM cases c JOIN departments d ON d.id = c.department_id \
          WHERE c.requester = $1 AND ($2::jsonb ? d.key OR NOT d.restricted) \

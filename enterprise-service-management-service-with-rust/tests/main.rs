@@ -7051,3 +7051,198 @@ async fn federation_background_worker_pushes_signed_envelopes_and_blocks_ssrf() 
     receiver_task.abort();
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn attachments_enforce_visibility_malware_checks_erasure_and_dsar() {
+    use base64::Engine as _;
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr_admin = w.who("hana", "acme", &["dept=hr", "access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-att", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+    let it_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-att", "subject": "Monitor flicker"}),
+        )
+        .await;
+    let it_case_id = it_case["id"].as_str().unwrap();
+
+    // Restricted HR case (invisible to IT and non-HR admin).
+    let hr_case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "HR contract", "form": {"name": "Bob"}}),
+        )
+        .await;
+    let hr_case_id = hr_case["id"].as_str().unwrap();
+
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+
+    // 1. Reject disallowed MIME (HTML/SVG), magic-byte mismatch, and EICAR signature.
+    assert_eq!(
+        w.post(
+            &employee,
+            &format!("/api/cases/{it_case_id}/attachments"),
+            json!({"filename": "x.html", "content_type": "text/html", "data_base64": b64(b"<script>")})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        w.post(
+            &employee,
+            &format!("/api/cases/{it_case_id}/attachments"),
+            json!({"filename": "fake.pdf", "content_type": "application/pdf", "data_base64": b64(b"not a pdf")})
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        w.post(
+            &employee,
+            &format!("/api/cases/{it_case_id}/attachments"),
+            json!({
+                "filename": "eicar.txt",
+                "content_type": "text/plain",
+                "data_base64": b64(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
+            })
+        )
+        .await
+        .0,
+        422
+    );
+
+    // 2. Upload a valid PDF to the IT case and a PNG to the restricted HR case.
+    let (st, att) = w
+        .post(
+            &employee,
+            &format!("/api/cases/{it_case_id}/attachments"),
+            json!({
+                "filename": "invoice.pdf",
+                "content_type": "application/pdf",
+                "data_base64": b64(b"%PDF-1.7\nhello")
+            }),
+        )
+        .await;
+    assert_eq!(st, 201);
+    let att_id = att["id"].as_str().unwrap();
+
+    let (st_hr, hr_att) = w
+        .post(
+            &employee,
+            &format!("/api/cases/{hr_case_id}/attachments"),
+            json!({
+                "filename": "id-card.png",
+                "content_type": "image/png",
+                "data_base64": b64(b"\x89PNG\r\n\x1a\npngdata")
+            }),
+        )
+        .await;
+    assert_eq!(st_hr, 201);
+    let hr_att_id = hr_att["id"].as_str().unwrap();
+
+    // 3. Download checks headers and enforces 404 on restricted case attachment for IT.
+    let dl = w
+        .server
+        .get(&format!("/api/attachments/{att_id}"))
+        .add_header("authorization", &it)
+        .await;
+    assert_eq!(dl.status_code(), 200);
+    assert_eq!(dl.header("content-type"), "application/pdf");
+    assert_eq!(dl.header("x-content-type-options"), "nosniff");
+    assert!(
+        dl.header("content-disposition")
+            .to_str()
+            .unwrap()
+            .contains("attachment; filename=\"invoice.pdf\"")
+    );
+    assert_eq!(dl.as_bytes().as_ref(), b"%PDF-1.7\nhello");
+
+    assert_eq!(
+        w.server
+            .get(&format!("/api/attachments/{hr_att_id}"))
+            .add_header("authorization", &it)
+            .await
+            .status_code(),
+        404
+    );
+
+    // 4. DSAR export includes attachment metadata for visible IT case, omits restricted HR case.
+    let (_, dsar) = w.get(&admin, "/api/compliance/dsar/bob").await;
+    assert_eq!(dsar["omitted_restricted_cases"], 1);
+    assert_eq!(
+        dsar["cases"][0]["attachments"][0]["filename"],
+        "invoice.pdf"
+    );
+
+    // 5. Knowledge article attachment respects draft/published visibility.
+    let art = w
+        .ok(
+            &it,
+            "/api/knowledge",
+            json!({"department": "it", "title": "Printer guide", "body": "See PDF."}),
+        )
+        .await;
+    let article_id = art["id"].as_str().unwrap();
+    let (kb_st, kb_att) = w
+        .post(
+            &it,
+            &format!("/api/knowledge/{article_id}/attachments"),
+            json!({"filename": "guide.txt", "content_type": "text/plain", "data_base64": b64(b"step 1")}),
+        )
+        .await;
+    assert_eq!(kb_st, 201);
+    let kb_att_id = kb_att["id"].as_str().unwrap();
+    assert_eq!(
+        w.server
+            .get(&format!("/api/attachments/{kb_att_id}"))
+            .add_header("authorization", &employee)
+            .await
+            .status_code(),
+        200
+    );
+
+    // 6. Case erasure cascade-deletes the restricted case's attachment cleanly.
+    let hr_num = hr_case["number"].as_i64().unwrap();
+    w.server
+        .patch(&format!("/api/cases/{hr_case_id}"))
+        .add_header("authorization", &hr_admin)
+        .json(&json!({"status": "cancelled"}))
+        .await
+        .assert_status_ok();
+    assert_eq!(
+        w.post(
+            &hr_admin,
+            &format!("/api/cases/{hr_case_id}/erase"),
+            json!({"number": hr_num})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        w.server
+            .get(&format!("/api/attachments/{hr_att_id}"))
+            .add_header("authorization", &hr_admin)
+            .await
+            .status_code(),
+        404
+    );
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}
