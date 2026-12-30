@@ -7935,3 +7935,112 @@ async fn case_merge_links_duplicate_closes_source_and_refuses_cross_department_m
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn config_promotion_exports_from_uat_dry_runs_and_imports_cleanly_into_prod() {
+    let w = world().await;
+    w.set_up("uat").await;
+    let uat_admin = w.who("ada", "uat", &["access=admin"]);
+    let uat_emp = w.who("bob", "uat", &[]);
+    let prod_admin = w.who("ada", "prod", &["access=admin"]);
+    let prod_it = w.who("ian", "prod", &["dept=it"]);
+
+    // Seed UAT with a case and webhook secret — neither may ever appear in exported config.
+    w.ok(
+        &uat_admin,
+        "/api/webhooks",
+        json!({"url": "https://uat.example.org/wh", "events": ["case.created"]}),
+    )
+    .await;
+    w.ok(
+        &uat_emp,
+        "/api/requests",
+        json!({"catalogue_key": "new-starter", "subject": "UAT secret employee case", "form": {"name": "Bob"}}),
+    )
+    .await;
+
+    let (st, mut exported) = w.get(&uat_admin, "/api/config/export").await;
+    assert_eq!(st, 200);
+    let dumped = exported.to_string();
+    assert!(!dumped.contains("UAT secret employee case"));
+    assert!(!dumped.contains("whsec_"));
+    // Remove exported_at metadata wrapper field before passing bundle into import.
+    exported.as_object_mut().unwrap().remove("exported_at");
+
+    // Ensure prod tenant exists before dry-run preview.
+    sqlx::query("INSERT INTO tenants (id) VALUES ('prod') ON CONFLICT DO NOTHING")
+        .execute(&w.database.pool)
+        .await
+        .unwrap();
+
+    // Non-admin refused.
+    assert_eq!(
+        w.post(
+            &prod_it,
+            "/api/config/import",
+            json!({"dry_run": true, "bundle": exported})
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Dry run validates and reports counts without mutating prod.
+    let (dry_st, dry_res) = w
+        .post(
+            &prod_admin,
+            "/api/config/import",
+            json!({"dry_run": true, "bundle": exported}),
+        )
+        .await;
+    assert_eq!(dry_st, 200, "{dry_res}");
+    assert_eq!(dry_res["dry_run"], true);
+    assert_eq!(dry_res["summary"]["departments"], 2);
+    assert_eq!(
+        w.get(&prod_admin, "/api/departments")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    // Real import applies departments, workflows, and catalogue idempotently.
+    let (app_st, app_res) = w
+        .post(
+            &prod_admin,
+            "/api/config/import",
+            json!({"dry_run": false, "bundle": exported}),
+        )
+        .await;
+    assert_eq!(app_st, 200);
+    assert_eq!(app_res["dry_run"], false);
+    assert_eq!(app_res["summary"]["workflows_published"], 1);
+    assert_eq!(
+        w.get(&prod_admin, "/api/departments")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Second identical import is idempotent (0 new workflow versions published).
+    let (re_st, re_res) = w
+        .post(
+            &prod_admin,
+            "/api/config/import",
+            json!({"dry_run": false, "bundle": exported}),
+        )
+        .await;
+    assert_eq!(re_st, 200);
+    assert_eq!(re_res["summary"]["workflows_published"], 0);
+    assert_eq!(
+        w.get(&prod_admin, "/api/audit/verify").await.1["intact"],
+        true
+    );
+    w.database.close().await;
+}

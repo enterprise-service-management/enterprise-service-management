@@ -2557,6 +2557,55 @@
         }
       }
     },
+    "/api/config/export": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "exportTenantConfig",
+        "summary": "Export declarative tenant configuration bundle for test-to-production promotion (no cases, PII, or secrets)",
+        "description": "Administrator access required.",
+        "responses": {
+          "200": {
+            "description": "Portable configuration bundle",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/config/import": {
+      "post": {
+        "tags": ["Administration"],
+        "operationId": "importTenantConfig",
+        "summary": "Dry-run or idempotently apply a declarative tenant configuration bundle",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["bundle"],
+                "properties": {
+                  "dry_run": { "type": "boolean" },
+                  "bundle": { "type": "object" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dry-run preview or applied summary",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/ai/policy": {
       "get": {
         "tags": ["Administration"],

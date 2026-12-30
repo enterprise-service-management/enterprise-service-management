@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added test-to-production declarative tenant configuration promotion (`GET /api/config/export`, `POST /api/config/import` with `dry_run` rollback preview and idempotent apply for languages, departments, workflows, catalogue items, SLA/default SLA/OLA policies, runbooks, and guided flows — strictly excluding cases, PII, and signing/API secrets). Tested cross-tenant UAT-to-prod promotion; admin UI screen remains optional future polish.
+
 Added atomic same-department duplicate case merge (`POST /api/cases/{id}/merge`) linking `duplicate_of`, recording cross-reference comments, closing the source case, enforcing deterministic lock ordering and `cases::load()` visibility, and auditing `case.merged`. UI button on `/cases/[id]` remains optional future polish.
 
 Added the `/admin/ai` administration screen to configure opt-in local semantic duplicate-ticket detection (`GET`/`PUT /api/settings/semantic`) and tenant-owned AI/LLM policy, restricted-case gate, tool allow-lists, and daily caps (`GET`/`PUT /api/ai/policy`). Browser tests used stand-ins.

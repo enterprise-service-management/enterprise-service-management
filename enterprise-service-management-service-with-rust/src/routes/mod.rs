@@ -13,6 +13,7 @@ mod attachments;
 mod cases;
 mod changes;
 mod channels;
+mod config;
 mod connectors;
 mod cover;
 pub(crate) mod email;
@@ -88,6 +89,7 @@ pub fn all() -> Vec<Routes> {
         status::routes(),
         insight::routes(),
         channels::routes(),
+        config::routes(),
         connectors::routes(),
         email::routes(),
         federation::routes(),
