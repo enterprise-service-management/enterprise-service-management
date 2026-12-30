@@ -98,14 +98,14 @@ APIs, or explicitly gated design decisions:
 - [x] Point-of-resolution Knowledge Capture (`POST /api/cases/{id}/draft-article` creating an unpublished draft in the owning department from the latest public resolution note, excluding internal notes, with one-click button on `/cases/[id]`).
 - [x] Deterministic bilingual (`en`/`cy`/`fr`) "Thank You" detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads log a comment without reopening the case, while substantive follow-ups reopen it to `in_progress` (no live mail gateway tested).
 - [x] Permission-safe internal `@mention` notifications inside agent case comments (`case.mentioned` inbox entry, gated by `inbox_for` department membership so unpermitted users never learn restricted cases exist, with colleague `@mention` quick-insert picker on `/cases/[id]`).
-- [x] Opt-in public Service Status / Outage advisory banner (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}`, and accessible banner on `/` self-service portal — explicitly published advisories only, never auto-exposing internal or restricted case subjects; admin authoring UI still pending).
+- [x] Opt-in public Service Status / Outage advisory banner (`GET`/`POST /api/status-notices`, `DELETE /api/status-notices/{id}`, `/admin/status` publishing screen, and accessible banner on `/` self-service portal — explicitly published advisories only, never auto-exposing internal or restricted case subjects).
 - [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
 
 *Keep RMM/MDM, endpoint patching/scripting, remote desktop, and PSA billing/invoicing out of scope (§2); adopt service-desk ergonomics and safe integration patterns.*
-- [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation; admin UI editor still pending).
+- [x] Tenant-level fallback default SLA policy (`GET`/`PUT /api/sla-policies/defaults`, applied automatically in `set_targets`, `resume` and escalation, with admin UI editor on `/admin/sla`).
 - [x] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar (tested in Chromium desktop and `375×812` mobile viewports with axe WCAG 2.2 AA).
 - [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates and audit trails; authoring UI still pending).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).

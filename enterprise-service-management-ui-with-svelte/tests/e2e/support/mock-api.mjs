@@ -252,6 +252,15 @@ const gets = {
       calendar: null,
     },
   ],
+  "/api/sla-policies/defaults": [
+    {
+      priority: "normal",
+      response_minutes: 120,
+      resolve_minutes: 960,
+      warn_percent: 80,
+      calendar: null,
+    },
+  ],
   "/api/ola-policies": [
     {
       department: "it",
@@ -823,6 +832,39 @@ http
           published: body.published ?? article.published,
         });
         return send(200, {});
+      }
+      if (
+        req.method === "PUT" &&
+        url.pathname === "/api/sla-policies/defaults"
+      ) {
+        const list = gets["/api/sla-policies/defaults"];
+        const idx = list.findIndex((p) => p.priority === body.priority);
+        if (idx >= 0) list[idx] = body;
+        else list.push(body);
+        return send(200, {});
+      }
+      if (req.method === "POST" && url.pathname === "/api/status-notices") {
+        const added = {
+          id: `sn-${gets["/api/status-notices"].items.length + 1}`,
+          title: body.title,
+          body: body.body,
+          severity: body.severity,
+          active: true,
+          created_by: me.sub,
+          created_at: "2027-01-04T09:00:00Z",
+        };
+        gets["/api/status-notices"].items.push(added);
+        return send(201, { id: added.id });
+      }
+      if (
+        req.method === "DELETE" &&
+        url.pathname.startsWith("/api/status-notices/")
+      ) {
+        const nid = url.pathname.slice("/api/status-notices/".length);
+        gets["/api/status-notices"].items = gets[
+          "/api/status-notices"
+        ].items.filter((n) => n.id !== nid);
+        return send(204, {});
       }
       if (req.method === "POST" && url.pathname === "/api/federation/peers") {
         const added = {

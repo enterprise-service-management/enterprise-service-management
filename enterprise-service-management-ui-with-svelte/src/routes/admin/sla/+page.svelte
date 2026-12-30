@@ -26,6 +26,33 @@
   let olaPriority = $state("normal");
   let olaMinutes = $state(120);
   let olaSaved = $state("");
+  let defPriority = $state("normal");
+  let defResponse = $state(120);
+  let defResolve = $state(960);
+  let defWarn = $state(80);
+  let defSaved = $state("");
+
+  async function saveDefaultSla(event: SubmitEvent) {
+    event.preventDefault();
+    problem = null;
+    defSaved = "";
+    try {
+      await api("/sla-policies/defaults", {
+        method: "PUT",
+        body: {
+          priority: defPriority,
+          response_minutes: Number(defResponse),
+          resolve_minutes: Number(defResolve),
+          warn_percent: Number(defWarn),
+          calendar: null,
+        },
+      });
+      defSaved = "Fallback default SLA saved.";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    }
+  }
 
   async function saveOla(event: SubmitEvent) {
     event.preventDefault();
@@ -188,6 +215,61 @@
     <p>Saving replaces all holiday dates for this department and priority.</p>
   {/if}
   <div><button type="submit" class="button primary">Save policy</button></div>
+</form>
+
+<h2>Fallback default SLAs</h2>
+<p>
+  Applied automatically when a case's department and priority have no explicit
+  SLA policy, so no case slips through without targets.
+</p>
+<div class="table-scroll">
+  <table>
+    <caption>Tenant fallback default SLA policies</caption>
+    <thead>
+      <tr>
+        <th scope="col">Priority</th>
+        <th scope="col">Respond within</th>
+        <th scope="col">Resolve within</th>
+        <th scope="col">Warn at</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each data.defaults as d (d.priority)}
+        <tr>
+          <th scope="row">{words(d.priority)}</th>
+          <td>{duration(d.response_minutes * 60)}</td>
+          <td>{duration(d.resolve_minutes * 60)}</td>
+          <td>{d.warn_percent}%</td>
+        </tr>
+      {:else}
+        <tr><td colspan="4">No fallback default SLAs yet.</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+{#if defSaved}<p role="status">{defSaved}</p>{/if}
+<form onsubmit={saveDefaultSla} class="row">
+  <label class="field">
+    Default priority
+    <select bind:value={defPriority}>
+      {#each ["low", "normal", "high", "urgent"] as p (p)}
+        <option value={p}>{words(p)}</option>
+      {/each}
+    </select>
+  </label>
+  <label class="field">
+    Default response minutes
+    <input type="number" min="1" required bind:value={defResponse} />
+  </label>
+  <label class="field">
+    Default resolution minutes
+    <input type="number" min="1" required bind:value={defResolve} />
+  </label>
+  <label class="field">
+    Default warn percent
+    <input type="number" min="1" max="100" required bind:value={defWarn} />
+  </label>
+  <button type="submit" class="button">Save default SLA</button>
 </form>
 
 <h2>Operational Level Agreements (OLAs)</h2>

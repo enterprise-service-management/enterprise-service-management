@@ -107,6 +107,14 @@ export interface SlaPolicy {
   calendar: Calendar | null;
 }
 
+export interface DefaultSlaPolicy {
+  priority: Priority;
+  response_minutes: number;
+  resolve_minutes: number;
+  warn_percent: number;
+  calendar: Calendar | null;
+}
+
 export interface OlaPolicy {
   department: string;
   priority: Priority;

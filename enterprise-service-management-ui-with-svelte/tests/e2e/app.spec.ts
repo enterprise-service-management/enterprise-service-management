@@ -1005,6 +1005,32 @@ test("an agent applies a runbook, inserts an @mention, and drafts a KB article",
   ).toBeVisible();
 });
 
+test("an administrator sets fallback default SLAs and publishes a status notice", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/admin/sla");
+  await page.getByLabel("Default priority").selectOption("urgent");
+  await page.getByLabel("Default response minutes").fill("15");
+  await page.getByLabel("Default resolution minutes").fill("120");
+  await page.getByRole("button", { name: "Save default SLA" }).click();
+  await expect(page.getByText("Fallback default SLA saved.")).toBeVisible();
+
+  await page.goto("/admin/status");
+  await expect(
+    page.getByRole("rowheader", { name: "Planned VPN maintenance" }),
+  ).toBeVisible();
+  await page.getByLabel("Advisory title").fill("Payroll portal degraded");
+  await page.getByLabel("Severity").selectOption("degraded");
+  await page
+    .getByLabel("Advisory message")
+    .fill("Slow sign-in responses under investigation.");
+  await page.getByRole("button", { name: "Publish advisory" }).click();
+  await expect(
+    page.getByRole("rowheader", { name: "Payroll portal degraded" }),
+  ).toBeVisible();
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {
@@ -1077,6 +1103,7 @@ const pages = [
   "/admin/assets",
   "/admin/macros",
   "/admin/schedules",
+  "/admin/status",
   "/admin/federation",
   "/admin/webhooks",
   "/audit",
