@@ -25,6 +25,7 @@ pub(super) fn routes() -> Routes {
         .add("/catalogue", get(catalogue).post(put_item))
         .add("/catalogue/{key}", delete(remove_item))
         .add("/sla-policies", get(policies).put(put_policy))
+        .add("/ola-policies", get(ola_policies).put(put_ola_policy))
         .add("/assets", get(assets).post(add_asset))
         .add("/assets/{id}", put(edit_asset))
         .add("/assets/{id}/cases", get(asset_cases))
@@ -456,6 +457,68 @@ async fn put_policy(
     .execute(&mut *tx)
     .await?;
     audit::record(&mut tx, &caller.sub, "sla.saved", &p.department, json!({"priority": p.priority.as_str(), "response_minutes": p.response_minutes, "resolve_minutes": p.resolve_minutes})).await?;
+    tx.commit().await?;
+    format::empty_json()
+}
+
+async fn ola_policies(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
+    list(
+        &ctx,
+        &caller,
+        "SELECT jsonb_build_object('department', d.key, 'priority', p.priority, \
+           'target_minutes', p.target_minutes, 'calendar', p.calendar) \
+         FROM ola_policies p JOIN departments d ON d.id = p.department_id \
+         ORDER BY d.key, p.priority",
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OlaPolicyInput {
+    department: String,
+    priority: Priority,
+    target_minutes: u32,
+    calendar: Option<Calendar>,
+}
+
+async fn put_ola_policy(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(p): Json<OlaPolicyInput>,
+) -> Result<Response> {
+    caller.require_admin()?;
+    if p.target_minutes == 0 {
+        return invalid("target_minutes must be positive");
+    }
+    if let Err(why) = sla::due(
+        jiff::Timestamp::now(),
+        p.target_minutes,
+        p.calendar.as_ref(),
+    ) {
+        return invalid(why);
+    }
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let department = department_id(&mut tx, &p.department).await?;
+    sqlx::query(
+        "INSERT INTO ola_policies (department_id, priority, target_minutes, calendar) \
+         VALUES ($1, $2, $3, $4) ON CONFLICT (tenant, department_id, priority) DO UPDATE SET \
+         target_minutes = $3, calendar = $4",
+    )
+    .bind(department)
+    .bind(p.priority.as_str())
+    .bind(i32::try_from(p.target_minutes).unwrap_or(i32::MAX))
+    .bind(p.calendar.as_ref().map(sqlx::types::Json))
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "ola.saved",
+        &p.department,
+        json!({"priority": p.priority.as_str(), "target_minutes": p.target_minutes}),
+    )
+    .await?;
     tx.commit().await?;
     format::empty_json()
 }

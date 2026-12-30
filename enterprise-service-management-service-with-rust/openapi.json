@@ -505,6 +505,61 @@
         }
       }
     },
+    "/api/ola-policies": {
+      "get": {
+        "tags": ["Administration"],
+        "operationId": "listOlaPolicies",
+        "summary": "List internal Operational Level Agreement (OLA) task targets by department and priority",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "type": "object" } }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["Administration"],
+        "operationId": "saveOlaPolicy",
+        "summary": "Set internal OLA handoff target minutes for a task department and priority",
+        "description": "Administrator access required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["department", "priority", "target_minutes"],
+                "properties": {
+                  "department": { "type": "string" },
+                  "priority": { "$ref": "#/components/schemas/Priority" },
+                  "target_minutes": { "type": "integer", "minimum": 1 },
+                  "calendar": { "type": ["object", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Empty" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/assets": {
       "get": {
         "tags": ["Administration"],

@@ -210,6 +210,14 @@ const gets = {
       calendar: null,
     },
   ],
+  "/api/ola-policies": [
+    {
+      department: "it",
+      priority: "normal",
+      target_minutes: 120,
+      calendar: null,
+    },
+  ],
   "/api/cases": [
     {
       id,

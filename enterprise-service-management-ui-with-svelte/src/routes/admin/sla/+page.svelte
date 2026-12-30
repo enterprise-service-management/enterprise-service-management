@@ -22,6 +22,31 @@
   });
   let problem = $state<string | null>(null);
   let saved = $state("");
+  let olaDepartment = $state("");
+  let olaPriority = $state("normal");
+  let olaMinutes = $state(120);
+  let olaSaved = $state("");
+
+  async function saveOla(event: SubmitEvent) {
+    event.preventDefault();
+    problem = null;
+    olaSaved = "";
+    try {
+      await api("/ola-policies", {
+        method: "PUT",
+        body: {
+          department: olaDepartment,
+          priority: olaPriority,
+          target_minutes: Number(olaMinutes),
+          calendar: null,
+        },
+      });
+      olaSaved = "OLA target saved.";
+      await invalidateAll();
+    } catch (e) {
+      problem = messageOf(e);
+    }
+  }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -163,4 +188,55 @@
     <p>Saving replaces all holiday dates for this department and priority.</p>
   {/if}
   <div><button type="submit" class="button primary">Save policy</button></div>
+</form>
+
+<h2>Operational Level Agreements (OLAs)</h2>
+<p>Internal task handoff targets per executing department and case priority.</p>
+<div class="table-scroll">
+  <table>
+    <caption>Internal OLA task targets</caption>
+    <thead>
+      <tr>
+        <th scope="col">Task department</th>
+        <th scope="col">Priority</th>
+        <th scope="col">Target duration</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each data.olas as o (`${o.department}/${o.priority}`)}
+        <tr>
+          <th scope="row">{o.department}</th>
+          <td>{words(o.priority)}</td>
+          <td>{duration(o.target_minutes * 60)}</td>
+        </tr>
+      {:else}
+        <tr><td colspan="3">No OLA targets yet.</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>
+{#if olaSaved}<p role="status">{olaSaved}</p>{/if}
+<form onsubmit={saveOla} class="row">
+  <label class="field">
+    OLA department
+    <select required bind:value={olaDepartment}>
+      <option value="">Choose one</option>
+      {#each data.departments as d (d.key)}
+        <option value={d.key}>{d.name}</option>
+      {/each}
+    </select>
+  </label>
+  <label class="field">
+    OLA priority
+    <select bind:value={olaPriority}>
+      {#each ["low", "normal", "high", "urgent"] as p (p)}
+        <option value={p}>{words(p)}</option>
+      {/each}
+    </select>
+  </label>
+  <label class="field">
+    Target minutes
+    <input type="number" min="1" required bind:value={olaMinutes} />
+  </label>
+  <button type="submit" class="button">Save OLA target</button>
 </form>

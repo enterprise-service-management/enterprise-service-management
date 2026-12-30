@@ -177,9 +177,14 @@ pub(super) async fn create(
                 })
                 .transpose()
                 .map_err(Error::wrap)?;
+            let ola_due_at = if state == StepState::Ready {
+                ola_deadline(tx, department, priority.as_str(), now).await?
+            } else {
+                None
+            };
             sqlx::query(
-                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at, approver) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11)",
+                "INSERT INTO tasks (case_id, position, key, title, department_id, kind, state, depends_on, due_hours, due_at, ola_due_at, approver) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::timestamptz, $12)",
             )
             .bind(case)
             .bind(i32::try_from(position).unwrap_or(i32::MAX))
@@ -191,6 +196,7 @@ pub(super) async fn create(
             .bind(sqlx::types::Json(&step.depends_on))
             .bind(step.due_hours.and_then(|h| i32::try_from(h).ok()))
             .bind(due_at)
+            .bind(ola_due_at)
             .bind(&step.approver)
             .execute(&mut **tx)
             .await?;
@@ -205,6 +211,30 @@ pub(super) async fn create(
     )
     .await?;
     Ok((case, number))
+}
+
+/// Computes an internal OLA deadline for one task department & case priority if configured.
+async fn ola_deadline(
+    tx: &mut db::Tx,
+    department: uuid::Uuid,
+    priority: &str,
+    from: Timestamp,
+) -> Result<Option<String>> {
+    let policy: Option<(i32, Option<Value>)> = sqlx::query_as(
+        "SELECT target_minutes, calendar FROM ola_policies \
+         WHERE department_id = $1 AND priority = $2",
+    )
+    .bind(department)
+    .bind(priority)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((minutes, cal_val)) = policy else {
+        return Ok(None);
+    };
+    let calendar: Option<Calendar> = cal_val.map(serde_json::from_value).transpose()?;
+    let mins = u32::try_from(minutes).unwrap_or(0);
+    let due = sla::due(from, mins, calendar.as_ref()).map_err(|e| Error::string(&e))?;
+    Ok(Some(due.to_string()))
 }
 
 /// Sets the response and resolution targets from the policy for the case's department and priority,
@@ -1510,14 +1540,23 @@ async fn advance(tx: &mut db::Tx, case: uuid::Uuid, tasks: &[Value], finished: &
         states.insert(step.key.as_str(), state);
     }
     workflow::release(&steps, &mut states);
+    let priority: String = sqlx::query_scalar("SELECT priority FROM cases WHERE id = $1")
+        .bind(case)
+        .fetch_one(&mut **tx)
+        .await?;
+    let now = Timestamp::now();
     for (step, task) in steps.iter().zip(tasks) {
         if task["state"] == "pending" && states.get(step.key.as_str()) == Some(&StepState::Ready) {
+            let dept = super::admin::department_id(tx, &step.department).await?;
+            let ola_due = ola_deadline(tx, dept, &priority, now).await?;
             sqlx::query(
-                "UPDATE tasks SET state = 'ready', due_at = now() + make_interval(hours => due_hours) \
+                "UPDATE tasks SET state = 'ready', due_at = now() + make_interval(hours => due_hours), \
+                   ola_due_at = $3::timestamptz \
                  WHERE case_id = $1 AND key = $2",
             )
             .bind(case)
             .bind(&step.key)
+            .bind(ola_due)
             .execute(&mut **tx)
             .await?;
         }

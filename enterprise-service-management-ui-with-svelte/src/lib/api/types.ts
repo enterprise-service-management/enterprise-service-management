@@ -105,6 +105,13 @@ export interface SlaPolicy {
   calendar: Calendar | null;
 }
 
+export interface OlaPolicy {
+  department: string;
+  priority: Priority;
+  target_minutes: number;
+  calendar: Calendar | null;
+}
+
 export interface CaseHeading {
   id: string;
   number: number;

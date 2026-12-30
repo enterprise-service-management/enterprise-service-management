@@ -4002,3 +4002,100 @@ async fn agents_can_spawn_independent_subcases_linked_to_parent() {
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn ola_policies_set_internal_task_targets_and_report_handoff_breaches() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    assert_eq!(
+        w.server
+            .put("/api/ola-policies")
+            .add_header("authorization", &it)
+            .json(&json!({"department": "it", "priority": "normal", "target_minutes": 120}))
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        w.server
+            .put("/api/ola-policies")
+            .add_header("authorization", &admin)
+            .json(&json!({"department": "it", "priority": "normal", "target_minutes": 0}))
+            .await
+            .status_code(),
+        422
+    );
+    for (dept, mins) in [("hr", 60), ("it", 120)] {
+        assert_eq!(
+            w.server
+                .put("/api/ola-policies")
+                .add_header("authorization", &admin)
+                .json(&json!({"department": dept, "priority": "normal", "target_minutes": mins}))
+                .await
+                .status_code(),
+            200
+        );
+    }
+    assert_eq!(
+        w.get(&admin, "/api/ola-policies")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Open onboarding case: HR approval task starts ready and gets ola_due_at immediately.
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "new-starter", "subject": "OLA starter", "form": {"name": "Jo"}}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+    let detail = w.get(&hr, &format!("/api/cases/{case_id}")).await.1;
+    let approve = detail["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "approve")
+        .unwrap();
+    let setup = detail["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "laptop")
+        .unwrap();
+    assert!(approve["ola_due_at"].is_string());
+    assert!(setup["ola_due_at"].is_null());
+
+    // Completing HR approval releases IT task and stamps its OLA deadline.
+    w.ok(
+        &hr,
+        &format!("/api/cases/{case_id}/tasks/approve"),
+        json!({"decision": "approve", "note": "approved"}),
+    )
+    .await;
+    let after = w.get(&hr, &format!("/api/cases/{case_id}")).await.1;
+    let setup_after = after["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "laptop")
+        .unwrap();
+    assert!(setup_after["ola_due_at"].is_string());
+
+    let (_, hr_trends) = w.get(&hr, "/api/analytics/trends?days=30").await;
+    assert_eq!(hr_trends["handoffs"][0]["ola_targeted"], 1);
+    assert_eq!(hr_trends["handoffs"][0]["ola_breached"], 0);
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

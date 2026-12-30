@@ -157,6 +157,12 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added Operational Level Agreements (`GET`/`PUT /api/ola-policies`, `tasks.ola_due_at`,
+OLA tracking in `/api/analytics/trends` handoffs, and OLA controls on `/admin/sla`) to track
+internal task-department handoff targets alongside employee-facing SLAs. Apply migration
+`20261230000001_ola_policies.sql` before rollout. Browser tests used stand-ins and a production
+upgrade was not tested.
+
 Added sub-case / child-request spawning (`POST /api/cases/{id}/subcases` and `"Spawn sub-case"`
 on `/cases/[id]`) so owning agents can launch independent multi-team child cases with their own
 department, workflow and SLA targets, automatically linked via `caused_by`. Browser tests used

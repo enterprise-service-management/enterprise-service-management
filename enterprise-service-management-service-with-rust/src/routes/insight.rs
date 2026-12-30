@@ -129,8 +129,10 @@ async fn trends(
     .fetch_all(&mut *tx)
     .await?;
 
-    let handoff_rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT td.key, GREATEST(0, extract(epoch FROM t.completed_at - c.created_at)::bigint) \
+    let handoff_rows: Vec<(String, i64, bool, bool)> = sqlx::query_as(
+        "SELECT td.key, GREATEST(0, extract(epoch FROM t.completed_at - c.created_at)::bigint), \
+           t.ola_due_at IS NOT NULL, \
+           (t.ola_due_at IS NOT NULL AND t.completed_at > t.ola_due_at) \
          FROM tasks t JOIN cases c ON c.id = t.case_id \
          JOIN departments cd ON cd.id = c.department_id \
          JOIN departments td ON td.id = t.department_id \
@@ -148,11 +150,15 @@ async fn trends(
     let handoffs: Vec<Value> = handoff_rows
         .chunk_by(|a, b| a.0 == b.0)
         .map(|group| {
-            let times: Vec<i64> = group.iter().map(|(_, s)| *s).collect();
+            let times: Vec<i64> = group.iter().map(|(_, s, _, _)| *s).collect();
+            let ola_targeted = group.iter().filter(|(_, _, t, _)| *t).count();
+            let ola_breached = group.iter().filter(|(_, _, _, b)| *b).count();
             json!({
                 "department": group[0].0,
                 "tasks_completed": group.len(),
                 "median_seconds": analytics::percentile(&times, 50),
+                "ola_targeted": ola_targeted,
+                "ola_breached": ola_breached,
             })
         })
         .collect();
