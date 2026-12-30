@@ -117,141 +117,173 @@
 </p>
 <ErrorNotice message={problem} />
 <p role="status">{saved}</p>
-<form onsubmit={save}>
-  <div class="row">
+<div class="split-pane">
+  <form onsubmit={save}>
+    <div class="row">
+      <label class="field">
+        Item key <input required bind:value={item.key} />
+      </label>
+      <label class="field">
+        Item name <input required bind:value={item.name} />
+      </label>
+      <label class="field">
+        Department
+        <select required bind:value={item.department}>
+          <option value="">Choose one</option>
+          {#each data.departments as d (d.key)}<option value={d.key}>
+              {d.name}
+            </option>{/each}
+        </select>
+      </label>
+      <label class="field">Kind <input bind:value={item.kind} /></label>
+      <label class="field">
+        Workflow
+        <select bind:value={item.workflow_key}>
+          <option value="">None</option>
+          {#each workflows as key (key)}<option value={key}>
+              {key}
+            </option>{/each}
+        </select>
+      </label>
+      <label class="field">
+        Priority
+        <select bind:value={item.priority}>
+          {#each priorities as p (p)}<option value={p}>
+              {words(p)}
+            </option>{/each}
+        </select>
+      </label>
+    </div>
     <label class="field">
-      Item key <input required bind:value={item.key} />
+      Description <textarea rows="2" bind:value={item.description}></textarea>
     </label>
-    <label class="field">
-      Item name <input required bind:value={item.name} />
-    </label>
-    <label class="field">
-      Department
-      <select required bind:value={item.department}>
-        <option value="">Choose one</option>
-        {#each data.departments as d (d.key)}<option value={d.key}>
-            {d.name}
-          </option>{/each}
-      </select>
-    </label>
-    <label class="field">Kind <input bind:value={item.kind} /></label>
-    <label class="field">
-      Workflow
-      <select bind:value={item.workflow_key}>
-        <option value="">None</option>
-        {#each workflows as key (key)}<option value={key}>{key}</option>{/each}
-      </select>
-    </label>
-    <label class="field">
-      Priority
-      <select bind:value={item.priority}>
-        {#each priorities as p (p)}<option value={p}>{words(p)}</option>{/each}
-      </select>
-    </label>
-  </div>
-  <label class="field">
-    Description <textarea rows="2" bind:value={item.description}></textarea>
-  </label>
-  <label><input type="checkbox" bind:checked={item.active} /> Active</label>
+    <label><input type="checkbox" bind:checked={item.active} /> Active</label>
 
-  <h3>Request form</h3>
-  {#each item.form as field, i (i)}
-    <fieldset class="card">
-      <legend>Field {i + 1}</legend>
-      <div class="row">
-        <label class="field">
-          Field key <input required bind:value={field.key} />
-        </label>
-        <label class="field">
-          Label <input required bind:value={field.label} />
-        </label>
-        <label class="field">
-          Field type
-          <select bind:value={field.kind}>
-            <option value="text">One line of text</option>
-            <option value="textarea">Several lines of text</option>
-            <option value="number">Number</option>
-            <option value="date">Date</option>
-            <option value="boolean">Yes or no</option>
-            <option value="select">Choice from a list</option>
-            <option value="email">Email address</option>
-          </select>
-        </label>
-        <label>
-          <input type="checkbox" bind:checked={field.required} /> Required
-        </label>
-      </div>
-      {#if field.kind === "select"}
-        <label class="field">
-          Choices, one per line <textarea
-            rows="3"
-            required
-            bind:value={field.options}></textarea>
-        </label>
-      {/if}
-      <ConditionsEditor
-        bind:conditions={field.when}
-        legend="Ask only when"
-        {fieldKeys}
-        id="field-{i}"
-      />
-      <button
-        type="button"
-        class="button"
-        onclick={() => item.form.splice(i, 1)}
-      >
-        Remove field {i + 1}
-      </button>
-    </fieldset>
-  {/each}
-  <button
-    type="button"
-    class="button"
-    onclick={() => item.form.push(emptyField())}
-  >
-    Add field
-  </button>
-
-  <h3>Routing rules</h3>
-  <p>The first rule whose conditions all hold wins.</p>
-  {#each item.routing as rule, i (i)}
-    <fieldset class="card">
-      <legend>Rule {i + 1}</legend>
-      <ConditionsEditor
-        bind:conditions={rule.when}
-        legend="When"
-        {fieldKeys}
-        id="rule-{i}"
-      />
-      <div class="row">
-        <label class="field">Queue <input bind:value={rule.queue} /></label>
-        <label class="field">
-          Set priority
-          <select bind:value={rule.priority}>
-            <option value="">Leave as it is</option>
-            {#each priorities as p (p)}<option value={p}>
-                {words(p)}
-              </option>{/each}
-          </select>
-        </label>
+    <h3>Request form</h3>
+    {#each item.form as field, i (i)}
+      <fieldset class="card">
+        <legend>Field {i + 1}</legend>
+        <div class="row">
+          <label class="field">
+            Field key <input required bind:value={field.key} />
+          </label>
+          <label class="field">
+            Label <input required bind:value={field.label} />
+          </label>
+          <label class="field">
+            Field type
+            <select bind:value={field.kind}>
+              <option value="text">One line of text</option>
+              <option value="textarea">Several lines of text</option>
+              <option value="number">Number</option>
+              <option value="date">Date</option>
+              <option value="boolean">Yes or no</option>
+              <option value="select">Choice from a list</option>
+              <option value="email">Email address</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" bind:checked={field.required} /> Required
+          </label>
+        </div>
+        {#if field.kind === "select"}
+          <label class="field">
+            Choices, one per line <textarea
+              rows="3"
+              required
+              bind:value={field.options}></textarea>
+          </label>
+        {/if}
+        <ConditionsEditor
+          bind:conditions={field.when}
+          legend="Ask only when"
+          {fieldKeys}
+          id="field-{i}"
+        />
         <button
           type="button"
           class="button"
-          onclick={() => item.routing.splice(i, 1)}
+          onclick={() => item.form.splice(i, 1)}
         >
-          Remove rule {i + 1}
+          Remove field {i + 1}
         </button>
-      </div>
-    </fieldset>
-  {/each}
-  <div class="row">
+      </fieldset>
+    {/each}
     <button
       type="button"
       class="button"
-      onclick={() => item.routing.push(emptyRule())}
+      onclick={() => item.form.push(emptyField())}
     >
-      Add routing rule
+      Add field
     </button>
-    <button type="submit" class="button primary">Save item</button>
-  </div>
-</form>
+
+    <h3>Routing rules</h3>
+    <p>The first rule whose conditions all hold wins.</p>
+    {#each item.routing as rule, i (i)}
+      <fieldset class="card">
+        <legend>Rule {i + 1}</legend>
+        <ConditionsEditor
+          bind:conditions={rule.when}
+          legend="When"
+          {fieldKeys}
+          id="rule-{i}"
+        />
+        <div class="row">
+          <label class="field">Queue <input bind:value={rule.queue} /></label>
+          <label class="field">
+            Set priority
+            <select bind:value={rule.priority}>
+              <option value="">Leave as it is</option>
+              {#each priorities as p (p)}<option value={p}>
+                  {words(p)}
+                </option>{/each}
+            </select>
+          </label>
+          <button
+            type="button"
+            class="button"
+            onclick={() => item.routing.splice(i, 1)}
+          >
+            Remove rule {i + 1}
+          </button>
+        </div>
+      </fieldset>
+    {/each}
+    <div class="row">
+      <button
+        type="button"
+        class="button"
+        onclick={() => item.routing.push(emptyRule())}
+      >
+        Add routing rule
+      </button>
+      <button type="submit" class="button primary">Save item</button>
+    </div>
+  </form>
+  <aside class="card stack" aria-label="Live form preview">
+    <h3>Live form preview</h3>
+    <p>
+      <strong>{item.name || "Untitled service"}</strong>
+      ({words(item.kind)}, {words(item.priority)} priority)
+    </p>
+    {#if item.description}<p class="muted">{item.description}</p>{/if}
+    {#each item.form as f, idx (idx)}
+      <div class="field">
+        <span>
+          {f.label || f.key || `Field ${idx + 1}`}{f.required ? " *" : ""}
+          <em class="muted">({words(f.kind)})</em>
+        </span>
+        {#if f.kind === "select" && f.options.trim()}
+          <span class="muted">Options: {f.options}</span>
+        {/if}
+        {#if f.when.length > 0}
+          <span class="muted">
+            Shown conditionally ({f.when.length} rule(s))
+          </span>
+        {/if}
+      </div>
+    {:else}
+      <p class="muted">No custom form fields yet.</p>
+    {/each}
+  </aside>
+</div>

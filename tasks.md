@@ -167,7 +167,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 - [x] `Cmd+K` / `Ctrl+K` command palette (using Lily's `Command` component) for instant jump to cases, queues, catalogue items and actions.
 - [x] Inline case triage on `/cases` (quick assign, priority and status actions without leaving the queue).
 - [ ] Server-Sent Events (SSE) endpoint through the BFF for live queue updates and privacy-safe agent collision warnings ("Agent X is viewing/replying", sending only opaque presence after `load()` visibility checks — never restricted case content).
-- [ ] Split-pane catalogue and bilingual KB editor with live form preview and "translation stale" flags.
+- [x] Split-pane catalogue and bilingual KB editor with live form preview and "translation stale" flags.
 
 ### PostgreSQL-native search, deduplication & query safety
 - [x] PostgreSQL `tsvector` bilingual full-text search indexes over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS).

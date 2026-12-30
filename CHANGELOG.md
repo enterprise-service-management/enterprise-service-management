@@ -157,6 +157,10 @@ small-group-suppressed (`k >= 5`) language-parity analytics (`GET /api/analytics
 Apply migration `20261229000012_multilingual_parity.sql` before rollout. UI editors for
 secondary-language fields and production upgrade were not built/tested yet.
 
+Added split-pane bilingual knowledge article editing with translation-stale badges on
+`/knowledge`, live form preview pane in `/admin/catalogue`, and the language-parity compliance
+table on `/insight`. Browser tests used stand-ins.
+
 Added Active Offer language-skill routing and extended SCIM 2.0 directory metadata
 (`preferredLanguage`, `languages`, `department`, `location`, `manager` on `users`): requests
 without an explicit language inherit the requester's `preferredLanguage`, and secondary-language

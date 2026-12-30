@@ -1,6 +1,6 @@
 import type { PageLoad } from "./$types";
 import { read, readPage } from "#lib/api/load.js";
-import type { Article, Department } from "#lib/api/types.js";
+import type { Article, Department, TenantLanguages } from "#lib/api/types.js";
 
 export const load: PageLoad = async ({ fetch, url, parent }) => {
   const { me } = await parent();
@@ -11,9 +11,17 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
     : isStaff
       ? "/knowledge?all=true"
       : "/knowledge";
-  const [articles, departments] = await Promise.all([
+  const [articles, departments, languages] = await Promise.all([
     readPage<Article>(fetch, path, url),
     read<Department[]>(fetch, "/departments"),
+    read<TenantLanguages>(fetch, "/languages"),
   ]);
-  return { title: "Knowledge", articles, departments, stale, isStaff };
+  return {
+    title: "Knowledge",
+    articles,
+    departments,
+    languages,
+    stale,
+    isStaff,
+  };
 };

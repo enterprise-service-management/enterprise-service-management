@@ -271,6 +271,25 @@ export interface Article {
   review_due_at?: string | null;
   helpful_yes?: number;
   helpful_no?: number;
+  secondary_title?: string | null;
+  secondary_body?: string | null;
+  translation_stale?: boolean;
+}
+
+export interface TenantLanguages {
+  primary_language: string;
+  secondary_language: string | null;
+}
+
+export interface LanguageParityReport {
+  languages: {
+    language: string;
+    suppressed: boolean;
+    total: number | null;
+    breached: number | null;
+    median_response_seconds: number | null;
+    median_resolve_seconds: number | null;
+  }[];
 }
 
 export interface Assistance {

@@ -151,3 +151,38 @@
     </tbody>
   </table>
 </div>
+
+<h2>Language parity</h2>
+<div class="table-scroll">
+  <table>
+    <caption>
+      Response and resolution parity by language (suppressed below 5 cases)
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col">Language</th>
+        <th scope="col">Cases</th>
+        <th scope="col">Breached</th>
+        <th scope="col">Median first response</th>
+        <th scope="col">Median resolve</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each data.parity.languages as row (row.language)}
+        <tr>
+          <th scope="row">{row.language}</th>
+          {#if row.suppressed}
+            <td colspan="4">Suppressed (fewer than 5 cases)</td>
+          {:else}
+            <td>{row.total}</td>
+            <td>{row.breached}</td>
+            <td>{duration(row.median_response_seconds)}</td>
+            <td>{duration(row.median_resolve_seconds)}</td>
+          {/if}
+        </tr>
+      {:else}
+        <tr><td colspan="5">No language data yet.</td></tr>
+      {/each}
+    </tbody>
+  </table>
+</div>

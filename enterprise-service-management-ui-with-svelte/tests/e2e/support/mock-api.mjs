@@ -169,6 +169,7 @@ const gets = {
   [`/api/cases/${archived}`]: closed,
   [`/api/cases/${resolvableId}`]: resolvable,
   "/api/departments": departments,
+  "/api/languages": { primary_language: "en", secondary_language: "cy" },
   "/api/starter-packs": [
     {
       key: "legal",
@@ -334,6 +335,26 @@ const gets = {
     bucket: "week",
     series: [{ period: "2027-01-04", opened: 5, resolved: 3, breached: 1 }],
     handoffs: [{ department: "it", tasks_completed: 2, median_seconds: 1800 }],
+  },
+  "/api/analytics/language-parity": {
+    languages: [
+      {
+        language: "en",
+        suppressed: false,
+        total: 10,
+        breached: 1,
+        median_response_seconds: 600,
+        median_resolve_seconds: 3600,
+      },
+      {
+        language: "cy",
+        suppressed: true,
+        total: null,
+        breached: null,
+        median_response_seconds: null,
+        median_resolve_seconds: null,
+      },
+    ],
   },
   "/api/audit": [
     {

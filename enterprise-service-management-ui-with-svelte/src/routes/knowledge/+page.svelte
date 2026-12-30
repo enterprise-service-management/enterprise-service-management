@@ -11,6 +11,8 @@
   let editing = $state<string | null>(null);
   let title = $state("");
   let body = $state("");
+  let secondaryTitle = $state("");
+  let secondaryBody = $state("");
   let department = $state("");
   let published = $state(true);
   let reviewDueAt = $state("");
@@ -56,6 +58,8 @@
     editing = article.id;
     title = article.title;
     body = article.body;
+    secondaryTitle = article.secondary_title ?? "";
+    secondaryBody = article.secondary_body ?? "";
     department =
       data.departments.find((d) => d.id === article.department_id)?.key ?? "";
     published = article.published !== false;
@@ -66,7 +70,7 @@
 
   function reset() {
     editing = null;
-    title = body = "";
+    title = body = secondaryTitle = secondaryBody = "";
     published = true;
     reviewDueAt = "";
     problem = null;
@@ -79,6 +83,12 @@
     saved = "";
     const trimmedTitle = title.trim();
     const review_due_at = reviewDueAt.trim() || null;
+    const secondary = {
+      ...(secondaryTitle.trim()
+        ? { secondary_title: secondaryTitle.trim() }
+        : {}),
+      ...(secondaryBody.trim() ? { secondary_body: secondaryBody.trim() } : {}),
+    };
     try {
       if (editing) {
         await api(`/knowledge/${editing}`, {
@@ -89,6 +99,7 @@
             department,
             published,
             review_due_at,
+            ...secondary,
           },
         });
         saved = `Article "${trimmedTitle}" saved.`;
@@ -100,6 +111,7 @@
             body: body.trim(),
             department,
             review_due_at,
+            ...secondary,
           },
         });
         saved = `Article "${trimmedTitle}" added.`;
@@ -140,9 +152,20 @@
       {article.title} ({nameOf(article.department_id)}){article.published ===
       false
         ? " — unpublished"
-        : ""}{isStale(article) ? " — review due" : ""}
+        : ""}{isStale(article) ? " — review due" : ""}{article.translation_stale
+        ? " — translation stale"
+        : ""}
     </summary>
     <pre>{article.body}</pre>
+    {#if article.secondary_title || article.secondary_body}
+      <div class="card stack">
+        <strong>
+          {data.languages.secondary_language ?? "Secondary"}: {article.secondary_title ??
+            ""}
+        </strong>
+        {#if article.secondary_body}<pre>{article.secondary_body}</pre>{/if}
+      </div>
+    {/if}
     {#if article.review_due_at}
       <p class="muted">Review due: {article.review_due_at}</p>
     {/if}
@@ -196,7 +219,28 @@
   <ErrorNotice message={problem} />
   <p role="status">{saved}</p>
   <form onsubmit={save} class="stack">
-    <label class="field">Title <input required bind:value={title} /></label>
+    <div class="split-pane">
+      <div class="stack">
+        <h3>Primary ({data.languages.primary_language})</h3>
+        <label class="field">Title <input required bind:value={title} /></label>
+        <label class="field">
+          Text <textarea rows="8" required bind:value={body}></textarea>
+        </label>
+      </div>
+      <div class="stack">
+        <h3>
+          Secondary ({data.languages.secondary_language ?? "optional"})
+        </h3>
+        <label class="field">
+          Secondary title (optional)
+          <input bind:value={secondaryTitle} />
+        </label>
+        <label class="field">
+          Secondary text (optional)
+          <textarea rows="8" bind:value={secondaryBody}></textarea>
+        </label>
+      </div>
+    </div>
     <label class="field">
       Department
       <select required bind:value={department}>
@@ -205,9 +249,6 @@
             {d.name}
           </option>{/each}
       </select>
-    </label>
-    <label class="field">
-      Text <textarea rows="8" required bind:value={body}></textarea>
     </label>
     <label class="field">
       Review due date (optional)

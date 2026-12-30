@@ -492,3 +492,10 @@ a.pill-action.pill-active {
   padding: 0.2rem 0.45rem;
   font-size: 0.85rem;
 }
+
+.split-pane {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
