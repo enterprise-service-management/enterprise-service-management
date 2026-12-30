@@ -429,6 +429,18 @@ const gets = {
     },
   ],
   "/api/audit/verify": { intact: true, entries: 1 },
+  "/api/audit/anchor": {
+    tenant: "acme",
+    entries: 1,
+    last_seq: 1,
+    tail_hash: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    last_at_micros: 1798761600000000,
+    anchored_at: "2027-01-01T00:00:00Z",
+  },
+  "/api/assets/as1/dependencies": {
+    depends_on: [],
+    depended_on_by: [],
+  },
 };
 
 const adminExtras = [
@@ -536,6 +548,19 @@ http
         ]);
       }
       if (req.method === "GET") {
+        if (url.pathname.startsWith("/api/compliance/dsar/")) {
+          const subject = decodeURIComponent(
+            url.pathname.slice("/api/compliance/dsar/".length),
+          );
+          return send(200, {
+            subject,
+            exported_at: "2027-01-01T00:00:00Z",
+            profile: { user_name: subject },
+            cases: [{ number: 1, subject: "Laptop please" }],
+            omitted_restricted_cases: 1,
+            audit_events_count: 3,
+          });
+        }
         // The administrators' list, which includes what has been withdrawn.
         if (
           url.pathname === "/api/catalogue" &&

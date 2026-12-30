@@ -2,7 +2,11 @@
   import Pages from "#lib/components/Pages.svelte";
   import { invalidateAll } from "$app/navigation";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { Asset, CaseHeading } from "#lib/api/types.js";
+  import type {
+    Asset,
+    AssetDependencies,
+    CaseHeading,
+  } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { words } from "#lib/format.js";
   import type { PageData } from "./$types";
@@ -24,6 +28,65 @@
   let busy = $state(false);
   let inspecting = $state<Asset | null>(null);
   let relatedCases = $state<CaseHeading[]>([]);
+  let depAsset = $state<Asset | null>(null);
+  let deps = $state<AssetDependencies | null>(null);
+  let depTarget = $state("");
+  let depRelation = $state("depends_on");
+
+  async function inspectDeps(asset: Asset) {
+    busy = true;
+    problem = null;
+    try {
+      deps = await api<AssetDependencies>(`/assets/${asset.id}/dependencies`);
+      depAsset = asset;
+      depTarget = "";
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addDep(event: SubmitEvent) {
+    event.preventDefault();
+    if (!depAsset || !depTarget) return;
+    busy = true;
+    problem = null;
+    try {
+      await api(`/assets/${depAsset.id}/dependencies`, {
+        method: "POST",
+        body: { depends_on: depTarget, relation: depRelation },
+      });
+      deps = await api<AssetDependencies>(
+        `/assets/${depAsset.id}/dependencies`,
+      );
+      depTarget = "";
+      saved = `Dependency saved for "${depAsset.tag}".`;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeDep(targetId: string) {
+    if (!depAsset) return;
+    busy = true;
+    problem = null;
+    try {
+      await api(`/assets/${depAsset.id}/dependencies/${targetId}`, {
+        method: "DELETE",
+      });
+      deps = await api<AssetDependencies>(
+        `/assets/${depAsset.id}/dependencies`,
+      );
+      saved = `Dependency removed from "${depAsset.tag}".`;
+    } catch (e) {
+      problem = messageOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function inspect(asset: Asset) {
     busy = true;
@@ -149,6 +212,15 @@
               >
                 Cases
               </button>
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                aria-label="Dependencies for {asset.tag}"
+                onclick={() => inspectDeps(asset)}
+              >
+                Dependencies
+              </button>
             </div>
           </td>
         </tr>
@@ -185,6 +257,76 @@
     <button type="button" class="button" onclick={() => (inspecting = null)}>
       Close cases
     </button>
+  </section>
+{/if}
+
+{#if depAsset && deps}
+  <section class="card stack" aria-labelledby="asset-deps-heading">
+    <h2 id="asset-deps-heading">
+      Dependencies for {depAsset.tag} ({depAsset.name})
+    </h2>
+    <div class="split-pane">
+      <div>
+        <h3>Depends on (upstream)</h3>
+        <ul>
+          {#each deps.depends_on as d (d.id)}
+            <li>
+              <strong>{d.tag}</strong> ({d.name}, {words(d.relation)})
+              <button
+                type="button"
+                class="button"
+                disabled={busy}
+                onclick={() => removeDep(d.id)}
+              >
+                Remove
+              </button>
+            </li>
+          {:else}
+            <li>No upstream dependencies.</li>
+          {/each}
+        </ul>
+      </div>
+      <div>
+        <h3>Depended on by (downstream impact)</h3>
+        <ul>
+          {#each deps.depended_on_by as d (d.id)}
+            <li>
+              <strong>{d.tag}</strong> ({d.name}, {words(d.relation)})
+            </li>
+          {:else}
+            <li>No downstream assets depend on this asset.</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+    <form onsubmit={addDep} class="row">
+      <label class="field">
+        Upstream asset
+        <select required bind:value={depTarget}>
+          <option value="">Choose an asset</option>
+          {#each data.assets.rows.filter((a) => a.id !== depAsset?.id) as candidate (candidate.id)}
+            <option value={candidate.id}>
+              {candidate.tag} — {candidate.name}
+            </option>
+          {/each}
+        </select>
+      </label>
+      <label class="field">
+        Relation
+        <select bind:value={depRelation}>
+          <option value="depends_on">Depends on</option>
+          <option value="hosted_on">Hosted on</option>
+          <option value="powered_by">Powered by</option>
+          <option value="connected_to">Connected to</option>
+        </select>
+      </label>
+      <button type="submit" class="button" disabled={busy}>
+        Add dependency
+      </button>
+      <button type="button" class="button" onclick={() => (depAsset = null)}>
+        Close dependencies
+      </button>
+    </form>
   </section>
 {/if}
 

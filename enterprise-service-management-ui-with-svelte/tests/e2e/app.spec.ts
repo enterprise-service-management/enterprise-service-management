@@ -869,6 +869,18 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   await expect(
     page.getByText("The chain is intact: 1 entries checked."),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Fetch tail anchor" }).click();
+  await expect(
+    page.getByText("a1b2c3d4e5f60718293a4b5c6d7e8f90"),
+  ).toBeVisible();
+  await page.getByText("Subject access export (DSAR)").click();
+  await page.getByLabel("Subject id").fill("bob");
+  await page.getByRole("button", { name: "Run DSAR export" }).click();
+  await expect(
+    page.getByText(
+      "Exported 1 visible case(s) for bob (1 restricted case(s) omitted",
+    ),
+  ).toBeVisible();
   await page.goto("/documents");
   await page.getByLabel("Document text").fill("Invoice No: INV-1");
   await page.getByRole("button", { name: "Extract fields" }).click();

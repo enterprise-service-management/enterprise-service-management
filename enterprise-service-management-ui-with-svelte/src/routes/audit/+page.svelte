@@ -1,7 +1,12 @@
 <script lang="ts">
   import type { DataGridColumn } from "@lilydesignsystem/svelte-data-grid";
   import { api, messageOf } from "#lib/api/client.js";
-  import type { AuditEntry, Verification } from "#lib/api/types.js";
+  import type {
+    AuditAnchor,
+    AuditEntry,
+    DsarExport,
+    Verification,
+  } from "#lib/api/types.js";
   import DataTable from "#lib/components/DataTable.svelte";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { dateTime } from "#lib/format.js";
@@ -15,6 +20,9 @@
   // svelte-ignore state_referenced_locally
   let more = $state(data.entries.length === PAGE);
   let result = $state("");
+  let anchor = $state<AuditAnchor | null>(null);
+  let dsarSubject = $state("");
+  let dsar = $state<DsarExport | null>(null);
   let problem = $state<string | null>(null);
 
   const columns: DataGridColumn[] = [
@@ -61,6 +69,29 @@
       problem = messageOf(e);
     }
   }
+
+  async function fetchAnchor() {
+    problem = null;
+    try {
+      anchor = await api<AuditAnchor>("/audit/anchor");
+    } catch (e) {
+      problem = messageOf(e);
+    }
+  }
+
+  async function exportDsar(event: SubmitEvent) {
+    event.preventDefault();
+    const subject = dsarSubject.trim();
+    if (!subject) return;
+    problem = null;
+    try {
+      dsar = await api<DsarExport>(
+        `/compliance/dsar/${encodeURIComponent(subject)}`,
+      );
+    } catch (e) {
+      problem = messageOf(e);
+    }
+  }
 </script>
 
 <h1>Audit log</h1>
@@ -69,8 +100,46 @@
   <button type="button" class="button primary" onclick={verify}>
     Verify the chain
   </button>
+  <button type="button" class="button" onclick={fetchAnchor}>
+    Fetch tail anchor
+  </button>
   <p role="status">{result}</p>
 </div>
+{#if anchor}
+  <section class="card stack" aria-label="Audit tail anchor">
+    <h2>Tail anchor checkpoint</h2>
+    <p>
+      Sequence <strong>{anchor.last_seq}</strong> ({anchor.entries} total entries),
+      captured {dateTime(anchor.anchored_at)}.
+    </p>
+    <p><code>{anchor.tail_hash || "(empty chain)"}</code></p>
+  </section>
+{/if}
+<details class="card">
+  <summary>Subject access export (DSAR)</summary>
+  <div class="stack">
+    <p class="muted">
+      Exports visible cases and public comments for one subject. Restricted
+      departments outside your membership are omitted with an explicit count;
+      every export is audited.
+    </p>
+    <form onsubmit={exportDsar} class="row">
+      <label class="field">
+        Subject id
+        <input required bind:value={dsarSubject} placeholder="bob" />
+      </label>
+      <button type="submit" class="button">Run DSAR export</button>
+    </form>
+    {#if dsar}
+      <p role="status">
+        Exported {dsar.cases.length} visible case(s) for {dsar.subject}
+        ({dsar.omitted_restricted_cases} restricted case(s) omitted,
+        {dsar.audit_events_count} audit events).
+      </p>
+      <pre>{JSON.stringify(dsar, null, 2)}</pre>
+    {/if}
+  </div>
+</details>
 <DataTable
   label="Audit entries, oldest first"
   {columns}

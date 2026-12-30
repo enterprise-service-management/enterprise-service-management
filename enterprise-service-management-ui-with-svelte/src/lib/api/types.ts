@@ -426,3 +426,34 @@ export interface FederatedLink {
   remote_status: string;
   last_synced_at: string;
 }
+
+export interface AssetDependency {
+  id: string;
+  tag: string;
+  name: string;
+  kind: string;
+  relation: string;
+}
+
+export interface AssetDependencies {
+  depends_on: AssetDependency[];
+  depended_on_by: AssetDependency[];
+}
+
+export interface AuditAnchor {
+  tenant: string;
+  entries: number;
+  last_seq: number;
+  tail_hash: string;
+  last_at_micros: number;
+  anchored_at: string;
+}
+
+export interface DsarExport {
+  subject: string;
+  exported_at: string;
+  profile: Record<string, unknown> | null;
+  cases: Record<string, unknown>[];
+  omitted_restricted_cases: number;
+  audit_events_count: number;
+}
