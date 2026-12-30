@@ -1540,6 +1540,38 @@
         }
       }
     },
+    "/api/cases/{id}/draft-article": {
+      "post": {
+        "tags": ["Cases"],
+        "operationId": "draftArticleFromCase",
+        "summary": "Create an unpublished draft knowledge article from a resolved or closed case",
+        "description": "Owning department agent only (`404` if unseen). Uses the latest public resolution note, strictly excluding internal notes, and saves as an unpublished draft requiring review.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": ["string", "null"] },
+                  "body": { "type": ["string", "null"] }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unpublished draft article created",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/satisfaction": {
       "post": {
         "tags": ["Cases"],

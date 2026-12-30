@@ -6078,3 +6078,97 @@ async fn internal_mentions_notify_owning_colleagues_without_leaking_restricted_c
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn draft_article_captures_unpublished_kb_from_public_resolution_only() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-fix", "name": "IT Fix", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    let case = w
+        .ok(
+            &employee,
+            "/api/requests",
+            json!({"catalogue_key": "it-fix", "subject": "Fix Wi-Fi certificate"}),
+        )
+        .await;
+    let case_id = case["id"].as_str().unwrap();
+
+    // Unresolved case refuses drafting (422).
+    assert_eq!(
+        w.post(
+            &it,
+            &format!("/api/cases/{case_id}/draft-article"),
+            json!({})
+        )
+        .await
+        .0,
+        422
+    );
+
+    // Add a public resolution note and a later internal note.
+    assert_eq!(
+        w.server
+            .patch(&format!("/api/cases/{case_id}"))
+            .add_header("authorization", &it)
+            .json(&json!({
+                "status": "resolved",
+                "resolution_note": "Renew the WPA2 enterprise certificate in System Settings."
+            }))
+            .await
+            .status_code(),
+        200
+    );
+    w.ok(
+        &it,
+        &format!("/api/cases/{case_id}/comments"),
+        json!({"body": "SECRET-INTERNAL-DIAGNOSTIC-ONLY", "internal": true}),
+    )
+    .await;
+
+    // Employee cannot draft KB articles (403).
+    assert_eq!(
+        w.post(
+            &employee,
+            &format!("/api/cases/{case_id}/draft-article"),
+            json!({})
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Owning agent creates an unpublished draft from the public resolution note (never internal note!).
+    let draft = w
+        .ok(
+            &it,
+            &format!("/api/cases/{case_id}/draft-article"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(draft["published"], false);
+    assert_eq!(draft["department"], "it");
+    assert_eq!(draft["title"], "Fix Wi-Fi certificate");
+
+    // Draft is hidden from public /api/knowledge until published, and visible to IT under ?all=true.
+    assert_eq!(w.get(&employee, "/api/knowledge").await.1, json!([]));
+    let all = w.get(&it, "/api/knowledge?all=true").await.1;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    assert_eq!(
+        all[0]["body"],
+        "Renew the WPA2 enterprise certificate in System Settings."
+    );
+    assert!(!all.to_string().contains("SECRET-INTERNAL-DIAGNOSTIC-ONLY"));
+
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

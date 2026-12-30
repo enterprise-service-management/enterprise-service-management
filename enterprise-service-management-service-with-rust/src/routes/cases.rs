@@ -51,6 +51,7 @@ pub(super) fn routes() -> Routes {
         .add("/cases/{id}/tasks/{key}", post(complete))
         .add("/cases/{id}/satisfaction", post(record_satisfaction))
         .add("/cases/{id}/broadcast", post(broadcast))
+        .add("/cases/{id}/draft-article", post(draft_article))
         .add("/cases/{id}/hazard", put(assess_hazard))
         .add("/cases/{id}/subcases", post(spawn_subcase))
         .add(
@@ -1293,6 +1294,105 @@ async fn broadcast(
     format::json(json!({
         "children_updated": children_updated,
         "children_resolved": children_resolved,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DraftArticleInput {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+/// Captures an unpublished draft knowledge article from a resolved or closed case's public
+/// resolution note (strictly excluding internal notes and requiring human review to publish).
+async fn draft_article(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<DraftArticleInput>,
+) -> Result<Response> {
+    let case = parse_id(&case)?;
+    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let (found, access) = load(&mut tx, &caller, case, false).await?;
+    if access != Access::Agent {
+        return forbidden("only owning department staff may draft knowledge from a case");
+    }
+    let status = found["status"].as_str().unwrap_or("");
+    if status != "resolved" && status != "closed" {
+        return invalid("only resolved or closed cases can draft a knowledge article");
+    }
+    let title = input
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            found["subject"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("Resolution guide")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    let latest_public: Option<String> = sqlx::query_scalar(
+        "SELECT body FROM comments WHERE case_id = $1 AND NOT internal ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(case)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let body = input
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            latest_public
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            found["description"]
+                .as_str()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+        });
+    let Some(body) = body else {
+        return invalid("case has no public resolution note or description; supply body");
+    };
+    let dept_key = found["department"].as_str().unwrap_or("");
+    let dept_id: uuid::Uuid = sqlx::query_scalar("SELECT department_id FROM cases WHERE id = $1")
+        .bind(case)
+        .fetch_one(&mut *tx)
+        .await?;
+    let article_id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO knowledge_articles (department_id, title, body, published, translation_stale) \
+         VALUES ($1, $2, $3, false, false) RETURNING id",
+    )
+    .bind(dept_id)
+    .bind(&title)
+    .bind(&body)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &caller.sub,
+        "article.created",
+        &article_id.to_string(),
+        json!({"department": dept_key, "source_case_id": case, "published": false}),
+    )
+    .await?;
+    tx.commit().await?;
+    format::json(json!({
+        "id": article_id,
+        "title": title,
+        "department": dept_key,
+        "published": false,
     }))
 }
 

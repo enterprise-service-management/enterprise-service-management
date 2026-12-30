@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added point-of-resolution knowledge capture (`POST /api/cases/{id}/draft-article`) so owning-department agents can generate an unpublished draft KB article from a resolved or closed case's latest public resolution note (strictly excluding internal notes and requiring review before publishing). One-click button in the `/cases/[id]` UI is not built yet.
+
 Added permission-safe `@username` mention notifications inside agent case comments (`case.mentioned` inbox entry, enforced by `inbox_for` department audience rules so unpermitted users never learn a restricted case exists, with UI label in `notificationText`). Autocomplete `@` picker UI in the comment box is not built yet.
 
 Added deterministic bilingual (`en`, `cy`, `fr`) thank-you detection in `domain/src/email.rs` and `cases::mail_case` so brief gratitude replies on resolved email threads append a comment without reopening the case or clearing `resolved_at`, while substantive follow-ups reopen the case to `in_progress`. No live mail gateway tested.
