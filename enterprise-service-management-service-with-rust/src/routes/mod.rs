@@ -19,6 +19,7 @@ mod idempotency;
 mod insight;
 mod knowledge;
 mod macros;
+mod mcp;
 mod notifications;
 mod packs;
 mod runbooks;
@@ -72,6 +73,7 @@ pub fn all() -> Vec<Routes> {
         knowledge::routes(),
         flows::routes(),
         macros::routes(),
+        mcp::routes(),
         packs::routes(),
         runbooks::routes(),
         schedules::routes(),

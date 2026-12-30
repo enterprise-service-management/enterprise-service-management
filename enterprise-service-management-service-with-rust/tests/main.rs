@@ -5662,3 +5662,191 @@ async fn external_connectors_queue_signed_idempotent_runs_and_protect_restricted
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn mcp_endpoint_enforces_caller_rls_restricted_visibility_and_audited_tools() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let employee = w.who("bob", "acme", &[]);
+
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-vpn", "name": "VPN Access", "department": "it", "kind": "incident"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "hr-grievance", "name": "HR Grievance", "department": "hr", "kind": "request"}),
+    )
+    .await;
+
+    // 1. initialize & tools/list
+    let init = w
+        .ok(
+            &it,
+            "/api/mcp",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+        )
+        .await;
+    assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+
+    let tools = w
+        .ok(
+            &it,
+            "/api/mcp",
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        )
+        .await;
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"get_blueprint"));
+    assert!(names.contains(&"get_case"));
+    assert!(names.contains(&"create_case"));
+
+    // 2. get_blueprint returns caller-scoped tenant catalogue & departments.
+    let bp = w
+        .ok(
+            &it,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "get_blueprint", "arguments": {}}
+            }),
+        )
+        .await;
+    assert_eq!(bp["result"]["isError"], false);
+    assert_eq!(bp["result"]["structuredContent"]["tenant"], "acme");
+    assert_eq!(
+        bp["result"]["structuredContent"]["catalogue"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // 3. Employee creates a restricted HR case and an IT incident via MCP create_case.
+    let hr_res = w
+        .ok(
+            &employee,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "create_case",
+                    "arguments": {
+                        "catalogue_key": "hr-grievance",
+                        "subject": "Confidential HR matter"
+                    }
+                }
+            }),
+        )
+        .await;
+    assert_eq!(hr_res["result"]["isError"], false);
+    let hr_case_id = hr_res["result"]["structuredContent"]["id"]
+        .as_str()
+        .unwrap();
+
+    let it_res = w
+        .ok(
+            &employee,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "create_case",
+                    "arguments": {
+                        "catalogue_key": "it-vpn",
+                        "subject": "VPN tunnel drops every hour"
+                    }
+                }
+            }),
+        )
+        .await;
+    assert_eq!(it_res["result"]["isError"], false);
+    let it_case_id = it_res["result"]["structuredContent"]["id"]
+        .as_str()
+        .unwrap();
+
+    // 4. Admin outside restricted HR cannot read the HR case via MCP get_case (returns not found).
+    let denied = w
+        .ok(
+            &admin,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "get_case", "arguments": {"id": hr_case_id}}
+            }),
+        )
+        .await;
+    assert_eq!(denied["result"]["isError"], true);
+    assert!(!denied.to_string().contains("Confidential HR matter"));
+
+    // 5. HR agent CAN read the restricted HR case, and the read is audited.
+    let allowed = w
+        .ok(
+            &hr,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "get_case", "arguments": {"id": hr_case_id}}
+            }),
+        )
+        .await;
+    assert_eq!(allowed["result"]["isError"], false);
+    assert_eq!(
+        allowed["result"]["structuredContent"]["subject"],
+        "Confidential HR matter"
+    );
+
+    // 6. IT agent gets triage suggestions for VPN without seeing restricted HR cases.
+    let triage = w
+        .ok(
+            &it,
+            "/api/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "suggest_triage",
+                    "arguments": {"subject": "VPN tunnel drops"}
+                }
+            }),
+        )
+        .await;
+    assert_eq!(triage["result"]["isError"], false);
+    assert_eq!(
+        triage["result"]["structuredContent"]["similar_cases"][0]["id"],
+        it_case_id
+    );
+    assert!(!triage.to_string().contains("Confidential HR matter"));
+
+    let log = w.get(&admin, "/api/audit").await.1;
+    assert!(log.as_array().unwrap().iter().any(|e| {
+        e["action"] == "case.read_restricted"
+            && e["subject"] == hr_case_id
+            && e["detail"]["via"] == "mcp"
+    }));
+    assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
+    w.database.close().await;
+}

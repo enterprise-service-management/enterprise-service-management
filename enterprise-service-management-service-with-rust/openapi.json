@@ -2907,6 +2907,39 @@
         }
       }
     },
+    "/api/mcp": {
+      "post": {
+        "tags": ["MCP"],
+        "operationId": "mcpJsonRpc",
+        "summary": "Caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint",
+        "description": "Authenticated via bearer token only; preserves forced RLS, cases::load() visibility, restricted-case 404s, rate limits and audit logging. Supports initialize, ping, tools/list, and tools/call (get_blueprint, search_esm, list_cases, get_case, suggest_triage, create_case).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["jsonrpc", "method"],
+                "properties": {
+                  "jsonrpc": { "type": "string", "enum": ["2.0"] },
+                  "id": {},
+                  "method": { "type": "string" },
+                  "params": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC 2.0 response",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/api/cases/{id}/connectors/runs": {
       "get": {
         "tags": ["Connectors"],

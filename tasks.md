@@ -93,7 +93,7 @@ remain unverified. No deployment or push was made.
 - [ ] Deterministic bilingual "Thank You" detection in `domain/src/email.rs` so brief gratitude replies on resolved cases log a comment without needlessly reopening the case or restarting SLA timers.
 - [ ] Permission-safe internal `@mention` notifications inside case comments (`case.mentioned` inbox entry only for active users who already have read visibility of the case).
 - [ ] Opt-in public Service Status / Outage advisory banner on `/` (explicitly published advisories only — never auto-exposing internal or restricted case subjects).
-- [ ] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool / read-only schema summary of permitted departments, active catalogue forms and workflow keys) paired with ESM's native `POST /api/mcp` server.
+- [x] Caller-scoped tenant Blueprint (`get_blueprint` MCP tool returning permitted departments, active catalogue schemas, languages and workflow keys under forced RLS) paired with ESM's native `POST /api/mcp` server.
 - [ ] Opt-in, tenant-controlled AI insights (triage, summary, draft KB article; gated on OQ-3).
 
 ## Ideas from SuperOps ([assessment](spec/lessons/superops/index.md))
@@ -103,7 +103,7 @@ remain unverified. No deployment or push was made.
 - [x] Accessible Kanban board view toggle (`Table` | `Board` by status) on `/cases` without adding a sidebar (tested in Chromium desktop and `375×812` mobile viewports with axe WCAG 2.2 AA).
 - [x] Reusable agent runbooks (`GET`/`POST /api/runbooks`, `DELETE /api/runbooks/{id}`, `POST /api/cases/{id}/runbooks/{key}/apply` with checklist steps, dependencies, approval gates and audit trails; authoring UI still pending).
 - [x] Low-CSAT (`<= 2`) escalation hook (publishes ids-only `case.satisfaction.low` webhook event without exposing individual scores in webhooks, audit logs, or analytics).
-- [ ] Opt-in MCP (Model Context Protocol) server wrapping ESM's authenticated HTTP API with caller bearer-token passthrough (preserving forced RLS, restricted-case `404`s, rate limits and audit logging).
+- [x] Opt-in MCP (Model Context Protocol) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with caller bearer-token auth (`initialize`, `tools/list`, `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case` — strictly preserving forced RLS, restricted-case `404`s, rate limits and audit logging; live external MCP client untested).
 - [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes).
 - [x] Asset `maintenance_mode` flag, register filters (`?kind=&site=&maintenance=`, `/admin/assets` filter bar) and inbound Intune / RMM asset-sync endpoint (`POST /api/assets/sync`, admin or `svc` machine peer, idempotent upsert preserving UUIDs and case attachments; live external MDM sync untested).
 - [ ] Optional CIDR IP allow-list for SCIM and machine/admin endpoints (keeping 2FA/password policies in the enterprise IdP).

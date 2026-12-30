@@ -61,6 +61,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/macros; PUT, DELETE /api/macros/{id} | staff (own departments or admin); department staff or admin (DELETE: admin) |
 | GET, POST /api/runbooks; DELETE /api/runbooks/{id}; POST /api/cases/{id}/runbooks/{key}/apply | staff (own departments or admin); DELETE: admin; owning department agent attaches reusable checklist/approval steps to an active case (`404` if unseen) |
 | GET, POST /api/connectors; DELETE /api/connectors/{id}; GET /api/cases/{id}/connectors/runs; POST /api/cases/{id}/connectors/{key}/run | admin (register/list/delete HRIS/ERP/CRM/IdP/iPaaS connectors with encrypted signing secret shown once); owning department agent (`404` if unseen; department allow-list, `confirm_restricted: true` for restricted cases, idempotent HMAC-SHA256 signed run log) |
+| POST /api/mcp | any authenticated caller (JSON-RPC 2.0 MCP endpoint: `initialize`, `ping`, `tools/list`, `tools/call` for `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case`; strictly preserves forced RLS, `cases::load()`, restricted-case `404`s, rate limits and audit logging) |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
 | POST /api/documents/extract | staff |
 | GET /api/analytics/summary, /process, /trends, /export, /language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |
