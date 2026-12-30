@@ -6,6 +6,7 @@ pub mod app;
 pub mod audit;
 pub mod auth;
 pub mod db;
+pub mod ip_allowlist;
 pub mod jobs;
 mod limits;
 pub mod oidc;

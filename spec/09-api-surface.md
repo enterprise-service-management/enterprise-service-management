@@ -85,6 +85,11 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 Set `ESM_READS_PER_MINUTE` and `ESM_WRITES_PER_MINUTE` to positive integers on every replica
 to override the limits (§7.5a). On 429, wait at least the number of seconds in `Retry-After`.
 
+Set `ESM_ADMIN_IP_ALLOWLIST` to a comma-separated list of IPv4/IPv6 addresses or CIDR blocks to
+restrict `/scim/*`, `/api/audit*`, `/api/compliance/*`, `/api/federation/peers*`,
+`/api/connectors*`, `/api/webhooks*`, `/api/assets/sync`, and `/api/channels/email*` to trusted
+networks (returns `403` otherwise; invalid entries fail closed at startup; off when unset).
+
 Send one optional `Idempotency-Key` header (1–128 visible ASCII characters without spaces)
 on POST /api/requests, POST /api/channels/email, PATCH /api/cases/{id}, or POST to a case's
 comments or tasks/{key}. Use a fresh random key per intended write. For 24 hours after success,

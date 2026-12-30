@@ -15,7 +15,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::oidc::{self, OidcVerifier};
+use crate::{
+    ip_allowlist::AllowList,
+    oidc::{self, OidcVerifier},
+};
 
 /// The audience the shared authentication service puts in every token.
 pub const DEFAULT_AUDIENCE: &str = "main-x-service";
@@ -39,6 +42,7 @@ pub struct Auth {
     paseto: Arc<ReloadableVerifier>,
     keys: Option<KeySource>,
     oidc: Option<Arc<OidcVerifier>>,
+    allowlist: Option<Arc<AllowList>>,
 }
 
 impl std::fmt::Debug for Auth {
@@ -46,6 +50,7 @@ impl std::fmt::Debug for Auth {
         f.debug_struct("Auth")
             .field("keys", &self.keys)
             .field("oidc", &self.oidc)
+            .field("allowlist", &self.allowlist)
             .finish_non_exhaustive()
     }
 }
@@ -56,6 +61,7 @@ impl From<Verifier> for Auth {
             paseto: Arc::new(ReloadableVerifier::new(verifier)),
             keys: None,
             oidc: None,
+            allowlist: None,
         }
     }
 }
@@ -65,6 +71,13 @@ impl Auth {
     #[must_use]
     pub fn with_oidc(mut self, oidc: OidcVerifier) -> Self {
         self.oidc = Some(Arc::new(oidc));
+        self
+    }
+
+    /// Restricts SCIM and sensitive admin/machine endpoints to the given CIDR allow-list.
+    #[must_use]
+    pub fn with_ip_allowlist(mut self, allowlist: AllowList) -> Self {
+        self.allowlist = Some(Arc::new(allowlist));
         self
     }
 
@@ -114,6 +127,9 @@ impl Auth {
         if let Some(settings) = oidc {
             auth = auth.with_oidc(OidcVerifier::new(settings));
         }
+        if let Some(list) = AllowList::from_env()? {
+            auth = auth.with_ip_allowlist(list);
+        }
         Ok(auth)
     }
 
@@ -150,6 +166,7 @@ impl Auth {
 pub struct Gate {
     guard: Guard,
     oidc: Option<Arc<OidcVerifier>>,
+    allowlist: Option<Arc<AllowList>>,
 }
 
 /// Builds the guard over every route.
@@ -169,6 +186,7 @@ pub fn gate(auth: Auth) -> Arc<Gate> {
             Arc::new(ReloadablePolicy::new(Policy::default_policy())),
         ),
         oidc: auth.oidc,
+        allowlist: auth.allowlist,
     })
 }
 
@@ -194,6 +212,16 @@ pub async fn middleware(
     next: Next,
 ) -> Response {
     let path = request.uri().path();
+    if let Some(allowlist) = &gate.allowlist {
+        let peer = request
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0);
+        if !allowlist.check(path, request.headers(), peer) {
+            tracing::warn!(%path, "ip_allowlist_refused");
+            return Rejection(StatusCode::FORBIDDEN, "ip not allowed".into()).into_response();
+        }
+    }
     if gate.guard.config().is_public(path) {
         return next.run(request).await;
     }

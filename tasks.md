@@ -106,7 +106,7 @@ remain unverified. No deployment or push was made.
 - [x] Opt-in MCP (Model Context Protocol) JSON-RPC 2.0 endpoint (`POST /api/mcp`) with caller bearer-token auth (`initialize`, `tools/list`, `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case` — strictly preserving forced RLS, restricted-case `404`s, rate limits and audit logging; live external MCP client untested).
 - [x] Local-first similar-case & solution suggestions (`POST /api/cases/triage`, PostgreSQL `tsvector` over visible cases under forced RLS, zero external LLM call, never leaking restricted cases or internal notes).
 - [x] Asset `maintenance_mode` flag, register filters (`?kind=&site=&maintenance=`, `/admin/assets` filter bar) and inbound Intune / RMM asset-sync endpoint (`POST /api/assets/sync`, admin or `svc` machine peer, idempotent upsert preserving UUIDs and case attachments; live external MDM sync untested).
-- [ ] Optional CIDR IP allow-list for SCIM and machine/admin endpoints (keeping 2FA/password policies in the enterprise IdP).
+- [x] Optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`, IPv4/IPv6 CIDRs, fail-closed on invalid entries) for `/scim/*` and sensitive admin/machine endpoints (keeping 2FA/password policies in the enterprise IdP; live reverse-proxy testing pending).
 
 ## Core ESM capabilities backlog
 

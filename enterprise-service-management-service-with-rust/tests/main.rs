@@ -5850,3 +5850,73 @@ async fn mcp_endpoint_enforces_caller_rls_restricted_visibility_and_audited_tool
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn admin_ip_allowlist_restricts_scim_and_audit_only() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let verifier = w.keys.verifier("authentication-service", "main-x-service");
+    let allowlist =
+        enterprise_service_management::ip_allowlist::AllowList::parse("10.20.0.0/16").unwrap();
+    let guarded = TestServer::new(
+        app::router(
+            &w.context(),
+            Auth::from(verifier).with_ip_allowlist(allowlist),
+        )
+        .unwrap(),
+    );
+
+    // Blocked IP cannot access /api/audit or /scim/v2/Users.
+    assert_eq!(
+        guarded
+            .get("/api/audit")
+            .add_header("authorization", &admin)
+            .add_header("x-forwarded-for", "203.0.113.5")
+            .await
+            .status_code(),
+        403
+    );
+    assert_eq!(
+        guarded
+            .get("/scim/v2/Users")
+            .add_header("authorization", &admin)
+            .add_header("x-forwarded-for", "203.0.113.5")
+            .await
+            .status_code(),
+        403
+    );
+
+    // Allowed CIDR can access /api/audit and /scim/v2/Users.
+    assert_eq!(
+        guarded
+            .get("/api/audit")
+            .add_header("authorization", &admin)
+            .add_header("x-forwarded-for", "10.20.4.9")
+            .await
+            .status_code(),
+        200
+    );
+    assert_eq!(
+        guarded
+            .get("/scim/v2/Users")
+            .add_header("authorization", &admin)
+            .add_header("x-forwarded-for", "10.20.4.9")
+            .await
+            .status_code(),
+        200
+    );
+
+    // Regular portal/agent endpoints remain accessible from any IP.
+    assert_eq!(
+        guarded
+            .get("/api/me")
+            .add_header("authorization", &admin)
+            .add_header("x-forwarded-for", "203.0.113.5")
+            .await
+            .status_code(),
+        200
+    );
+    w.database.close().await;
+}

@@ -6,6 +6,8 @@
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.
 
+Added optional CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`, pure Rust IPv4/IPv6 CIDR matcher, fail-closed on malformed config) restricting `/scim/*`, `/api/audit*`, `/api/compliance/*`, `/api/federation/peers*`, `/api/connectors*`, `/api/webhooks*`, `/api/assets/sync`, and `/api/channels/email*` while keeping 2FA/password policies in the enterprise IdP. Tested via unit and router integration tests; not yet tested behind a live corporate load balancer.
+
 Added caller-scoped Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (`POST /api/mcp`) supporting `initialize`, `ping`, `tools/list`, and `tools/call` (`get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case`) strictly behind bearer-token auth, forced RLS, `cases::load()`, rate limits, and audit logging. Live integration with external MCP desktop clients (Claude/Copilot/Codex) is not tested yet.
 
 Added external system-of-record connector registry and idempotent signed run log (`GET`/`POST /api/connectors`, `DELETE /api/connectors/{id}`, `GET /api/cases/{id}/connectors/runs`, `POST /api/cases/{id}/connectors/{key}/run`, OQ-4) under forced RLS with encrypted signing secrets (`ESM_SECRET_KEY`), department allow-lists, restricted-case confirmation, and ids-only audit logging. Apply migration `20261230000012_external_connectors.sql` before rollout. Background HTTP delivery worker and admin UI screen for connectors are not built yet.
