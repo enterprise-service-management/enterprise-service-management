@@ -1824,7 +1824,9 @@
     <div class="stack">
       <p class="muted">
         Allowed types: PDF, PNG, JPEG, WebP, plain text, CSV, DOCX, XLSX (up to
-        1.5 MiB). Checked by MIME allow-list, magic bytes, and malware scan.
+        1.5 MiB). Checked against the allowed types and the file's first bytes.
+        A malware scan runs only where one is set up: each file says what it
+        got.
       </p>
       {#if attachmentNotice}<p role="status">{attachmentNotice}</p>{/if}
       {#if attachmentsLoading}
@@ -1839,8 +1841,10 @@
               >
                 {att.filename}
               </a>
-              ({att.content_type}, {att.size_bytes} bytes, scan:
-              {att.scan_status})
+              ({att.content_type}, {att.size_bytes} bytes, {att.scan_status ===
+              "unscanned"
+                ? "not scanned for malware"
+                : `scan: ${att.scan_status}`})
               {#if me?.admin && found.can_work}
                 <button
                   type="button"

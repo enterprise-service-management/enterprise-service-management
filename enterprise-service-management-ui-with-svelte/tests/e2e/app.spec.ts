@@ -1337,6 +1337,22 @@ test("an agent manages attachments and approves an opt-in AI action on a case", 
   await expect(page.getByText("AI action approved and applied.")).toBeVisible();
 });
 
+test("an unscanned attachment says so, and the page claims no more than that", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("Attachments", { exact: true }).click();
+  const row = (name: string) =>
+    page.getByRole("listitem").filter({ hasText: name });
+  await expect(row("rota.csv")).toContainText("not scanned for malware");
+  await expect(row("network-log.txt")).toContainText("scan: clean");
+  await expect(
+    page.getByText("A malware scan runs only where one is set up"),
+  ).toBeVisible();
+  await expect(page.getByText("and malware scan.")).toHaveCount(0);
+});
+
 test("only an owning-department administrator is offered to delete an attachment", async ({
   page,
 }) => {

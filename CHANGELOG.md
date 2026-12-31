@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The case page no longer says every attachment was scanned for malware, and shows an `unscanned` file as "not scanned for malware". This is the web UI part only: whether a file is recorded as `clean` without a scanner is decided by the service. A service that still does so will show `clean`.
+
 The case page offers to delete an attachment only to an administrator of the owning department. It used to offer it to the uploader as well, whom the service refused with 403. This is the web UI part only; the service rule is changed, or not, separately.
 
 Emptying an article's translation now sends `null` (the review date already did), and emptying a catalogue item's translation sends `""`, instead of leaving the field out, which the service reads as "keep". Clearing with `null` needs the service change that treats an explicit `null` as clear; the service at this commit still keeps a `null` field. Tested against the mock service and unit tests only.

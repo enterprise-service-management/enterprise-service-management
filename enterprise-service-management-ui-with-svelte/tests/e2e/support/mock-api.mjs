@@ -260,6 +260,16 @@ const gets = {
         uploaded_by: "sam",
         created_at: "2027-01-04T10:05:00Z",
       },
+      {
+        id: "att0",
+        filename: "rota.csv",
+        content_type: "text/csv",
+        size_bytes: 64,
+        sha256: "def456",
+        scan_status: "unscanned",
+        uploaded_by: "bob",
+        created_at: "2027-01-04T10:06:00Z",
+      },
     ],
   },
   [`/api/cases/${id}/ai/actions`]: {
