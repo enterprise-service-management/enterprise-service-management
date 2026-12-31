@@ -629,12 +629,15 @@ test("an owning administrator confirms removal of an outgoing link and an attach
 test("saving a change window counts the overlaps it does not describe", async ({
   page,
 }) => {
-  await page.route(`**/api/proxy/api/cases/${CASE}`, async (route) => {
-    const response = await route.fetch();
-    const found = await response.json();
-    await route.fulfill({ response, json: { ...found, kind: "change" } });
-  });
   await signIn(page);
+  // Read once, not fetched inside the route: the page reloads the case after
+  // saving, and a fetch still in flight when the test ends fails it.
+  const found = await (
+    await page.request.get(`/api/proxy/api/cases/${CASE}`)
+  ).json();
+  await page.route(`**/api/proxy/api/cases/${CASE}`, (route) =>
+    route.fulfill({ json: { ...found, kind: "change" } }),
+  );
   await page.goto(`/cases/${CASE}`);
   await page.getByLabel("Planned start (UTC)").fill("2027-01-05T09:00");
   await page.getByLabel("Planned end (UTC)").fill("2027-01-05T10:00");
