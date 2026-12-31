@@ -44,7 +44,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/cases/{id}/access | owning department, or admin on unrestricted cases (`404` if unseen) |
 | POST /api/cases/{id}/comments, /api/cases/{id}/links, /api/cases/{id}/assets | §7.2 |
 | POST /api/cases/{id}/merge | agent of the owning department of both cases; same department, neither finished; closes the source as a duplicate of the target |
-| GET, POST /api/cases/{id}/attachments | anyone who sees the case, except through a task only (`GET`); the requester or owning-department staff (`POST`, base64, at most 1,500,000 bytes) |
+| GET, POST /api/cases/{id}/attachments | anyone who sees the case, except through a task only (`GET`); the requester or owning-department staff (`POST`, base64, at most 1,499,000 bytes) |
 | GET, POST /api/knowledge/{id}/attachments | readers of the article (`GET`); the owning department's staff or admin (`POST`) |
 | GET, DELETE /api/attachments/{id} | whoever may list it (`GET`, downloads the bytes); `DELETE`: the uploader or an owning-department administrator for a case, the owning department's staff or admin for an article |
 | GET, PUT /api/ai/policy | admin (tenant provider, model, write-only key, restricted-case switch, allowed tools, daily limit) |
