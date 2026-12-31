@@ -1135,6 +1135,25 @@ test("an administrator authors a runbook and registers an external connector", a
   ).toBeVisible();
 });
 
+test("a runbook step with due hours is saved", async ({ page, request }) => {
+  await signIn(page);
+  await page.goto("/admin/runbooks");
+  await page.getByLabel("Runbook key (lowercase slug)").fill("db-restore");
+  await page.getByLabel("Runbook title").fill("Database restore");
+  await page.getByLabel("Owning department").selectOption("it");
+  await page.getByLabel("Due hours (optional)").fill("4");
+  await page.getByRole("button", { name: "Save runbook" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    'Saved runbook "db-restore".',
+  );
+  const seen = (await (await request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: { key?: string; steps: { due_hours: unknown }[] };
+  }[];
+  const sent = seen.filter((s) => s.path === "/api/runbooks").at(-1);
+  expect(sent?.body.steps.map((s) => s.due_hours)).toEqual([4]);
+});
+
 test("staff views the change calendar and an administrator adds a freeze window", async ({
   page,
 }) => {

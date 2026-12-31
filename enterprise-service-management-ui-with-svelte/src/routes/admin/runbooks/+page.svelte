@@ -12,7 +12,8 @@
     department: string;
     kind: "work" | "approval";
     depends_on: string;
-    due_hours: string;
+    /** A number input binds a number, or null when it is empty. */
+    due_hours: number | null;
   }
 
   let key = $state("");
@@ -26,7 +27,7 @@
       department: "",
       kind: "work",
       depends_on: "",
-      due_hours: "",
+      due_hours: null,
     },
   ]);
   let busy = $state(false);
@@ -42,7 +43,7 @@
         department,
         kind: "work",
         depends_on: "",
-        due_hours: "",
+        due_hours: null,
       },
     ];
   }
@@ -73,7 +74,7 @@
               .split(",")
               .map((d) => d.trim())
               .filter(Boolean),
-            due_hours: s.due_hours.trim() ? Number(s.due_hours) : null,
+            due_hours: s.due_hours ?? null,
           })),
         },
       });
