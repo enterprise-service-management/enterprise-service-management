@@ -847,6 +847,34 @@ test("tasks, knowledge and assets offer only pages with results", async ({
   }
 });
 
+test("paging the asset register keeps its filters", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/proxy/api/assets?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get("offset"));
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      id: String(i),
+      tag: String(i),
+      name: `${query.get("kind") ?? "any"} ${i + 1}`,
+      kind: "laptop",
+    }));
+    await route.fulfill({
+      json: rows.slice(from, from + Number(query.get("limit"))),
+    });
+  });
+  await page.goto("/admin/assets?kind=laptop");
+  const pages = page.getByRole("navigation", { name: "Pages of assets" });
+  await pages.getByRole("link", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/\?kind=laptop&page=2$/);
+  await expect(page.getByText("laptop 51", { exact: true })).toBeVisible();
+  await pages.getByRole("link", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/\?kind=laptop&page=3$/);
+  await pages.getByRole("link", { name: "Previous page" }).click();
+  await expect(page).toHaveURL(/\?kind=laptop&page=2$/);
+  await pages.getByRole("link", { name: "Previous page" }).click();
+  await expect(page).toHaveURL(/\?kind=laptop$/);
+});
+
 test("agents can arrange, replace and revoke cover from tasks", async ({
   page,
 }) => {

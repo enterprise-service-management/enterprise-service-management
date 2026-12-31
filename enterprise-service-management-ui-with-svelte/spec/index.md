@@ -33,7 +33,8 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks, offering every event the service accepts (`case.satisfaction.low` included) |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
-Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.
+Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links, which keep the
+list's filters.
 While an owning agent has a case open, the page posts its presence on opening, when the activity changes between
 viewing and replying, and every 20 seconds: never for each keystroke. Posting stops while the tab is hidden or after
 3 minutes without keyboard, pointer or touch input, and resumes when the person returns: every request renews a direct
