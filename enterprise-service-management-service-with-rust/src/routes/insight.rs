@@ -114,17 +114,27 @@ async fn trends(
     };
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let series: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('period', period, 'opened', opened, 'resolved', resolved, 'breached', breached) \
-         FROM ( \
-           SELECT to_char(date_trunc($3, c.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS period, \
-             count(*) AS opened, \
-             count(*) FILTER (WHERE c.resolved_at IS NOT NULL) AS resolved, \
-             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM escalations e WHERE e.case_id = c.id AND e.level = 'breach')) AS breached \
+        // Each event counts on the day it happened, so a case opened before the window can still be
+        // resolved or breached within it.
+        "WITH seen AS ( \
+           SELECT c.id, c.created_at, c.resolved_at \
            FROM cases c JOIN departments d ON d.id = c.department_id \
-           WHERE ($1::jsonb ? d.key OR ($2 AND NOT d.restricted)) \
-             AND c.created_at >= now() - make_interval(days => $4) \
-           GROUP BY 1 ORDER BY 1 \
-         ) s",
+           WHERE $1::jsonb ? d.key OR ($2 AND NOT d.restricted) \
+         ), events (at, opened, resolved, breached) AS ( \
+           SELECT created_at, 1, 0, 0 FROM seen \
+           UNION ALL \
+           SELECT resolved_at, 0, 1, 0 FROM seen WHERE resolved_at IS NOT NULL \
+           UNION ALL \
+           SELECT min(e.at), 0, 0, 1 FROM seen JOIN escalations e ON e.case_id = seen.id \
+           WHERE e.level = 'breach' GROUP BY seen.id \
+         ) \
+         SELECT jsonb_build_object('period', period, 'opened', opened, 'resolved', resolved, 'breached', breached) \
+         FROM ( \
+           SELECT to_char(date_trunc($3, at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS period, \
+             sum(opened) AS opened, sum(resolved) AS resolved, sum(breached) AS breached \
+           FROM events WHERE at >= now() - make_interval(days => $4) \
+           GROUP BY 1 \
+         ) s ORDER BY period",
     )
     .bind(caller.departments_json())
     .bind(caller.admin)

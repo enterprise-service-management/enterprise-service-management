@@ -1463,3 +1463,45 @@ async fn hand_off_time_starts_when_the_step_is_ready() {
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn trends_count_resolutions_and_breaches_when_they_happen() {
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let id = w.raise(&agent, "fault").await;
+    let case = format!("/api/cases/{id}");
+    w.ok("PATCH", &agent, &case, json!({"status": "in_progress"}))
+        .await;
+    w.ok("PATCH", &agent, &case, json!({"status": "resolved"}))
+        .await;
+    let mut tx = enterprise_service_management::db::begin(&w.database.pool, "acme")
+        .await
+        .unwrap();
+    sqlx::query("UPDATE cases SET created_at = now() - interval '60 days'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO escalations (case_id, target, level) SELECT id, 'resolve', 'breach' FROM cases",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let trends = w
+        .ok(
+            "GET",
+            &agent,
+            "/api/analytics/trends?days=30&bucket=day",
+            Value::Null,
+        )
+        .await;
+    let today = jiff::Timestamp::now().to_string()[..10].to_owned();
+    assert_eq!(
+        trends["series"],
+        json!([{"period": today, "opened": 0, "resolved": 1, "breached": 1}]),
+        "{trends}"
+    );
+    w.database.close().await;
+}
