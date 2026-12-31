@@ -152,3 +152,6 @@ Delivery state is in [§14](14-implementation-status.md).
   `https`: an `http` one is refused when saved and, if already stored, when used.
   An approved priority or assignee change follows the rules of §6.3: targets are recalculated, the change
   is audited as `case.priority_changed` or `case.assigned`, and a finished case keeps its priority.
+  Nobody approves an AI action they proposed themselves (403); they may reject it. So a department needs
+  a second agent to act on a proposal. The policy audit entry records the provider URL, without any user
+  name, password, query or fragment, and whether this change moved it.

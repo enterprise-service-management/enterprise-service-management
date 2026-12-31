@@ -217,15 +217,17 @@ async fn enable_ai(w: &World, provider_url: &str) -> (u16, Value) {
     .await
 }
 
-/// Proposes an AI action on a case and approves it, giving the approval's answer.
+/// Proposes an AI action on a case as `who` and has a second IT agent approve it, giving the
+/// approval's answer.
 async fn approve(w: &World, who: &str, case: &str, tool: &str, arguments: Value) -> (u16, Value) {
     let actions = format!("/api/cases/{case}/ai/actions");
     let proposed = w
         .ok(who, &actions, json!({"tool": tool, "arguments": arguments}))
         .await;
     let id = proposed["id"].as_str().unwrap();
+    let second = w.who("ivy", "acme", &["dept=it"]);
     w.post(
-        who,
+        &second,
         &format!("{actions}/{id}/decide"),
         json!({"decision": "approve"}),
     )
@@ -435,6 +437,71 @@ async fn audit_fix_an_approved_ai_change_follows_the_rules_of_a_patch() {
     assert_eq!(send_json(&w, "PATCH", &it, &path, resolve).await.0, 200);
     let (status, body) = approve(&w, &it, &case, "set_priority", json!({"priority": "low"})).await;
     assert_eq!(status, 422, "a finished case keeps its priority: {body}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_the_ai_policy_audit_records_where_case_text_goes() {
+    let w = world().await;
+    w.set_up("acme").await;
+    for url in [
+        "https://user:hidden@one.example.org/v1?key=hidden",
+        "https://two.example.org/v1",
+        "https://two.example.org/v1",
+    ] {
+        assert_eq!(enable_ai(&w, url).await.0, 200);
+    }
+    let details = column(
+        &w,
+        "SELECT detail FROM audit_log WHERE action = 'ai.policy_updated' ORDER BY seq",
+    )
+    .await;
+    let urls: Vec<_> = details.iter().map(|d| d["provider_url"].clone()).collect();
+    assert_eq!(
+        urls,
+        [
+            json!("https://one.example.org/v1"),
+            json!("https://two.example.org/v1"),
+            json!("https://two.example.org/v1")
+        ]
+    );
+    let changed: Vec<_> = details
+        .iter()
+        .map(|d| d["provider_url_changed"].clone())
+        .collect();
+    assert_eq!(changed, [json!(true), json!(true), json!(false)]);
+    assert!(!format!("{details:?}").contains("hidden"));
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_nobody_approves_their_own_ai_proposal() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let case = it_case(&w, "it-help", json!({})).await;
+    assert_eq!(enable_ai(&w, "https://llm.example.org/v1").await.0, 200);
+    let actions = format!("/api/cases/{case}/ai/actions");
+    let proposal = json!({"tool": "set_priority", "arguments": {"priority": "high"}});
+
+    let own = w.ok(&it, &actions, proposal.clone()).await;
+    let decide = format!("{actions}/{}/decide", own["id"].as_str().unwrap());
+    let (status, body) = w.post(&it, &decide, json!({"decision": "approve"})).await;
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(
+        w.get(&it, &format!("/api/cases/{case}")).await.1["priority"],
+        "normal"
+    );
+    // Withdrawing one's own proposal is allowed.
+    assert_eq!(
+        w.post(&it, &decide, json!({"decision": "reject"})).await.0,
+        200
+    );
+
+    let (status, body) = approve(&w, &it, &case, "set_priority", json!({"priority": "high"})).await;
+    assert_eq!(status, 200, "{body}");
     w.database.close().await;
 }
 
@@ -8070,10 +8137,11 @@ async fn ai_policy_adapter_and_guardrailed_actions_enforce_opt_in_restricted_gat
         "normal"
     );
 
-    // Human agent approves proposal -> priority updates atomically and re-deciding is refused.
+    // A second agent approves the proposal -> priority updates atomically; re-deciding is refused.
+    let lead = w.who("ivy", "acme", &["dept=it"]);
     assert_eq!(
         w.post(
-            &it,
+            &lead,
             &format!("/api/cases/{it_case_id}/ai/actions/{action_id}/decide"),
             json!({"decision": "approve"})
         )

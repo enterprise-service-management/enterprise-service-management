@@ -2795,6 +2795,7 @@
         "tags": ["Cases"],
         "operationId": "decideCaseAiAction",
         "summary": "Approve or reject a pending guardrailed AI action proposal",
+        "description": "Owning department staff. Whoever proposed an action may reject it but not approve it (403).",
         "parameters": [
           { "$ref": "#/components/parameters/Id" },
           {

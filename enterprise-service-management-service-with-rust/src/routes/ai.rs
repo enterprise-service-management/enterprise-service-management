@@ -105,6 +105,20 @@ struct PolicyInput {
     max_actions_per_day: i32,
 }
 
+/// The URL as the audit log keeps it: no user name, password, query or fragment, any of which
+/// may carry a key.
+fn without_credentials(url: &str) -> String {
+    let Ok(mut parsed) = axa::http_client::reqwest::Url::parse(url) else {
+        return "unreadable".to_owned();
+    };
+    // Neither can fail for a URL with a host, which is the only kind that can be called.
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_query(None);
+    parsed.set_fragment(None);
+    parsed.to_string()
+}
+
 fn default_cap() -> i32 {
     50
 }
@@ -149,6 +163,8 @@ async fn put_policy(
 
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let existing = load_policy(&mut tx).await?;
+    let provider_url_changed =
+        existing.as_ref().and_then(|e| e.provider_url.as_ref()) != provider_url.as_ref();
     let next_api_key = match input.api_key {
         Some(raw) => {
             let trimmed = raw.trim();
@@ -195,6 +211,8 @@ async fn put_policy(
         &caller.tenant,
         json!({
             "enabled": input.enabled,
+            "provider_url": provider_url.as_deref().map(without_credentials),
+            "provider_url_changed": provider_url_changed,
             "allow_restricted": input.allow_restricted,
             "allowed_tools": input.allowed_tools,
             "max_actions_per_day": input.max_actions_per_day,
@@ -613,19 +631,23 @@ async fn decide_action(
     if access != Access::Agent {
         return forbidden("only owning-department staff may approve or reject AI actions");
     }
-    let row: Option<(String, Value, String)> = sqlx::query_as(
-        "SELECT tool, arguments, status FROM ai_action_proposals \
+    let row: Option<(String, Value, String, String)> = sqlx::query_as(
+        "SELECT tool, arguments, status, proposed_by FROM ai_action_proposals \
          WHERE id = $1 AND case_id = $2 FOR UPDATE",
     )
     .bind(action_id)
     .bind(case_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((tool, args, status)) = row else {
+    let Some((tool, args, status, proposed_by)) = row else {
         return Err(Error::NotFound);
     };
     if status != "pending" {
         return invalid("action proposal has already been decided");
+    }
+
+    if input.decision == "approve" && proposed_by == caller.sub {
+        return forbidden("you cannot approve your own proposal");
     }
 
     let next_status = if input.decision == "approve" {
