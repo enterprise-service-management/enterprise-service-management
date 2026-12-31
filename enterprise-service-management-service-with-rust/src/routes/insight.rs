@@ -134,7 +134,7 @@ async fn trends(
     .await?;
 
     let handoff_rows: Vec<(String, i64, bool, bool)> = sqlx::query_as(
-        "SELECT td.key, GREATEST(0, extract(epoch FROM t.completed_at - c.created_at)::bigint), \
+        "SELECT td.key, GREATEST(0, extract(epoch FROM t.completed_at - coalesce(t.ready_at, c.created_at))::bigint), \
            t.ola_due_at IS NOT NULL, \
            (t.ola_due_at IS NOT NULL AND t.completed_at > t.ola_due_at) \
          FROM tasks t JOIN cases c ON c.id = t.case_id \

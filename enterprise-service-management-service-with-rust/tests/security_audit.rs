@@ -3,8 +3,6 @@
 
 // Each test is a story read top to bottom.
 #![allow(clippy::too_many_lines)]
-// Helpers for tests added later.
-#![allow(dead_code)]
 
 use axa::{
     AppContext, Environment,
@@ -1395,5 +1393,73 @@ async fn asset_sync_keeps_what_the_source_leaves_out() {
             "an empty value clears {field}: {after}"
         );
     }
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn hand_off_time_starts_when_the_step_is_ready() {
+    let w = world().await;
+    let (admin, agent) = w.base().await;
+    w.ok(
+        "POST",
+        &admin,
+        "/api/departments",
+        json!({"key": "fac", "name": "Facilities"}),
+    )
+    .await;
+    let fay = w.who("fay", "acme", &["dept=fac"]);
+    w.ok(
+        "POST",
+        &admin,
+        "/api/workflows",
+        json!({"key": "two", "name": "Two", "steps": [
+            {"key": "first", "title": "First", "department": "it"},
+            {"key": "second", "title": "Second", "department": "fac", "depends_on": ["first"]}]}),
+    )
+    .await;
+    w.ok(
+        "POST",
+        &admin,
+        "/api/catalogue",
+        json!({"key": "job", "name": "Job", "department": "it", "workflow_key": "two"}),
+    )
+    .await;
+    let id = w.raise(&agent, "job").await;
+    // The case, and so the first step, is ten hours old.
+    let mut tx = enterprise_service_management::db::begin(&w.database.pool, "acme")
+        .await
+        .unwrap();
+    sqlx::query("UPDATE cases SET created_at = now() - interval '10 hours'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (who, step) in [(&agent, "first"), (&fay, "second")] {
+        w.ok(
+            "POST",
+            who,
+            &format!("/api/cases/{id}/tasks/{step}"),
+            json!({"decision": "done"}),
+        )
+        .await;
+    }
+    let trends = w
+        .ok("GET", &admin, "/api/analytics/trends", Value::Null)
+        .await;
+    let seconds = |department: &str| {
+        trends["handoffs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["department"] == department)
+            .unwrap()["median_seconds"]
+            .as_i64()
+            .unwrap()
+    };
+    assert!(
+        seconds("fac") < 600,
+        "the second step is charged for the first: {trends}"
+    );
     w.database.close().await;
 }

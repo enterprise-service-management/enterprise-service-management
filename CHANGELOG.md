@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**Hand-off time now runs from when a step became ready**, not from when the case was opened, so figures for later steps fall. For steps from before this change the time is worked out from the completion of the steps they waited for; the upgrade of existing data was not tested against a populated database.
+
 **Asset sync no longer clears what the source does not send.** Owner, site, building, maintenance window and access clearance are kept when left out or `null`; send `""` to clear one. **A source that relied on omission to clear a value must now send `""`.**
 
 **SCIM keeps people in sync.** PATCH now applies add, replace and remove to the kept attributes, PUT replaces a user, the enterprise extension's department and manager are read, and lists page with a true `totalResults`. A change naming only attributes the service does not keep now succeeds and changes nothing, where it was `422`. SCIM groups are not built, only the `userName eq` filter is supported, and no live Entra ID or other provider was tested.
