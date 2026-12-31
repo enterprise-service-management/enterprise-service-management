@@ -27,5 +27,7 @@
 - By hand, 2026-12-29: restored an empty migrated database to a fresh PostgreSQL 19 cluster
   in a local Podman container. Checked refusal without the application role, restored migration
   history and switching from a separate runtime login to `esm_app`.
+- Deployment: `scripts/test-deploy` (`make test-deploy`) starts the built images with Podman. It checks that the
+  service image becomes ready with an OpenID Connect issuer and with a PASETO key URL.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,
   Microsoft Entra ID, the federated single sign-on link.

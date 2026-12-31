@@ -4,12 +4,17 @@ TEST_DB := postgres://postgres:postgres@127.0.0.1:55471/postgres
 
 DRILL_ENV := AXA_TEST_DB_URL=$(TEST_DB) ESM_DRILL_CLIENT=compose
 
-.PHONY: test test-service test-ui test-recovery db db-down
+.PHONY: test test-service test-ui test-recovery db db-down images test-deploy
 test: test-service test-ui
 db:
 	podman compose -f compose.test.yaml up -d --wait
 db-down:
 	podman compose -f compose.test.yaml down -v
+images:
+	podman build -t localhost/esm-service:latest -f $(SERVICE)/Containerfile .
+	podman build -t localhost/esm-ui:latest $(UI)
+test-deploy: images
+	scripts/test-deploy image
 test-service: db
 	cd $(SERVICE) && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && $(DRILL_ENV) cargo test --workspace -- --include-ignored
 test-recovery: db

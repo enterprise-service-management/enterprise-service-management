@@ -1,0 +1,82 @@
+#!/bin/sh
+# Runs the built images and the deployment kits for real. Needs Podman. Everything it creates is named
+# from ESM_DEPLOY_PREFIX, and it removes only that. Build the images first (`make images`), or name
+# them with ESM_SERVICE_IMAGE and ESM_UI_IMAGE.
+#
+#   scripts/test-deploy image    the service image starts with each sign-on setting
+set -eu
+cd "$(dirname "$0")/.."
+
+P=${ESM_DEPLOY_PREFIX:-esm-deploy-test}
+SERVICE_IMAGE=${ESM_SERVICE_IMAGE:-localhost/esm-service:latest}
+UI_IMAGE=${ESM_UI_IMAGE:-localhost/esm-ui:latest}
+POSTGRES_IMAGE=docker.io/library/postgres:19-alpine
+NODE_IMAGE=docker.io/library/node:26-trixie-slim
+# The public half of the development key: see examples/dev_token.rs.
+KEYS='{"keys":[{"crv":"Ed25519","kid":"tgAwbPp2cj_ew5XlOps9n9t4seLXojwy_LzS3G0MQJI","kty":"OKP","use":"sig","x":"GX9rI-FshTLGq8g4-s1ep4m-DHaykgM0A5v6iz02jWE"}]}'
+
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+cleanup() {
+    podman rm -f -v "$P-service" "$P-provider" "$P-postgres" >/dev/null 2>&1 || true
+    podman network rm "$P" >/dev/null 2>&1 || true
+}
+
+# wait_ready CONTAINER: it answers /_health/ready, or its log is shown.
+wait_ready() {
+    tries=0
+    until podman exec "$1" enterprise-service-management health --ready >/dev/null 2>&1; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 60 ] || [ "$(podman inspect -f '{{.State.Running}}' "$1")" != true ]; then
+            podman logs "$1" >&2
+            fail "$1 did not become ready"
+        fi
+        sleep 1
+    done
+}
+
+# A throwaway database. It has no TLS, so the harness, and no kit, sets DB_ALLOW_INSECURE.
+database() {
+    podman network create "$P" >/dev/null
+    podman run -d --name "$P-postgres" --network "$P" --network-alias postgres \
+        -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=esm "$POSTGRES_IMAGE" >/dev/null
+    until podman exec "$P-postgres" pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+}
+
+# service NETWORK [podman run options]
+service() {
+    network=$1
+    shift
+    podman rm -f "$P-service" >/dev/null 2>&1 || true
+    podman run -d --name "$P-service" --network "$network" --read-only --cap-drop ALL \
+        -e DB_URL=postgres://postgres:postgres@postgres:5432/esm \
+        -e DB_ALLOW_INSECURE=true -e DB_AUTO_MIGRATE=true "$@" "$SERVICE_IMAGE" >/dev/null
+}
+
+test_image() {
+    database
+
+    echo "OpenID Connect issuer: the client for discovery is built at boot"
+    service "$P" -e ESM_OIDC_ISSUER=https://idp.invalid -e ESM_OIDC_AUDIENCES=esm
+    wait_ready "$P-service"
+
+    echo "PASETO key URL: the key set is fetched at boot"
+    # A loopback provider in the service's own network namespace, the one case where http is allowed.
+    podman run -d --name "$P-provider" --network "$P" -e KEYS="$KEYS" "$NODE_IMAGE" node -e \
+        'require("node:http").createServer((_, res) => res.end(process.env.KEYS)).listen(9000, "127.0.0.1")' >/dev/null
+    service "container:$P-provider" -e ESM_PASETO_KEYS_URL=http://127.0.0.1:9000/keys
+    wait_ready "$P-service"
+}
+
+case "${1:-}" in
+    image) ;;
+    *) fail "Usage: scripts/test-deploy image" ;;
+esac
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+cleanup
+"test_$1"
+echo "PASS: $1"

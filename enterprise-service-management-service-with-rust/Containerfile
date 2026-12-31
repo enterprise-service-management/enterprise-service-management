@@ -5,6 +5,9 @@ COPY enterprise-service-management-service-with-rust/ ./
 RUN cargo build --release --locked --bin enterprise-service-management
 
 FROM docker.io/library/debian:trixie-slim
+# Outbound HTTPS (key URL, OpenID Connect, deliveries) is checked against the system's certificate
+# authorities, and the slim image has none: without them the service cannot build its client.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/target/release/enterprise-service-management /usr/local/bin/
 USER 1000:1000
 EXPOSE 1241

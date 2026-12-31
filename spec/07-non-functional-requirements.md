@@ -58,4 +58,6 @@
   address (`ESM_SIGNED_REQUESTS_PER_MINUTE`, default 600), counted before the signature is checked, in memory on each
   replica; a refusal returns 429 with Retry-After and is not audited. Behind a proxy, set `TRUSTED_PROXIES`, or every
   caller shares the proxy's allowance.
+- **7.5b Service image.** The image runs as a non-root user and carries the system's certificate authorities, so
+  that it starts with a key URL or an OpenID Connect issuer and can make its outbound HTTPS requests.
 - **7.6 Accessibility.** The UI targets WCAG 2.2 AA; see its spec for what is checked.
