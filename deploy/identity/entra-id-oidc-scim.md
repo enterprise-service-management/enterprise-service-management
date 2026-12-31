@@ -25,6 +25,7 @@ Create two app registrations in Microsoft Entra ID.
 ESM_OIDC_ISSUER=https://login.microsoftonline.com/<entra-tenant-guid>/v2.0
 ESM_OIDC_AUDIENCES=<esm-api-app-id>
 ESM_OIDC_ROLES_CLAIM=roles
+ESM_OIDC_USER_CLAIM=oid
 ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false
 ESM_OIDC_ROLE_MAP='{
   "esm.user": {"tenant": ["<esm-tenant-id>"], "access": ["write"]},
@@ -45,6 +46,10 @@ ESM_OIDC_ROLE_MAP='{
   `aud`, not the `api://` URI.
 - `ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false`: Entra ID access tokens carry no `email_verified` claim, and the default
   refuses a token without it.
+
+- `ESM_OIDC_USER_CLAIM` is the token claim the service compares with a SCIM user's `externalId`, so that a person
+  deactivated through SCIM is refused while their token is still valid. `oid`, the default, is Entra's object id.
+  Entra's `sub` differs for every application, so it cannot serve. See the attribute mapping in section 2.
 
 Unmapped Entra roles grant **zero** permissions (fail-closed by design).
 
@@ -74,7 +79,7 @@ Configure Entra ID Enterprise Applications → Provisioning with:
 | Entra ID attribute | ESM SCIM 2.0 attribute | Purpose |
 | --- | --- | --- |
 | `userPrincipalName` | `userName` | Stable subject login id |
-| `objectId` | `externalId` | Immutable directory link |
+| `objectId` | `externalId` | Immutable directory link, matched with the token's `oid`. Replace Entra's default, `mailNickname` |
 | `displayName` | `displayName` | Agent picker & case display |
 | `mail` | `emails[type eq "work"].value` | Verified email gateway matching |
 | `preferredLanguage` | `preferredLanguage` | Default requester case language (e.g. `cy`, `fr`) |

@@ -124,7 +124,7 @@ psql -X -w -v ON_ERROR_STOP=1 -d esm_recovered \
 - Run migrations once with the owner using `enterprise-service-management db migrate`.
   For incompatible changes, drain and stop the old release first. Run at least two API replicas
   behind a health-aware load balancer with `APP_ENV=production`, `DB_AUTO_MIGRATE=false` and
-  identical sign-on and rate settings. Set `DB_URL` via a secret store with verified TLS.
+  identical sign-on and rate settings and the same `ESM_SECRET_KEY`. Set `DB_URL` via a secret store with verified TLS.
   Budget `DB_MAX_CONNECTIONS` across all processes, including rollout overlap.
 - Give the separate runtime login membership in `esm_app` with inheritance and permission
   to set the role. Grant it `SELECT` on `public._sqlx_migrations` for readiness. Keep it

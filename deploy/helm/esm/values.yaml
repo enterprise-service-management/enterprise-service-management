@@ -20,6 +20,7 @@ service:
     # Required with an issuer: the only source of a caller's tenant. For example
     # {"esm.admin":{"tenant":["acme"],"access":["admin"]}}
     roleMapJson: "{}"
+    userClaim: "" # the claim SCIM's externalId holds; default "oid", Microsoft Entra ID's object id
     requireVerifiedEmail: true # Microsoft Entra ID: false
 
 ui:

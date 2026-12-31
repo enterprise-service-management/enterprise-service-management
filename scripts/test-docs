@@ -17,8 +17,8 @@ for path in $paths; do
     echo "$described" | grep -qxF "$path" || missing "spec/09 does not list $path"
 done
 
-# Every route that takes no bearer token is named where access control is specified.
-open=$(sed -n 's/.*\.public_path("\([^"]*\)").*/\1/p' "$S/src/auth.rs")
+# The paths auth.rs spells out are the public ones. Every route that takes no bearer token is named where access control is specified.
+open=$(grep -oE '"/api/[^"]*"' "$S/src/auth.rs" | tr -d '"' | sort -u)
 [ -n "$open" ] || missing "no public paths read from auth.rs"
 for path in $open; do
     grep -qF "$path" spec/07-non-functional-requirements.md || missing "spec/07 does not name the open route $path"

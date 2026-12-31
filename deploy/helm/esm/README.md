@@ -28,7 +28,9 @@ Reference Kubernetes Helm chart deploying the Rust API service and SvelteKit BFF
    ```
    For a private certificate authority, mount its certificate and add `&sslrootcert=<path>` to the address. The
    chart mounts no certificate, so its own `DB_URL` then needs a publicly trusted certificate or `sslmode=require`.
-4. Create the secret `esm-service-secrets` with `DB_URL` (the `esm_runtime` login) and `ESM_SECRET_KEY`, and set
+4. Create the secret `esm-service-secrets` with `DB_URL` (the `esm_runtime` login) and `ESM_SECRET_KEY`
+   (`openssl rand -hex 32`), and keep a copy of the key: in production the API stores no webhook, connector,
+   federation or AI provider secret without it, and a restored database cannot open them without it. Set
    the sign-on values in [`values.yaml`](values.yaml). `ui.oidc.*` configures the web UI and `service.oidc.*` the
    API: give both the same provider.
 5. The web UI needs TLS in front (an Ingress, not included) that writes `X-Forwarded-For` and

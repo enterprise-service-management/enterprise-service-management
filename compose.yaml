@@ -34,7 +34,8 @@ services:
       DB_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/enterprise_service_management
       DB_AUTO_MIGRATE: "true"
       BINDING: 0.0.0.0
-      # Encrypts stored integration secrets (openssl rand -hex 32). Always set it where the data matters.
+      # Encrypts stored integration secrets (openssl rand -hex 32). In production (APP_ENV) no webhook, connector,
+      # federation peer or AI key can be stored without it. Always set it where the data matters.
       ESM_SECRET_KEY: ${ESM_SECRET_KEY:-}
       # Addresses whose forwarded client address is believed, such as the web UI's. Needed only behind one.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}

@@ -402,7 +402,7 @@ test_entra() {
     wait_ready "$P-service"
     for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$T/entra.env"); do
         case $name in
-            ESM_OIDC_ISSUER | ESM_OIDC_AUDIENCES | ESM_OIDC_ROLES_CLAIM | ESM_OIDC_ROLE_MAP | ESM_OIDC_REQUIRE_VERIFIED_EMAIL) ;;
+            ESM_OIDC_ISSUER | ESM_OIDC_AUDIENCES | ESM_OIDC_ROLES_CLAIM | ESM_OIDC_ROLE_MAP | ESM_OIDC_USER_CLAIM | ESM_OIDC_REQUIRE_VERIFIED_EMAIL) ;;
             *) fail "the guide gives the service $name, which it does not read" ;;
         esac
     done
@@ -411,7 +411,7 @@ test_entra() {
 }
 
 test_kits() {
-    test_entra
+    (test_entra) # its own audience and expectations
     cleanup
     test_compose_kit
     cleanup

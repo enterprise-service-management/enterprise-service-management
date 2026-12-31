@@ -39,7 +39,7 @@
 | **Independent security review** | Not yet completed. Schedule an independent assessment of sign-on, BFF proxy, and RLS policies prior to production exposure. |
 | **Backup retention vs. erasure** | Erased cases remain in historical database backups until backup rotation expires. Document backup retention window in `[Backup Policy]`. |
 | **Subject access requests** | `GET /api/compliance/dsar/{subject}` exports the subject's profile, the cases they requested (with public comments and attachment details) and a count of audit entries. It does not include attachment files, internal notes, cases where the person appears only as an agent, approver, commenter or in free text, or restricted departments the exporting administrator does not work in (counted). Check those by hand before answering. |
-| **Signing secrets and AI provider keys** | Sealed with AES-256-GCM when `ESM_SECRET_KEY` is set; without it they are stored as plain text. Set it, hold it outside the database, back it up (see [RECOVERY.md](../../RECOVERY.md)) and apply encryption at rest to the database. |
+| **Signing secrets and AI provider keys** | Sealed with AES-256-GCM under `ESM_SECRET_KEY`. Production refuses to store one without the key; outside production they are stored as plain text. Set it, hold it outside the database, back it up (see [RECOVERY.md](../../RECOVERY.md)) and apply encryption at rest to the database. |
 | **Third-party AI provider** | Off unless an administrator enables a tenant AI policy. Then a case's subject, description and latest public comments go to the configured provider when staff ask for help with it: cover it in the processor agreement, or leave the policy off. |
 
 ## 4. Sign-Off

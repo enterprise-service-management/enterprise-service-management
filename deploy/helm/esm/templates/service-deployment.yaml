@@ -53,6 +53,10 @@ spec:
               value: {{ .Values.service.oidc.rolesClaim | quote }}
             - name: ESM_OIDC_ROLE_MAP
               value: {{ .Values.service.oidc.roleMapJson | quote }}
+            {{- with .Values.service.oidc.userClaim }}
+            - name: ESM_OIDC_USER_CLAIM
+              value: {{ . | quote }}
+            {{- end }}
             - name: ESM_OIDC_REQUIRE_VERIFIED_EMAIL
               value: {{ .Values.service.oidc.requireVerifiedEmail | quote }}
             {{- end }}

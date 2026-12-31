@@ -30,7 +30,8 @@ inside the BFF.
    export ESM_DB_APP_PASSWORD="..."        # openssl rand -hex 24
    export ESM_DB_TLS_CERT="$HOME/.config/esm/db.crt"
    export ESM_DB_TLS_KEY="$HOME/.config/esm/db.key"
-   export ESM_SECRET_KEY="..."             # openssl rand -hex 32. Losing it loses every stored secret
+   export ESM_SECRET_KEY="..."             # openssl rand -hex 32. Required to store any integration secret.
+                                           # Keep a copy: losing it loses every stored secret
    export ESM_PUBLIC_ORIGIN="https://esm.example.gov.uk"
    export ESM_OIDC_ISSUER="https://idp.example.gov.uk/realms/main"
    export ESM_OIDC_AUDIENCES="esm"
@@ -40,7 +41,8 @@ inside the BFF.
    export ESM_OIDC_CLIENT_SECRET="..."     # leave unset for a public client
    export ESM_OIDC_DIRECT_ENABLED="true"   # shows the sign-in button
    ```
-   For Microsoft Entra ID, follow [its guide](../identity/entra-id-oidc-scim.md), which needs more settings. To
+   For Microsoft Entra ID, follow [its guide](../identity/entra-id-oidc-scim.md), which needs more settings. If your
+   provider's SCIM `externalId` is a claim other than `oid`, name it in `ESM_OIDC_USER_CLAIM`. To
    use the shared authentication service instead of OpenID Connect, set `ESM_PASETO_KEYS_URL` and
    `AUTH_API_URL`.
 3. Build and start the stack. PostgreSQL starts with TLS, the `migrate` service migrates with the owner and

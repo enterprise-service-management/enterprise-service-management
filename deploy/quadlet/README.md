@@ -34,7 +34,8 @@ Rootless systemd Quadlet units for running Enterprise Service Management on a si
    openssl rand -hex 32 | tr -d '\n' | podman secret create esm_secret_key -
    printf '%s' '<oidc-client-secret>' | podman secret create esm_oidc_client_secret -
    ```
-   Keep a protected copy of `esm_secret_key`: a database restore without it cannot open any stored secret.
+   Keep a protected copy of `esm_secret_key`: in production the API stores no integration secret without a key,
+   and a database restore without it cannot open any stored secret.
 4. Copy the unit files to `~/.config/containers/systemd/`, create `~/.config/esm/service.env` and
    `~/.config/esm/ui.env`, then reload systemd. `service.env` holds the sign-on settings, for example
    `ESM_OIDC_ISSUER`, `ESM_OIDC_AUDIENCES` and `ESM_OIDC_ROLE_MAP` (without a role map a token names no tenant

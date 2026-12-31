@@ -55,12 +55,15 @@ the web UI's are in [its README](enterprise-service-management-ui-with-svelte/RE
 | `ESM_OIDC_ISSUER`, `ESM_OIDC_AUDIENCES` | Accept access tokens of an OpenID Connect provider |
 | `ESM_OIDC_ROLE_MAP` or `ESM_OIDC_ROLE_MAP_FILE`, `ESM_OIDC_ROLES_CLAIM` | JSON from a role to tenant and attributes, and the claim holding the roles (`roles`) |
 | `ESM_OIDC_REQUIRE_VERIFIED_EMAIL` | `true` by default: a token without `email_verified` is refused |
-| `ESM_SECRET_KEY` or `ESM_SECRET_KEY_FILE` | 32 bytes (64 hex characters or base64) that seal stored integration secrets. Set it in production, and [back it up](RECOVERY.md) |
+| `ESM_OIDC_USER_CLAIM` | Token claim compared with a SCIM user's `externalId`, so deactivation refuses a live token: `oid`, Microsoft Entra ID's object id |
+| `ESM_SECRET_KEY` or `ESM_SECRET_KEY_FILE` | 32 bytes (64 hex characters or base64) that seal stored integration secrets. Production stores none without it. [Back it up](RECOVERY.md) |
 | `ESM_SECRET_KEY_PREVIOUS` or `ESM_SECRET_KEY_PREVIOUS_FILE` | The old key, during a rotation |
 | `ESM_ADMIN_IP_ALLOWLIST` | Addresses or CIDR blocks allowed to reach the administration routes ([list](spec/09-api-surface.md#traffic-and-retries)) |
 | `ESM_READS_PER_MINUTE`, `ESM_WRITES_PER_MINUTE` | Per subject and tenant: 600 and 120 |
+| `ESM_SIGNED_REQUESTS_PER_MINUTE` | Per client address on the signed endpoints (Slack, Teams, federation): 600 |
 | `ESM_CLAMAV_ADDR` | `host:port` of a ClamAV daemon that scans uploads; unset, only the EICAR test file is caught |
-| `ESM_OCR_URL` | An OCR sidecar for images and scanned PDFs |
+| `ESM_OCR_URL` | An OCR sidecar for images and scanned PDFs; in production plain HTTP only on a private network |
+| `ESM_AI_MAX_TOKENS` | Longest answer asked of the AI provider: 500 (1 to 100000) |
 | `ESM_SLACK_SIGNING_SECRET`, `ESM_SLACK_TENANT` | Turn on the Slack command: the app's signing secret and the tenant it writes to |
 | `ESM_TEAMS_SIGNING_SECRET`, `ESM_TEAMS_TENANT` | Turn on the Microsoft Teams command: the outgoing webhook's secret (base64) and the tenant |
 | `ESM_GRAPH_TENANT`, `ESM_GRAPH_MAILBOX`, `ESM_GRAPH_CATALOGUE_KEY` | With a token, turn on the Microsoft Graph mail worker: tenant, mailbox, and the catalogue item new mail opens |
