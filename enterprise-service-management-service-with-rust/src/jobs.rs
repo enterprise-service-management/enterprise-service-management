@@ -143,8 +143,27 @@ pub async fn escalate(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usi
 ///
 /// # Errors
 ///
-/// When the database refuses.
+/// When the database or HTTP client builder fails.
 pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()> {
+    // Refuses private, loopback and metadata addresses (server-side request forgery).
+    let client = axa::http_client::Client::builder()
+        .https_only(production)
+        .max_redirects(0)
+        .build()
+        .map_err(axa::Error::wrap)?;
+    deliver_with(pool, tenant, &client).await
+}
+
+/// [`deliver`] over a caller's client. Tests give one allowed to reach a loopback stand-in.
+///
+/// # Errors
+///
+/// When the database refuses.
+pub async fn deliver_with(
+    pool: &PgPool,
+    tenant: &str,
+    client: &axa::http_client::Client,
+) -> Result<()> {
     let mut tx = db::begin(pool, tenant).await?;
     let due: Vec<Value> = db::rows(
         &mut tx,
@@ -158,12 +177,6 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
     )
     .await?;
     tx.commit().await?;
-    // Refuses private, loopback and metadata addresses (server-side request forgery).
-    let client = axa::http_client::Client::builder()
-        .https_only(production)
-        .max_redirects(0)
-        .build()
-        .map_err(axa::Error::wrap)?;
     for event in due {
         let text = |k: &str| event[k].as_str().unwrap_or_default().to_string();
         let id = text("id");

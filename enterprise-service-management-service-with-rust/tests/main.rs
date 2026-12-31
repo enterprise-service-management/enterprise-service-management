@@ -135,6 +135,118 @@ fn loopback_client() -> axa::http_client::Client {
         .unwrap()
 }
 
+/// The first column of every row of `query`, run as tenant `acme`.
+async fn column(w: &World, query: &'static str) -> Vec<Value> {
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    let rows = sqlx::query_scalar(query).fetch_all(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+/// Runs one statement as tenant `acme`.
+async fn execute(w: &World, query: &'static str) {
+    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
+    sqlx::query(query).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Serves `app` on loopback and gives its base URL.
+async fn serve(app: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
+/// An IT catalogue item and a case raised from it.
+async fn it_case(w: &World, key: &str, extra: Value) -> String {
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let mut item = json!({"key": key, "name": key, "department": "it"});
+    item.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().cloned().unwrap_or_default());
+    w.post(&admin, "/api/catalogue", item).await;
+    let made = w
+        .ok(
+            &w.who("bob", "acme", &[]),
+            "/api/requests",
+            json!({"catalogue_key": key, "subject": key}),
+        )
+        .await;
+    made["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_webhook_is_delivered_signed_and_never_to_a_private_address() {
+    use axum::{http::HeaderMap, routing};
+    use base64::Engine as _;
+    use hmac::{Hmac, KeyInit as _, Mac as _};
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(HeaderMap, String)>::new()));
+    let sink = received.clone();
+    let app = axum::Router::new().route(
+        "/hook",
+        routing::post(move |headers: HeaderMap, body: String| async move {
+            sink.lock().unwrap().push((headers, body));
+        }),
+    );
+    // A receiver that is listening: only the address check stands between it and the event.
+    let hook = w
+        .ok(
+            &admin,
+            "/api/webhooks",
+            json!({"url": format!("{}/hook", serve(app).await), "events": ["case.created"]}),
+        )
+        .await;
+    it_case(&w, "it-help", json!({})).await;
+
+    jobs::deliver(&w.database.pool, "acme", false)
+        .await
+        .unwrap();
+    assert!(
+        received.lock().unwrap().is_empty(),
+        "loopback must be refused"
+    );
+
+    execute(
+        &w,
+        "UPDATE outbox SET next_attempt_at = now() - interval '1 minute'",
+    )
+    .await;
+    jobs::deliver_with(&w.database.pool, "acme", &loopback_client())
+        .await
+        .unwrap();
+    let got = received.lock().unwrap().clone();
+    assert_eq!(got.len(), 1);
+    let (headers, body) = &got[0];
+    let header = |name: &str| headers[name].to_str().unwrap().to_owned();
+    let secret = hook["secret"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("whsec_")
+        .unwrap();
+    let engine = base64::engine::general_purpose::STANDARD;
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&engine.decode(secret).unwrap()).unwrap();
+    mac.update(
+        format!(
+            "{}.{}.{body}",
+            header("webhook-id"),
+            header("webhook-timestamp")
+        )
+        .as_bytes(),
+    );
+    let expected = format!("v1,{}", engine.encode(mac.finalize().into_bytes()));
+    assert_eq!(header("webhook-signature"), expected);
+    assert!(body.contains("case.created"), "{body}");
+    let delivered = column(&w, "SELECT to_jsonb(delivered_at IS NOT NULL) FROM outbox").await;
+    assert_eq!(delivered, [json!(true)]);
+    w.database.close().await;
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
@@ -825,31 +937,6 @@ async fn breaches_escalate_once_and_analytics_and_assistant_answer() {
         )
         .await;
     assert_eq!(found["fields"][0]["value"], "2027-02-01");
-    // A webhook pointing inside the network is accepted as data but never delivered to.
-    let admin = w.who("admin", "acme", &["access=admin"]);
-    w.ok(
-        &admin,
-        "/api/webhooks",
-        json!({"url": "http://127.0.0.1:9/x", "events": ["case.created"]}),
-    )
-    .await;
-    w.ok(
-        &hr,
-        "/api/requests",
-        json!({"catalogue_key": "new-starter", "form": {"name": "Bea"}}),
-    )
-    .await;
-    jobs::deliver(&w.database.pool, "acme", false)
-        .await
-        .unwrap();
-    let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
-    let delivered: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM outbox WHERE delivered_at IS NOT NULL")
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
-    assert_eq!(delivered, 0);
-    drop(tx);
     w.database.close().await;
 }
 
@@ -6732,8 +6819,9 @@ async fn connector_background_worker_delivers_signed_runs_and_blocks_ssrf() {
     )
     .await;
 
-    // 1. Default SSRF-safe worker refuses loopback (0 delivered).
-    let blocked = jobs::deliver_connector_runs(&w.database.pool, "acme", true)
+    // 1. Default SSRF-safe worker refuses loopback (0 delivered). Plain HTTP is allowed here, so
+    // only the address check can refuse the listening receiver.
+    let blocked = jobs::deliver_connector_runs(&w.database.pool, "acme", false)
         .await
         .unwrap();
     assert_eq!(blocked, 0);
@@ -7010,8 +7098,9 @@ async fn federation_background_worker_pushes_signed_envelopes_and_blocks_ssrf() 
     )
     .await;
 
-    // 1. Default SSRF-safe worker refuses loopback target.
-    let blocked = jobs::deliver_federation_events(&w.database.pool, "acme", true)
+    // 1. Default SSRF-safe worker refuses loopback target. Plain HTTP is allowed here, so only the
+    // address check can refuse the listening receiver.
+    let blocked = jobs::deliver_federation_events(&w.database.pool, "acme", false)
         .await
         .unwrap();
     assert_eq!(blocked, 0);
