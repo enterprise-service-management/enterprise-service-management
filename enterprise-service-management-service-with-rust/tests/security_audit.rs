@@ -1107,3 +1107,20 @@ async fn import_checks_what_the_ordinary_routes_check_and_previews_a_new_tenant(
     .await;
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn production_refuses_to_store_a_secret_without_a_key() {
+    // ESM_SECRET_KEY is set by no test in this binary.
+    let w = world_in(Environment::Production).await;
+    let (admin, _) = w.base().await;
+    let hook = json!({"url": "https://hooks.example.org/esm", "events": ["case.created"]});
+    let (status, value) = w.call("POST", &admin, "/api/webhooks", hook).await;
+    assert_eq!(status, 422, "{value}");
+    assert!(value.to_string().contains("ESM_SECRET_KEY"), "{value}");
+    let policy = json!({"enabled": false, "api_key": "sk-test-only"});
+    assert_eq!(w.call("PUT", &admin, "/api/ai/policy", policy).await.0, 422);
+    let stored: i64 = w.read("acme", "SELECT count(*) FROM webhooks").await;
+    assert_eq!(stored, 0);
+    w.database.close().await;
+}

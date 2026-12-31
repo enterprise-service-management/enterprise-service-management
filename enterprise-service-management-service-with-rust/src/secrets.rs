@@ -6,11 +6,21 @@
 //! key rollout; configured keys fail closed if malformed.
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
-use axa::{Error, Result};
+use axa::{Error, Result, error::ErrorDetail};
 use base64::Engine as _;
 
 const PREFIX: &str = "enc:v1:";
 const NONCE_LEN: usize = 12;
+
+tokio::task_local! {
+    /// Set while serving a request in a production-like environment.
+    static KEY_REQUIRED: bool;
+}
+
+/// Runs `serve`, within which [`seal`] refuses to hand back plaintext when `required`.
+pub(crate) async fn requiring_key<F: Future>(required: bool, serve: F) -> F::Output {
+    KEY_REQUIRED.scope(required, serve).await
+}
 
 fn decode_key(raw: &str) -> Result<[u8; 32]> {
     let trimmed = raw.trim();
@@ -95,14 +105,22 @@ fn open_with_key(key_bytes: &[u8; 32], encoded: &str, aad: &str) -> Result<Strin
 }
 
 /// Encrypts a secret for storage when `ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE` is configured;
-/// otherwise returns `plaintext` unchanged.
+/// otherwise returns `plaintext` unchanged, except while serving production.
 ///
 /// # Errors
 ///
-/// Returns an error if the configured key is malformed or encryption fails.
+/// Returns an error if the configured key is malformed or encryption fails, and `422` when
+/// production has no key.
 pub fn seal(plaintext: &str, aad: &str) -> Result<String> {
     match configured_key()? {
         Some(key) => seal_with_key(&key, plaintext, aad),
+        None if KEY_REQUIRED.try_with(|required| *required) == Ok(true) => Err(Error::CustomError(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorDetail::new(
+                "invalid",
+                "set ESM_SECRET_KEY or ESM_SECRET_KEY_FILE before storing a secret",
+            ),
+        )),
         None => Ok(plaintext.to_owned()),
     }
 }

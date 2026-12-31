@@ -26,5 +26,7 @@ erasure only. It does not erase a person's entire history or manage backup reten
 
 Known limits: the chain shows edits and gaps but not removal of its newest entries unless the anchor hash is stored
 outside the database; a database superuser can bypass every control; arbitrary case field-level encryption is not
-built; and signing/API secrets remain plaintext when `ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE` is unset. Nothing in
+built; and outside production, signing/API secrets are stored as plaintext when `ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE` is
+unset. A production-like service without the key refuses to store a new or changed secret (`422`); secrets already
+stored as plaintext stay until rotated. Nothing in
 this repository is independently certified or audited.
