@@ -1218,3 +1218,24 @@ async fn a_null_clears_a_review_date_and_a_translation() {
     }
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_file_no_scanner_has_seen_is_recorded_as_unscanned() {
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let id = w.raise(&agent, "fault").await;
+    let path = format!("/api/cases/{id}/attachments");
+    let file = w.ok("POST", &agent, &path, text_file(b"hello")).await;
+    assert_eq!(file["scan_status"], "unscanned");
+    let listed = w.ok("GET", &agent, &path, Value::Null).await;
+    assert_eq!(listed["items"][0]["scan_status"], "unscanned");
+    let audited: String = w
+        .read(
+            "acme",
+            "SELECT detail->>'scan_status' FROM audit_log WHERE action = 'attachment.added'",
+        )
+        .await;
+    assert_eq!(audited, "unscanned");
+    w.database.close().await;
+}

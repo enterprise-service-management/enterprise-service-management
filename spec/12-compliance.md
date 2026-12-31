@@ -15,7 +15,9 @@ including attachment metadata only; it names, in `restricted_departments_omitted
 caller is not a member of, so that each can run its own export, and never says how many cases a person has there
 or whether they have any, also in its count of their audit events), statutory dual-language parity reporting (`k >= 5` suppression),
 default-off tenant AI policy strictly excluding restricted cases unless opted in and never transmitting internal notes,
-FOI 20-working-day starter pack, and in-repo procurement assurance packs (`docs/assurance/`).
+FOI 20-working-day starter pack, and in-repo procurement assurance packs (`docs/assurance/`). An uploaded file is
+recorded `clean` only when the scanner named by `ESM_CLAMAV_ADDR` passed it; with none configured it is `unscanned`
+and can still be downloaded.
 
 Erasure removes the live case, tasks and notes, comments, attachments (via `ON DELETE CASCADE`), unpublished
 knowledge drafts made from the case, mail records, status

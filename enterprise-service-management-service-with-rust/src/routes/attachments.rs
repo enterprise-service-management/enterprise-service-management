@@ -199,7 +199,8 @@ async fn validate_upload(input: &UploadInput) -> Result<ValidatedUpload> {
             }
         }
     } else {
-        "clean"
+        // The built-in test-file check above is not a scan.
+        "unscanned"
     };
 
     let digest = Sha256::digest(&bytes);
