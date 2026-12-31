@@ -68,4 +68,5 @@
   `TRUSTED_PROXIES` (in Helm, the operator sets it). Each kit gives the web UI only settings it reads, including
   `ADDRESS_HEADER` and `XFF_DEPTH` for the TLS proxy in front of it. The UI image runs as a numbered non-root user. The settings in
   `deploy/identity/` are ones the service and the web UI read, and accept the tokens that provider issues.
+- **7.5d Settings.** Every environment setting the service reads is described in the README.
 - **7.6 Accessibility.** The UI targets WCAG 2.2 AA; see its spec for what is checked.

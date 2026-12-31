@@ -27,5 +27,12 @@ done
 # Without this key a restored database cannot open its secrets.
 grep -q ESM_SECRET_KEY RECOVERY.md || missing "RECOVERY.md does not mention ESM_SECRET_KEY"
 
+# Every setting the service names in its code is in the README.
+settings=$(find "$S/src" "$S/domain/src" -name '*.rs' -exec grep -ohE '"ESM_[A-Z0-9_]+"' {} + | tr -d '"' | sort -u)
+[ -n "$settings" ] || missing "no settings read from the service's source"
+for name in $settings; do
+    grep -qw "$name" README.md || missing "README.md does not describe $name"
+done
+
 [ "$status" = 0 ] && echo "PASS: documents"
 exit "$status"

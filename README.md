@@ -37,6 +37,36 @@ curl -fsS -H "Authorization: Bearer $ADMIN" http://127.0.0.1:1241/api/openapi.js
 Update the document with each API change. The service tests compare it with the mounted routes,
 including health probes and SCIM. See [the API spec](spec/09-api-surface.md) for access and usage details.
 
+## Service settings
+
+Environment variables. A blank value counts as unset. The [deployment kits](deploy/) set the ones a deployment needs;
+the web UI's are in [its README](enterprise-service-management-ui-with-svelte/README.md).
+
+| Setting | Meaning |
+| --- | --- |
+| `DB_URL` | PostgreSQL connection. In production it must ask for TLS (`sslmode=require` or stronger), unless `DB_ALLOW_INSECURE=true` |
+| `DB_AUTO_MIGRATE`, `DB_MAX_CONNECTIONS` | Migrate at start (leave off in production and run `db migrate` with the owner); pool size |
+| `PORT` | Listening port, 1241 |
+| `APP_ENV` | `production` in the image |
+| `TRUSTED_PROXIES` | Addresses of the proxies, the web UI among them, whose `X-Forwarded-For` is believed. None by default |
+| `ESM_PASETO_KEYS`, `ESM_PASETO_KEYS_FILE`, `ESM_PASETO_KEYS_URL` | Public keys of the shared authentication service; a URL is polled for rotation |
+| `ESM_PASETO_KEYS_REFRESH_SECS` | How often the URL is polled: 3600; `0` never |
+| `ESM_TOKEN_ISSUER`, `ESM_TOKEN_AUDIENCE` | Expected in those tokens: `authentication-service`, `main-x-service` |
+| `ESM_OIDC_ISSUER`, `ESM_OIDC_AUDIENCES` | Accept access tokens of an OpenID Connect provider |
+| `ESM_OIDC_ROLE_MAP` or `ESM_OIDC_ROLE_MAP_FILE`, `ESM_OIDC_ROLES_CLAIM` | JSON from a role to tenant and attributes, and the claim holding the roles (`roles`) |
+| `ESM_OIDC_REQUIRE_VERIFIED_EMAIL` | `true` by default: a token without `email_verified` is refused |
+| `ESM_SECRET_KEY` or `ESM_SECRET_KEY_FILE` | 32 bytes (64 hex characters or base64) that seal stored integration secrets. Set it in production, and [back it up](RECOVERY.md) |
+| `ESM_SECRET_KEY_PREVIOUS` or `ESM_SECRET_KEY_PREVIOUS_FILE` | The old key, during a rotation |
+| `ESM_ADMIN_IP_ALLOWLIST` | Addresses or CIDR blocks allowed to reach the administration routes ([list](spec/09-api-surface.md#traffic-and-retries)) |
+| `ESM_READS_PER_MINUTE`, `ESM_WRITES_PER_MINUTE` | Per subject and tenant: 600 and 120 |
+| `ESM_CLAMAV_ADDR` | `host:port` of a ClamAV daemon that scans uploads; unset, only the EICAR test file is caught |
+| `ESM_OCR_URL` | An OCR sidecar for images and scanned PDFs |
+| `ESM_SLACK_SIGNING_SECRET`, `ESM_SLACK_TENANT` | Turn on the Slack command: the app's signing secret and the tenant it writes to |
+| `ESM_TEAMS_SIGNING_SECRET`, `ESM_TEAMS_TENANT` | Turn on the Microsoft Teams command: the outgoing webhook's secret (base64) and the tenant |
+| `ESM_GRAPH_TENANT`, `ESM_GRAPH_MAILBOX`, `ESM_GRAPH_CATALOGUE_KEY` | With a token, turn on the Microsoft Graph mail worker: tenant, mailbox, and the catalogue item new mail opens |
+| `ESM_GRAPH_TOKEN` or `ESM_GRAPH_TOKEN_FILE` | Its bearer token. The service does not obtain or renew one; a file is read again at each poll |
+| `ESM_GRAPH_GATEWAY_ID`, `ESM_GRAPH_API_BASE` | Subject the worker acts as (`graph-worker`), and the API's address (Microsoft's) |
+
 ## Traffic and retries
 
 The service allows 600 reads and 120 writes per minute per subject in each provisioned tenant.
