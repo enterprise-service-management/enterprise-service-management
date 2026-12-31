@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed both Insight export links (CSV and JSON), which left out `api/` and returned 404. Tested in the browser against the mock service; the download itself from the running Rust service was not tried.
+
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
 - Upgraded to `axa` 0.31 and `axa-test` 0.22. Rust 1.101.0 toolchain, minimum supported Rust 1.99.

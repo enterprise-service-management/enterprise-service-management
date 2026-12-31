@@ -1140,6 +1140,24 @@ test("an administrator authors and publishes a guided troubleshooting flow", asy
   ).toBeVisible();
 });
 
+test("both Insight export links reach the service's export", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/insight");
+  for (const [name, type] of [
+    ["Export CSV", "text/csv"],
+    ["Export JSON", "application/json"],
+  ] as const) {
+    const href = await page.getByRole("link", { name }).getAttribute("href");
+    const answer = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      return [response.status, response.headers.get("content-type")];
+    }, href!);
+    expect(answer, name).toEqual([200, expect.stringContaining(type)]);
+  }
+});
+
 test("an employee hands off a portal assistant conversation to a chat case", async ({
   page,
   request,

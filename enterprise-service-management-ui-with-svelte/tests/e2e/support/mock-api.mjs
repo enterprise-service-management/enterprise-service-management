@@ -682,6 +682,13 @@ http
             audit_events_count: 3,
           });
         }
+        if (url.pathname === "/api/analytics/export") {
+          const json = url.searchParams.get("format") === "json";
+          res.writeHead(200, {
+            "content-type": json ? "application/json" : "text/csv",
+          });
+          return res.end(json ? '{"departments":[]}' : "department,total\n");
+        }
         // The administrators' list, which includes what has been withdrawn.
         if (url.pathname === "/api/assets") {
           const kind = url.searchParams.get("kind")?.toLowerCase() ?? "";

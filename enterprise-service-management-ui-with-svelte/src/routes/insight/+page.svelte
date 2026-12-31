@@ -16,10 +16,10 @@
       Last {d} days
     </a>
   {/each}
-  <a class="pill-action" href="/api/proxy/analytics/export?format=csv">
+  <a class="pill-action" href="/api/proxy/api/analytics/export?format=csv">
     Export CSV
   </a>
-  <a class="pill-action" href="/api/proxy/analytics/export?format=json">
+  <a class="pill-action" href="/api/proxy/api/analytics/export?format=json">
     Export JSON
   </a>
 </nav>
