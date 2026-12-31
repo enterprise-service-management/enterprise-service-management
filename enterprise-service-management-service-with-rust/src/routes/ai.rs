@@ -545,22 +545,16 @@ async fn execute_approved_tool(
             if !VALID_PRIORITIES.contains(&priority) {
                 return invalid("arguments.priority must be low, normal, high or urgent");
             }
-            sqlx::query("UPDATE cases SET priority = $2 WHERE id = $1")
-                .bind(case_id)
-                .bind(priority)
-                .execute(&mut **tx)
-                .await?;
+            let priority = serde_json::from_value(Value::from(priority))?;
+            cases::change_fields(tx, case_id, case_row, Some(priority), None, &caller.sub).await?;
         }
         "assign_case" => {
             let assignee = args["assignee"].as_str().map_or("", str::trim);
             if assignee.is_empty() {
                 return invalid("arguments.assignee is required");
             }
-            sqlx::query("UPDATE cases SET assignee = $2 WHERE id = $1")
-                .bind(case_id)
-                .bind(assignee)
-                .execute(&mut **tx)
-                .await?;
+            let assignee = Some(assignee.to_owned());
+            cases::change_fields(tx, case_id, case_row, None, assignee, &caller.sub).await?;
         }
         "comment_draft" => {
             let body = args["body"].as_str().map_or("", str::trim);
@@ -597,7 +591,6 @@ async fn execute_approved_tool(
             .bind(body)
             .execute(&mut **tx)
             .await?;
-            let _ = case_row;
         }
         _ => return invalid("unsupported tool"),
     }

@@ -217,6 +217,21 @@ async fn enable_ai(w: &World, provider_url: &str) -> (u16, Value) {
     .await
 }
 
+/// Proposes an AI action on a case and approves it, giving the approval's answer.
+async fn approve(w: &World, who: &str, case: &str, tool: &str, arguments: Value) -> (u16, Value) {
+    let actions = format!("/api/cases/{case}/ai/actions");
+    let proposed = w
+        .ok(who, &actions, json!({"tool": tool, "arguments": arguments}))
+        .await;
+    let id = proposed["id"].as_str().unwrap();
+    w.post(
+        who,
+        &format!("{actions}/{id}/decide"),
+        json!({"decision": "approve"}),
+    )
+    .await
+}
+
 fn agent(department: &str) -> enterprise_service_management::auth::Caller {
     enterprise_service_management::auth::Caller {
         sub: "ian".to_owned(),
@@ -361,6 +376,65 @@ async fn audit_fix_production_sends_case_text_to_an_ai_provider_over_https_only(
         .await;
     assert_eq!(status, 422, "{body}");
     assert!(body.to_string().contains("https"), "{body}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_an_approved_ai_change_follows_the_rules_of_a_patch() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    for (priority, minutes) in [("urgent", 20), ("normal", 1200)] {
+        let policy = json!({"department": "it", "priority": priority,
+            "response_minutes": minutes, "resolve_minutes": minutes});
+        assert_eq!(
+            send_json(&w, "PUT", &admin, "/api/sla-policies", policy)
+                .await
+                .0,
+            200
+        );
+    }
+    let case = it_case(&w, "it-help", json!({})).await;
+    assert_eq!(enable_ai(&w, "https://llm.example.org/v1").await.0, 200);
+    let path = format!("/api/cases/{case}");
+
+    let (status, body) = approve(
+        &w,
+        &it,
+        &case,
+        "set_priority",
+        json!({"priority": "urgent"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let seen = w.get(&it, &path).await.1;
+    let time = |k: &str| {
+        seen[k]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+    };
+    assert_eq!(
+        time("resolve_due")
+            .duration_since(time("created_at"))
+            .as_secs(),
+        20 * 60,
+        "{seen}"
+    );
+    let (status, body) = approve(&w, &it, &case, "assign_case", json!({"assignee": "ian"})).await;
+    assert_eq!(status, 200, "{body}");
+    let actions = column(&w, "SELECT to_jsonb(action) FROM audit_log ORDER BY seq").await;
+    for action in ["case.priority_changed", "case.assigned"] {
+        assert!(actions.contains(&json!(action)), "{action}: {actions:?}");
+    }
+
+    let resolve = json!({"status": "resolved"});
+    assert_eq!(send_json(&w, "PATCH", &it, &path, resolve).await.0, 200);
+    let (status, body) = approve(&w, &it, &case, "set_priority", json!({"priority": "low"})).await;
+    assert_eq!(status, 422, "a finished case keeps its priority: {body}");
     w.database.close().await;
 }
 

@@ -1053,6 +1053,35 @@ async fn change(
     format::empty_json()
 }
 
+/// Changes the priority or assignee for a caller that is not `PATCH` itself (an approved AI
+/// action), under the same rules, targets and audit entries. `actor` works in the owning department.
+pub(super) async fn change_fields(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    found: &Value,
+    priority: Option<Priority>,
+    assignee: Option<String>,
+    actor: &str,
+) -> Result<()> {
+    let mut change = Change {
+        status: None,
+        assignee,
+        priority,
+        resolution_note: None,
+        major_incident: None,
+    };
+    acceptable(&change, serde_json::from_value(found["status"].clone())?)?;
+    change.priority = change.priority.filter(|p| found["priority"] != p.as_str());
+    change.assignee = change
+        .assignee
+        .filter(|a| a != found["assignee"].as_str().unwrap_or_default());
+    if change.priority.is_none() && change.assignee.is_none() {
+        return Ok(());
+    }
+    apply_case_fields(tx, case, found, &change, actor).await?;
+    responded(tx, case).await
+}
+
 async fn apply_case_fields(
     tx: &mut db::Tx,
     case: uuid::Uuid,

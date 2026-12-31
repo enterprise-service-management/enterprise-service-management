@@ -150,3 +150,5 @@ Delivery state is in [§14](14-implementation-status.md).
   once the provider has answered, whatever it answered, because it then has the case text. The length
   asked for is `ESM_AI_MAX_TOKENS` (1 to 100000, default 500). In production the provider URL must be
   `https`: an `http` one is refused when saved and, if already stored, when used.
+  An approved priority or assignee change follows the rules of §6.3: targets are recalculated, the change
+  is audited as `case.priority_changed` or `case.assigned`, and a finished case keeps its priority.
