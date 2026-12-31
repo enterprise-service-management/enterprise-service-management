@@ -620,6 +620,8 @@ export interface ChangeScheduleResult {
       planned_end: string;
       subject: string;
     }[];
+    /** Overlapping changes the caller cannot see: counted, not described. */
+    hidden_asset_overlaps: number;
   };
 }
 

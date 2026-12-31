@@ -848,7 +848,20 @@ http
           change_type: body?.change_type ?? "normal",
           planned_start: body?.planned_start,
           planned_end: body?.planned_end,
-          conflicts: { freezes: [], asset_overlaps: [] },
+          conflicts: {
+            freezes: [],
+            asset_overlaps: [
+              {
+                case_id: archived,
+                case_number: 3,
+                asset_tag: "LT-1",
+                planned_start: body?.planned_start,
+                planned_end: body?.planned_end,
+                subject: "Patch LT-1",
+              },
+            ],
+            hidden_asset_overlaps: 2,
+          },
         });
       }
       if (req.method === "POST" && url.pathname.endsWith("/subcases")) {

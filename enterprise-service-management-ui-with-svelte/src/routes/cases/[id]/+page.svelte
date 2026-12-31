@@ -1096,7 +1096,12 @@
       <p role="status">
         Change window saved ({words(scheduleResult.change_type)}):
         {scheduleResult.conflicts.freezes.length} freeze conflict(s),
-        {scheduleResult.conflicts.asset_overlaps.length} shared-asset overlap(s).
+        {scheduleResult.conflicts.asset_overlaps.length +
+          scheduleResult.conflicts.hidden_asset_overlaps} shared-asset overlap(s).
+        {#if scheduleResult.conflicts.hidden_asset_overlaps > 0}
+          {scheduleResult.conflicts.hidden_asset_overlaps} of them are changes you
+          cannot see, so they are not listed.
+        {/if}
       </p>
       {#if scheduleResult.conflicts.freezes.length > 0}
         <ul>

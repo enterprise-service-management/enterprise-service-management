@@ -626,6 +626,28 @@ test("an owning administrator confirms removal of an outgoing link and an attach
   ]);
 });
 
+test("saving a change window counts the overlaps it does not describe", async ({
+  page,
+}) => {
+  await page.route(`**/api/proxy/api/cases/${CASE}`, async (route) => {
+    const response = await route.fetch();
+    const found = await response.json();
+    await route.fulfill({ response, json: { ...found, kind: "change" } });
+  });
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByLabel("Planned start (UTC)").fill("2027-01-05T09:00");
+  await page.getByLabel("Planned end (UTC)").fill("2027-01-05T10:00");
+  await page.getByRole("button", { name: "Save change window" }).click();
+  await expect(
+    page.getByText("0 freeze conflict(s), 3 shared-asset overlap(s)."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("2 of them are changes you cannot see"),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /Patch LT-1/ })).toBeVisible();
+});
+
 test("retention requires confirmation and only lists managed departments", async ({
   page,
 }) => {

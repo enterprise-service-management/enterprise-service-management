@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Saving a change window now counts the shared-asset overlaps the service does not describe (`hidden_asset_overlaps`) in the total, and says how many of them are changes you cannot see. Needs the service change that returns that count. Tested against the mock service only.
+
 The audit page shows entries the service redacts for restricted departments as withheld, and says a `null` anchor hash is withheld instead of showing "(empty chain)". It does not say which department an entry is withheld for, because the service does not say. Tested against stubbed service answers in the browser and unit tests only.
 
 The audit page's subject access export names the restricted departments it did not search (`restricted_departments_omitted`) instead of counting omitted cases. Needs the service change that returns that list; against a service that still returns `omitted_restricted_cases` the page fails to show the result. Tested against the mock service only.
