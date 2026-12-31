@@ -3,18 +3,11 @@
   import { api, messageOf } from "#lib/api/client.js";
   import type { Webhook } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import { WEBHOOK_EVENTS as events } from "#lib/webhook-events.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
 
-  // Must match EVENTS in the service's src/routes/admin.rs.
-  const events = [
-    "case.created",
-    "case.status_changed",
-    "task.completed",
-    "approval.decided",
-    "sla.escalated",
-  ];
   let editing = $state<string | null>(null);
   let url = $state("");
   let chosen = $state<string[]>([]);

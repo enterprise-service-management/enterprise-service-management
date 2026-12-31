@@ -30,7 +30,7 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/admin/macros` | List, add, edit and delete department agent macros / canned responses |
 | `/admin/schedules` | List, add and delete scheduled requests, answering the catalogue item's form (`when` visibility, 422 per field) as on `/request/[key]`; run what is due and say how many cases the service reports as `triggered` |
 | `/admin/runbooks` | List, save and delete department runbooks; each step may have due hours |
-| `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks |
+| `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks, offering every event the service accepts (`case.satisfaction.low` included) |
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.

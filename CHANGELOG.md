@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The webhooks page now offers `case.satisfaction.low`, which the service accepted but the page left out. A unit test compares the list with the service source. `openapi.json` still leaves that event out of its enum.
+
 "My Work" (the quick pill and the command palette) now lists the cases assigned to the caller (`assigned=true`) instead of those they raised, and an "Assigned to me" filter was added. It needs the service that accepts `assigned` on `GET /api/cases`; this was tested against the mock service only.
 
 Fixed the Schedules page: it said "Opened undefined scheduled case(s)" (the service answers `triggered`, not `opened`), and it could not send form answers, so items with required questions were always refused. The catalogue item's form now shows there, shared with the request page. Answers on an existing schedule cannot be viewed or edited. Tested in the browser against the mock service.
