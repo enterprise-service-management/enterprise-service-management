@@ -1203,6 +1203,71 @@ async fn audit_fix_no_full_text_index_is_kept_that_row_security_keeps_the_servic
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_an_ai_draft_from_a_restricted_case_is_tied_to_it() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let hr = w.who("hana", "acme", &["dept=hr"]);
+    let second = w.who("hugo", "acme", &["dept=hr", "access=admin"]);
+    let policy = json!({
+        "enabled": true, "provider_url": "http://provider.example.org/v1/chat/completions",
+        "model": "m", "allow_restricted": true, "allowed_tools": ["draft_kb"]
+    });
+    assert_eq!(
+        send_json(&w, "PUT", &admin, "/api/ai/policy", policy)
+            .await
+            .0,
+        200
+    );
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "hr-query", "name": "HR", "department": "hr"}),
+    )
+    .await;
+    let made = w
+        .ok(
+            &w.who("bob", "acme", &[]),
+            "/api/requests",
+            json!({"catalogue_key": "hr-query", "subject": "SECRETSUBJECT"}),
+        )
+        .await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let actions = format!("{case}/ai/actions");
+    let arguments = json!({"title": "Draft", "body": "SECRETBODY"});
+    let proposed = w
+        .ok(
+            &hr,
+            &actions,
+            json!({"tool": "draft_kb", "arguments": arguments}),
+        )
+        .await;
+    let decide = format!("{actions}/{}/decide", proposed["id"].as_str().unwrap());
+    w.ok(&second, &decide, json!({"decision": "approve"})).await;
+
+    let source = column(
+        &w,
+        "SELECT to_jsonb(source_case_id) FROM knowledge_articles",
+    )
+    .await;
+    assert_eq!(source, [made["id"].clone()]);
+    let all = "/api/knowledge?all=true";
+    let outside = w.get(&admin, all).await.1.to_string();
+    assert!(!outside.contains("SECRET"), "{outside}");
+
+    // Erasing the case erases the draft.
+    let closed = json!({"status": "cancelled"});
+    assert_eq!(send_json(&w, "PATCH", &hr, &case, closed).await.0, 200);
+    let number = json!({"number": made["number"]});
+    let (status, body) = w.post(&second, &format!("{case}/erase"), number).await;
+    assert_eq!(status, 200, "{body}");
+    let left = w.get(&hr, all).await.1.to_string();
+    assert!(!left.contains("SECRET"), "{left}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;

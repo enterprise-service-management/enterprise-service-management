@@ -600,13 +600,16 @@ async fn execute_approved_tool(
                 .bind(case_id)
                 .fetch_one(&mut **tx)
                 .await?;
+            // The draft carries the case's words, so it stays tied to the case (spec §6.12).
             sqlx::query(
-                "INSERT INTO knowledge_articles (department_id, title, body, published) \
-                 VALUES ($1, $2, $3, false)",
+                "INSERT INTO knowledge_articles \
+                   (department_id, title, body, published, source_case_id) \
+                 VALUES ($1, $2, $3, false, $4)",
             )
             .bind(dept_id)
             .bind(title)
             .bind(body)
+            .bind(case_id)
             .execute(&mut **tx)
             .await?;
         }
