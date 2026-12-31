@@ -47,11 +47,21 @@ storage in another failure domain. Keep an independently authenticated digest an
 identifier. A local checksum detects accidental damage only. Quarantine failed directories and
 retry with a fresh name. Never publish a partial dump or send its contents to logs.
 
-The dump includes **all tenants' case content and plaintext webhook secrets**. Restrict and
+The dump includes **all tenants' case content and attached files**. Restrict and
 audit access. Expire all copies under the agreed policy, accounting for legal holds and erasures.
 The archive includes SQLx migration history, policies, object grants, queued work and retry
 receipts. It omits transient request counts. Protect cluster roles, configuration, deployment
 secrets, authentication systems and external audit anchors separately.
+
+### Keep the secret key
+
+Webhook, connector and federation signing secrets, and AI provider keys, are sealed in the database
+with `ESM_SECRET_KEY` (or `ESM_SECRET_KEY_FILE`). The key is not in the dump. **Back it up in your
+secret store, apart from the database, and keep it as long as any backup sealed with it.** During a
+rotation keep `ESM_SECRET_KEY_PREVIOUS` too. A restore without the key cannot open any of those
+secrets: deliveries and calls that need them fail, and each integration has to be registered again
+with a new secret. Secrets stored while no key was set are plain text in the database and in every
+dump, until an administrator of each tenant calls `POST /api/compliance/rotate-secrets`.
 
 A logical dump gives a snapshot. For a shorter recovery interval, arrange physical base backups
 and continuous WAL archiving with the database operator. Monitor gaps and test
@@ -95,7 +105,8 @@ psql -X -w -v ON_ERROR_STOP=1 -d esm_recovered \
 5. Compare queued deliveries with downstream receipts. Have receivers deduplicate by webhook
    id and mail gateways by reply Message-ID. A delivery may have succeeded after the snapshot.
    Check recent requests before retrying because post-snapshot receipts may be missing.
-6. Confirm runtime access. Use the matching release and a private validation route.
+6. Confirm runtime access. Use the matching release, the `ESM_SECRET_KEY` that sealed the
+   snapshot's secrets and a private validation route.
    Check readiness, then use a tenant administrator for `GET /api/audit/verify` in every
    tenant. Compare `GET /api/audit?after=…` sequence numbers and hashes to external anchors
    for the recovery point. An intact chain alone cannot detect a lost tail. Verify known

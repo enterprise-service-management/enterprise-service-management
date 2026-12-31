@@ -18,7 +18,7 @@ Working tree after version 0.1.0 (2026-12-30). "Partly" says what is missing or 
 | Real-time analytics and process mining | Built: per-department summaries, time-series trends, cross-department OLA handoff latency, statutory language parity (`k >= 5` suppressed), process map, and audited CSV/JSON exports with restricted-department suppression |
 | Request, incident, problem, change and assets | Built: four case kinds, major incident mode & broadcast, opt-in Post-Incident Reviews, Known Error Database (KEDB) workarounds, Change Calendar & freeze-window conflict detection (`/changes`), operational safety hazard scoring, public service-status advisories, accessible Kanban status board on `/cases`, and asset register with facilities/clearance/maintenance fields and acyclic dependency impact graph |
 
-Automated verification (`PW_PORT=14593 make test`) exercises 127 Rust tests (including forced-RLS PostgreSQL integration
+Automated verification (`PW_PORT=14593 make test`) exercises the Rust tests (including forced-RLS PostgreSQL integration
 tests and the local restore drill), 142 UI unit tests, and 48 Playwright Chromium tests (including `375×812` mobile and
 axe WCAG 2.2 AA in light and dark modes across all 27 routes). Browser tests use stand-ins, and external HTTP/TCP
 integrations (ClamAV, Microsoft Graph, OpenAI-compatible LLM, federation, connectors) are tested against local loopback

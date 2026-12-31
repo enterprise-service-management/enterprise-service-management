@@ -2,8 +2,9 @@
 
 - **7.1 Multi-tenancy.** PostgreSQL row-level security, forced, on every tenant table; every request's statements run
   as the role `esm_app` with the tenant set for the transaction.
-- **7.2 Access control.** Every route needs a bearer token except health and the Slack command (which verifies
-  Slack's signature). There is no switch to turn authentication off. The attributes are `tenant` (exactly one),
+- **7.2 Access control.** Every route needs a bearer token except health and three that verify their own
+  signature instead: the Slack command (`/api/channels/slack/command`), the Microsoft Teams command
+  (`/api/channels/teams/command`) and federation's inbound delivery (`/api/federation/inbound`). There is no switch to turn authentication off. The attributes are `tenant` (exactly one),
   `dept` (the departments the caller works in), `access` (`write` is needed to change anything; `admin` also
   configures) and `svc`. A token is one of:
   - a PASETO v4.public token of the shared authentication service (issuer `authentication-service`, audience

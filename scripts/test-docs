@@ -1,0 +1,31 @@
+#!/bin/sh
+# Checks the documents that must follow the code. Needs only a POSIX shell.
+set -eu
+cd "$(dirname "$0")/.."
+S=enterprise-service-management-service-with-rust
+status=0
+missing() {
+    echo "FAIL: $*" >&2
+    status=1
+}
+
+# Every path of the API is in the spec's API surface, written out in full.
+described=$(grep -oE '/[A-Za-z0-9_{}./-]+' spec/09-api-surface.md | sed 's/[.]$//' | sort -u)
+paths=$(sed -n 's/^ *"\(\/[^"]*\)": *{ *$/\1/p' "$S/openapi.json")
+[ -n "$paths" ] || missing "no paths read from openapi.json"
+for path in $paths; do
+    echo "$described" | grep -qxF "$path" || missing "spec/09 does not list $path"
+done
+
+# Every route that takes no bearer token is named where access control is specified.
+open=$(sed -n 's/.*\.public_path("\([^"]*\)").*/\1/p' "$S/src/auth.rs")
+[ -n "$open" ] || missing "no public paths read from auth.rs"
+for path in $open; do
+    grep -qF "$path" spec/07-non-functional-requirements.md || missing "spec/07 does not name the open route $path"
+done
+
+# Without this key a restored database cannot open its secrets.
+grep -q ESM_SECRET_KEY RECOVERY.md || missing "RECOVERY.md does not mention ESM_SECRET_KEY"
+
+[ "$status" = 0 ] && echo "PASS: documents"
+exit "$status"

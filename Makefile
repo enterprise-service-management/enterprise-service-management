@@ -4,8 +4,10 @@ TEST_DB := postgres://postgres:postgres@127.0.0.1:55471/postgres
 
 DRILL_ENV := AXA_TEST_DB_URL=$(TEST_DB) ESM_DRILL_CLIENT=compose
 
-.PHONY: test test-service test-ui test-recovery db db-down images test-deploy
-test: test-service test-ui
+.PHONY: test test-docs test-service test-ui test-recovery db db-down images test-deploy
+test: test-docs test-service test-ui
+test-docs:
+	scripts/test-docs
 db:
 	podman compose -f compose.test.yaml up -d --wait
 db-down:

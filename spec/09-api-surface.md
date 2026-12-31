@@ -42,7 +42,18 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/cases (`status`, `queue`, `kind`, `mine`, `assigned`) | visible cases, at most 200; `mine` keeps those the caller requested, `assigned` those assigned to the caller |
 | GET, PATCH /api/cases/{id} | §7.2 |
 | GET /api/cases/{id}/access | owning department, or admin on unrestricted cases (`404` if unseen) |
-| POST /api/cases/{id}/comments, /links, /assets | §7.2 |
+| POST /api/cases/{id}/comments, /api/cases/{id}/links, /api/cases/{id}/assets | §7.2 |
+| POST /api/cases/{id}/merge | agent of the owning department of both cases; same department, neither finished; closes the source as a duplicate of the target |
+| GET, POST /api/cases/{id}/attachments | anyone who sees the case, except through a task only (`GET`); the requester or owning-department staff (`POST`, base64, at most 1,500,000 bytes) |
+| GET, POST /api/knowledge/{id}/attachments | readers of the article (`GET`); the owning department's staff or admin (`POST`) |
+| GET, DELETE /api/attachments/{id} | whoever may list it (`GET`, downloads the bytes); `DELETE`: the uploader or an owning-department administrator for a case, the owning department's staff or admin for an article |
+| GET, PUT /api/ai/policy | admin (tenant provider, model, write-only key, restricted-case switch, allowed tools, daily limit) |
+| POST /api/cases/{id}/ai/assist | owning-department agent; needs an enabled policy; sends public comments, never internal notes, to the provider |
+| GET, POST /api/cases/{id}/ai/actions | owning-department agent; lists and records proposed actions, within the policy's tools and daily limit |
+| POST /api/cases/{id}/ai/actions/{action_id}/decide | owning-department agent; `approve` or `reject`, once |
+| GET /api/config/export | admin (configuration only: no cases, comments, users or audit entries) |
+| POST /api/config/import | admin (`schema_version` 1 bundle; `dry_run` previews and changes nothing) |
+| GET, PUT /api/settings/semantic | admin (tenant switch for similar-case suggestions) |
 | DELETE /api/cases/{id}/links/{to}/{relation} | remove this outgoing link under the access rules in §6.7 |
 | DELETE /api/cases/{id}/assets/{asset} | detach one asset by UUID, administrator in the owning department |
 | POST /api/cases/{id}/tasks/{key} | the task's department |
@@ -68,8 +79,8 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/connectors; DELETE /api/connectors/{id}; GET /api/cases/{id}/connectors/runs; POST /api/cases/{id}/connectors/{key}/run | admin (register/list/delete HRIS/ERP/CRM/IdP/iPaaS connectors with encrypted signing secret shown once); owning department agent (`404` if unseen; department allow-list, `confirm_restricted: true` for restricted cases, idempotent HMAC-SHA256 signed run log) |
 | POST /api/mcp | any authenticated caller (JSON-RPC 2.0 MCP endpoint: `initialize`, `ping`, `tools/list`, `tools/call` for `get_blueprint`, `search_esm`, `list_cases`, `get_case`, `suggest_triage`, `create_case`; strictly preserves forced RLS, `cases::load()`, restricted-case `404`s, rate limits and audit logging) |
 | POST /api/assist, /api/assist/{id}/feedback | any; the asker |
-| POST /api/documents/extract | staff |
-| GET /api/analytics/summary, /process, /trends, /export, /language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |
+| POST /api/documents/extract, /api/documents/extract/upload | staff (`upload` takes a file in base64, at most 1,499,000 bytes) |
+| GET /api/analytics/summary, /api/analytics/process, /api/analytics/trends, /api/analytics/export, /api/analytics/language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |
 | GET /api/audit (`after`), /api/audit/verify, /api/audit/anchor | admin (`anchor` returns the current hash-chain tail checkpoint for external WORM anchoring; entries about restricted departments' cases are redacted for non-members, §6.10) |
 | GET /api/compliance/dsar/{subject} | admin (exports subject's visible cases and public comments only; omits restricted cases outside the caller's departments without counting them, and lists those departments in `restricted_departments_omitted`; audited) |
 | POST /api/compliance/rotate-secrets | admin (re-encrypts tenant webhook, federation peer, and connector signing secrets under `ESM_SECRET_KEY`, reading legacy plaintext or `ESM_SECRET_KEY_PREVIOUS`; audited) |

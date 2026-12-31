@@ -32,7 +32,9 @@
   and is healthy under `compose.yaml`. It starts each kit in `deploy/` with a stand-in OpenID Connect provider and
   checks that a signed request creates a tenant and stores an encrypted signing secret, and that a person can sign in
   through the web UI and reach the service. It also gives the service the settings in the Entra ID guide, with a token
-  shaped like Entra's. The Quadlet units are turned
+  shaped like Entra's.
+  `scripts/test-docs` checks that the API surface (§9) lists every path of the OpenAPI document, that access control
+  (§7.2) names every route that takes no bearer token, and that `RECOVERY.md` covers the secret key. The Quadlet units are turned
   into commands by Quadlet's generator and the Helm chart is rendered and run with Podman; neither systemd nor a
   Kubernetes cluster is exercised.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,
