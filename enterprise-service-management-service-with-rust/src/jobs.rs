@@ -154,6 +154,9 @@ pub async fn deliver(pool: &PgPool, tenant: &str, production: bool) -> Result<()
     deliver_with(pool, tenant, &client).await
 }
 
+/// Attempts before a webhook event is given up. The claim query below says the same.
+const WEBHOOK_ATTEMPTS: i64 = 10;
+
 /// [`deliver`] over a caller's client. Tests give one allowed to reach a loopback stand-in.
 ///
 /// # Errors
@@ -171,7 +174,8 @@ pub async fn deliver_with(
            next_attempt_at = now() + make_interval(mins => least(attempts + 1, 60)) \
          WHERE id IN (SELECT id FROM outbox WHERE delivered_at IS NULL AND attempts < 10 AND next_attempt_at <= now() \
                       ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *) \
-         SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'payload', c.payload, 'url', w.url, 'secret', w.secret) \
+         SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'payload', c.payload, 'url', w.url, 'secret', w.secret, \
+                                   'webhook_id', w.id, 'attempts', c.attempts) \
          FROM claimed c JOIN webhooks w ON w.id = c.webhook_id",
         &[],
     )
@@ -205,7 +209,21 @@ pub async fn deliver_with(
                     .await?;
                 tx.commit().await?;
             }
-            Err(error) => tracing::warn!(event = %id, %error, "webhook not delivered"),
+            Err(error) => {
+                tracing::warn!(event = %id, %error, "webhook not delivered");
+                if event["attempts"].as_i64() >= Some(WEBHOOK_ATTEMPTS) {
+                    let mut tx = db::begin(pool, tenant).await?;
+                    audit::record(
+                        &mut tx,
+                        "system",
+                        "webhook.delivery_failed",
+                        &text("webhook_id"),
+                        json!({"outbox_id": id, "kind": text("kind"), "attempts": event["attempts"]}),
+                    )
+                    .await?;
+                    tx.commit().await?;
+                }
+            }
         }
     }
     Ok(())

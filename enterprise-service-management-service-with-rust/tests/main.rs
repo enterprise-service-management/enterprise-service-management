@@ -1092,6 +1092,38 @@ async fn audit_fix_graph_mail_without_a_dmarc_pass_opens_nothing() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_an_abandoned_webhook_event_is_audited() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    w.ok(
+        &admin,
+        "/api/webhooks",
+        json!({"url": "http://127.0.0.1:9/x", "events": ["case.created"]}),
+    )
+    .await;
+    it_case(&w, "it-help", json!({})).await;
+    execute(
+        &w,
+        "UPDATE outbox SET attempts = 9, next_attempt_at = now() - interval '1 minute'",
+    )
+    .await;
+    jobs::deliver(&w.database.pool, "acme", false)
+        .await
+        .unwrap();
+    let entries = column(
+        &w,
+        "SELECT detail FROM audit_log WHERE action = 'webhook.delivery_failed'",
+    )
+    .await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0]["attempts"], 10);
+    assert_eq!(entries[0]["kind"], "case.created");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
