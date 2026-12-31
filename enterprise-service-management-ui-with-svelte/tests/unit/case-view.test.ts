@@ -172,6 +172,12 @@ describe("pages of cases", () => {
     );
   });
 
+  it("asks the service for the cases assigned to the caller", () => {
+    const work = { status: "", queue: "", mine: false, assigned: true };
+    expect(listQuery(work, 1)).toBe("?assigned=true");
+    expect(listPath(work, 2)).toBe("/cases?assigned=true&limit=51&offset=50");
+  });
+
   it("treats a nonsense page number as the first", () => {
     for (const bad of [null, "", "0", "-2", "1.5", "x", "1e99"])
       expect(pageNumber(bad)).toBe(1);

@@ -119,7 +119,10 @@ export interface CaseFilter {
   status: string;
   queue: string;
   kind?: string;
+  /** Raised by the caller. */
   mine: boolean;
+  /** Assigned to the caller: their work. */
+  assigned?: boolean;
 }
 
 /** The query of one page of the list, as shown in the address bar. */
@@ -129,6 +132,7 @@ export function listQuery(filter: CaseFilter, page: number): string {
   if (filter.queue) query.set("queue", filter.queue);
   if (filter.kind) query.set("kind", filter.kind);
   if (filter.mine) query.set("mine", "true");
+  if (filter.assigned) query.set("assigned", "true");
   if (page > 1) query.set("page", String(page));
   return query.size ? `?${query}` : "";
 }

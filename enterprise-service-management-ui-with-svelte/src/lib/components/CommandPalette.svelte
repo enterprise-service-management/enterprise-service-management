@@ -28,7 +28,7 @@
           {
             label: "My Work",
             group: "Cases",
-            href: "/cases?mine=true",
+            href: "/cases?assigned=true",
             show: true,
           },
           {

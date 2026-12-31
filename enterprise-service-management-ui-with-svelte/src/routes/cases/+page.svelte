@@ -23,6 +23,7 @@
   let queue = $derived(data.filter.queue);
   let kind = $derived(data.filter.kind ?? "");
   let mine = $derived(data.filter.mine);
+  let assigned = $derived(Boolean(data.filter.assigned));
   let busyId = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let notice = $state<string | null>(null);
@@ -46,7 +47,13 @@
     { label: "All", filter: { status: "", queue: "", kind: "", mine: false } },
     {
       label: "My Work",
-      filter: { status: "", queue: "", kind: "", mine: true },
+      filter: {
+        status: "",
+        queue: "",
+        kind: "",
+        mine: false,
+        assigned: true,
+      },
     },
     {
       label: "Incidents",
@@ -65,17 +72,22 @@
       filter: { status: "", queue: "", kind: "change", mine: false },
     },
   ];
-  const isQuickActive = (f: { kind: string; mine: boolean }) =>
+  const isQuickActive = (f: {
+    kind: string;
+    mine: boolean;
+    assigned?: boolean;
+  }) =>
     !data.filter.status &&
     !data.filter.queue &&
     (data.filter.kind ?? "") === f.kind &&
-    data.filter.mine === f.mine;
+    data.filter.mine === f.mine &&
+    Boolean(data.filter.assigned) === Boolean(f.assigned);
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
     // New filters start again at the first page.
     void goto(
-      `/cases${listQuery({ status, queue: queue.trim(), kind, mine }, 1)}`,
+      `/cases${listQuery({ status, queue: queue.trim(), kind, mine, assigned }, 1)}`,
       {
         invalidateAll: true,
       },
@@ -238,6 +250,10 @@
   <label>
     <input type="checkbox" bind:checked={mine} />
     Only my requests
+  </label>
+  <label>
+    <input type="checkbox" bind:checked={assigned} />
+    Assigned to me
   </label>
   <button type="submit" class="button">Apply filters</button>
 </form>

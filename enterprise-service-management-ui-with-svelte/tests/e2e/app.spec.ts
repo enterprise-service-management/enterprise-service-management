@@ -330,6 +330,32 @@ test("presence stops when the tab is hidden or the person is inactive", async ({
   await expect.poll(posts).toBe(idle + 2);
 });
 
+test("My Work lists the cases assigned to the agent, not those they raised", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/cases");
+  await expect(page.getByRole("link", { name: "Laptop please" })).toBeVisible();
+  const asked = page.waitForRequest(/\/api\/proxy\/api\/cases\?/);
+  await page.getByRole("link", { name: "My Work" }).click();
+  const query = new URL((await asked).url()).searchParams;
+  expect(query.get("assigned")).toBe("true");
+  expect(query.has("mine")).toBe(false);
+  await expect(page).toHaveURL(/\/cases\?assigned=true$/);
+  await expect(page.getByLabel("Assigned to me")).toBeChecked();
+  await expect(page.getByLabel("Only my requests")).not.toBeChecked();
+  // Applying another filter keeps it.
+  await page.getByLabel("Queue").fill("it");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/queue=it&assigned=true$/);
+  // The command palette goes to the same list.
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("button", { name: "My Work" }).click();
+  await expect(page).toHaveURL(/\/cases\?assigned=true$/);
+});
+
 test("an agent triages a case inline from the case list", async ({
   page,
   request,
