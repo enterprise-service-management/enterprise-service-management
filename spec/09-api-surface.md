@@ -180,4 +180,5 @@ public comment to queue it. A gateway posts to claim one reply for five minutes.
 204. Otherwise the response contains `id`, `to`, `body`, `message_id` and `in_reply_to`. Send as plain text
 with the supplied identifiers enclosed in angle brackets and `Auto-Submitted: auto-generated`. Use the
 same Message-ID on retries. Collection pauses if the mailbox is deactivated or becomes ambiguous.
-Acknowledge the id after delivery. A lost acknowledgement can cause redelivery.
+Acknowledge the id after delivery. A lost acknowledgement can cause redelivery. The attempt limit of
+§6.3c applies to the built-in Graph worker; a gateway using this API decides for itself when to stop.

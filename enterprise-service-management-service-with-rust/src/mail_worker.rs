@@ -4,7 +4,8 @@
 //! Off unless `ESM_GRAPH_TENANT`, `ESM_GRAPH_MAILBOX`, `ESM_GRAPH_CATALOGUE_KEY`, and
 //! `ESM_GRAPH_TOKEN` (or `ESM_GRAPH_TOKEN_FILE`) are configured.
 
-use axa::Result;
+use axa::{Result, http_client::reqwest};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -116,43 +117,15 @@ pub async fn sync(
         let sender = msg["from"]["emailAddress"]["address"]
             .as_str()
             .unwrap_or_default();
-        let raw_url = format!(
-            "{}/users/{}/messages/{id}/$value",
-            cfg.api_base, cfg.mailbox
-        );
-        let raw = client
-            .get(&raw_url)
-            .map_err(axa::Error::wrap)?
-            .header("authorization", &auth)
-            .send()
-            .await
-            .map_err(axa::Error::wrap)?
-            .error_for_status()
-            .map_err(axa::Error::wrap)?
-            .bytes()
-            .await
-            .map_err(axa::Error::wrap)?;
-        if crate::routes::email::ingest_raw(
-            pool,
-            &cfg.tenant,
-            &cfg.gateway_id,
-            &cfg.catalogue_key,
-            sender,
-            &raw,
-        )
-        .await
-        .is_ok()
-        {
-            let mark_url = format!("{}/users/{}/messages/{id}", cfg.api_base, cfg.mailbox);
-            let _ = client
-                .request(reqwest::Method::PATCH, &mark_url)
-                .map_err(axa::Error::wrap)?
-                .header("authorization", &auth)
-                .header("content-type", "application/json")
-                .body(json!({"isRead": true}).to_string())
-                .send()
-                .await;
-            summary.ingested += 1;
+        match receive(pool, cfg, client, id, sender).await {
+            Ok(mark) => {
+                summary.ingested += usize::from(mark == Mark::Taken);
+                if let Err(why) = mark_read(cfg, client, id, mark).await {
+                    tracing::warn!(message = %id, %why, "graph message could not be marked read");
+                }
+            }
+            // Left unread, to be tried again.
+            Err(why) => tracing::warn!(message = %id, %why, "graph message not ingested"),
         }
     }
 
@@ -162,43 +135,157 @@ pub async fn sync(
         let Some(reply_id) = reply["id"].as_str().and_then(|s| s.parse::<Uuid>().ok()) else {
             break;
         };
-        let send_url = format!("{}/users/{}/sendMail", cfg.api_base, cfg.mailbox);
-        let payload = build_send_mail_payload(&reply);
-        let sent = client
-            .post(&send_url)
-            .map_err(axa::Error::wrap)?
-            .header("authorization", &auth)
-            .header("content-type", "application/json")
-            .body(payload.to_string())
-            .send()
-            .await
-            .map_err(axa::Error::wrap)?
-            .error_for_status();
-        if sent.is_ok() {
-            crate::routes::email::mark_delivered(pool, &cfg.tenant, &cfg.gateway_id, reply_id)
-                .await?;
-            summary.sent += 1;
-        } else {
-            break;
+        match send(cfg, client, &reply).await {
+            Ok(()) => {
+                crate::routes::email::mark_delivered(pool, &cfg.tenant, &cfg.gateway_id, reply_id)
+                    .await?;
+                summary.sent += 1;
+            }
+            // Graph will not take this message. Count it, and go on to the next.
+            Err(SendError::Refused(status)) => {
+                tracing::warn!(reply = %reply_id, %status, "graph refused a reply");
+                crate::routes::email::mark_refused(pool, &cfg.tenant, &cfg.gateway_id, reply_id)
+                    .await?;
+            }
+            // Sign-on, throttling, an outage or the network: no fault of the message, and the
+            // next one would fare no better. The claim lapses and it is tried again.
+            Err(SendError::Unavailable(why)) => {
+                tracing::warn!(reply = %reply_id, %why, "graph cannot send replies now");
+                break;
+            }
         }
     }
     Ok(summary)
 }
 
-fn build_send_mail_payload(reply: &Value) -> Value {
-    let to = reply["to"].as_str().unwrap_or_default();
-    let body = reply["body"].as_str().unwrap_or_default();
-    let in_reply_to = reply["in_reply_to"].as_str().unwrap_or_default();
-    json!({
-        "message": {
-            "subject": "Re: Your service request",
-            "body": {"contentType": "Text", "content": body},
-            "toRecipients": [{"emailAddress": {"address": to}}],
-            "internetMessageHeaders": [
-                {"name": "In-Reply-To", "value": format!("<{in_reply_to}>")},
-                {"name": "References", "value": format!("<{in_reply_to}>")}
-            ]
-        },
-        "saveToSentItems": true
-    })
+/// What became of one unread message that needs no second look.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    /// Ingested, or automatic mail that is ignored.
+    Taken,
+    /// Refused for good. It is marked read, so that it does not hold up the queue, and given the
+    /// category `ESM refused`, so that a person can find it.
+    Refused,
+}
+
+async fn receive(
+    pool: &PgPool,
+    cfg: &GraphMailConfig,
+    client: &axa::http_client::Client,
+    id: &str,
+    sender: &str,
+) -> Result<Mark> {
+    let raw_url = format!(
+        "{}/users/{}/messages/{id}/$value",
+        cfg.api_base, cfg.mailbox
+    );
+    let raw = client
+        .get(&raw_url)
+        .map_err(axa::Error::wrap)?
+        .header("authorization", format!("Bearer {}", cfg.bearer_token))
+        .send()
+        .await
+        .map_err(axa::Error::wrap)?
+        .error_for_status()
+        .map_err(axa::Error::wrap)?
+        .bytes()
+        .await
+        .map_err(axa::Error::wrap)?;
+    let ingested = crate::routes::email::ingest_raw(
+        pool,
+        &cfg.tenant,
+        &cfg.gateway_id,
+        &cfg.catalogue_key,
+        sender,
+        &raw,
+    )
+    .await;
+    match ingested {
+        Ok(_) => Ok(Mark::Taken),
+        // With no catalogue item to open, the fault is ours: every message is kept for later.
+        Err(why @ (axa::Error::CustomError(..) | axa::Error::NotFound))
+            if crate::routes::email::intake_open(pool, &cfg.tenant, &cfg.catalogue_key).await? =>
+        {
+            tracing::warn!(message = %id, %why, "graph message refused");
+            Ok(Mark::Refused)
+        }
+        Err(why) => Err(why),
+    }
+}
+
+async fn mark_read(
+    cfg: &GraphMailConfig,
+    client: &axa::http_client::Client,
+    id: &str,
+    mark: Mark,
+) -> Result<()> {
+    let change = if mark == Mark::Refused {
+        json!({"isRead": true, "categories": ["ESM refused"]})
+    } else {
+        json!({"isRead": true})
+    };
+    let url = format!("{}/users/{}/messages/{id}", cfg.api_base, cfg.mailbox);
+    client
+        .request(reqwest::Method::PATCH, &url)
+        .map_err(axa::Error::wrap)?
+        .header("authorization", format!("Bearer {}", cfg.bearer_token))
+        .header("content-type", "application/json")
+        .body(change.to_string())
+        .send()
+        .await
+        .map_err(axa::Error::wrap)?
+        .error_for_status()
+        .map_err(axa::Error::wrap)?;
+    Ok(())
+}
+
+enum SendError {
+    /// Graph refused this message itself.
+    Refused(u16),
+    /// Nothing can be sent at the moment.
+    Unavailable(String),
+}
+
+async fn send(
+    cfg: &GraphMailConfig,
+    client: &axa::http_client::Client,
+    reply: &Value,
+) -> std::result::Result<(), SendError> {
+    let url = format!("{}/users/{}/sendMail", cfg.api_base, cfg.mailbox);
+    // Graph takes standard headers only from a MIME message, base64 encoded as `text/plain`.
+    let response = client
+        .post(&url)
+        .map_err(|why| SendError::Unavailable(why.to_string()))?
+        .header("authorization", format!("Bearer {}", cfg.bearer_token))
+        .header("content-type", "text/plain")
+        .body(STANDARD.encode(reply_mime(&cfg.mailbox, reply)))
+        .send()
+        .await
+        .map_err(|why| SendError::Unavailable(why.to_string()))?;
+    match response.status().as_u16() {
+        200..=299 => Ok(()),
+        status @ (400 | 413 | 422) => Err(SendError::Refused(status)),
+        status => Err(SendError::Unavailable(format!("status {status}"))),
+    }
+}
+
+/// The reply as RFC 5322 text. Every header value comes from the configuration or from a mail
+/// address or Message-ID that was checked for line breaks when it was received.
+fn reply_mime(from: &str, reply: &Value) -> String {
+    let text = |key: &str| reply[key].as_str().unwrap_or_default();
+    let (to, message_id, parent) = (text("to"), text("message_id"), text("in_reply_to"));
+    let encoded = STANDARD.encode(text("body"));
+    let lines = encoded
+        .as_bytes()
+        .chunks(76)
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    format!(
+        "From: {from}\r\nTo: {to}\r\nSubject: Re: Your service request\r\n\
+         Message-ID: <{message_id}>\r\nIn-Reply-To: <{parent}>\r\nReferences: <{parent}>\r\n\
+         Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n\
+         {lines}\r\n"
+    )
 }

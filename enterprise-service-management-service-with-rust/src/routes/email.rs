@@ -243,7 +243,7 @@ pub(crate) async fn claim_next(
            'message_id',m.message_id,'in_reply_to',m.in_reply_to) \
          FROM case_mail m JOIN comments c ON c.id = m.outbound_comment AND c.case_id = m.case_id \
          JOIN users u ON u.id = m.user_id AND lower(u.email) = m.mailbox AND u.active \
-         WHERE m.gateway = $1 AND NOT c.internal AND m.delivered_at IS NULL \
+         WHERE m.gateway = $1 AND NOT c.internal AND m.delivered_at IS NULL AND m.failed_at IS NULL \
            AND (m.claimed_until IS NULL OR m.claimed_until <= now()) \
            AND NOT EXISTS (SELECT 1 FROM users other WHERE lower(other.email) = m.mailbox AND other.active AND other.id <> u.id) \
          ORDER BY m.created_at,m.id LIMIT 1 FOR UPDATE OF m SKIP LOCKED",
@@ -297,6 +297,62 @@ pub(crate) async fn mark_delivered(
         json!({}),
     )
     .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Whether the catalogue item that new mail opens is there to be used.
+pub(crate) async fn intake_open(
+    pool: &sqlx::PgPool,
+    tenant: &str,
+    catalogue_key: &str,
+) -> Result<bool> {
+    let mut tx = db::begin(pool, tenant).await?;
+    let open = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM catalogue_items WHERE key = $1 AND active)",
+    )
+    .bind(catalogue_key)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(open)
+}
+
+/// Sends of one reply refused before it is given up.
+const SEND_ATTEMPTS: i32 = 5;
+
+/// Counts one refused send of a claimed reply. After [`SEND_ATTEMPTS`] the reply is marked failed,
+/// audited, and not offered again.
+pub(crate) async fn mark_refused(
+    pool: &sqlx::PgPool,
+    tenant: &str,
+    gateway_sub: &str,
+    id: Uuid,
+) -> Result<()> {
+    let mut tx = db::begin(pool, tenant).await?;
+    let failures: Option<(i32, Uuid)> = sqlx::query_as(
+        "UPDATE case_mail SET send_failures = send_failures + 1, \
+           failed_at = CASE WHEN send_failures + 1 >= $3 THEN now() END \
+         WHERE id = $1 AND gateway = $2 AND delivered_at IS NULL AND failed_at IS NULL \
+         RETURNING send_failures, case_id",
+    )
+    .bind(id)
+    .bind(gateway_sub)
+    .bind(SEND_ATTEMPTS)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((attempts, case)) = failures
+        && attempts >= SEND_ATTEMPTS
+    {
+        audit::record(
+            &mut tx,
+            gateway_sub,
+            "email.delivery_failed",
+            &id.to_string(),
+            json!({"case_id": case, "attempts": attempts}),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

@@ -259,6 +259,114 @@ async fn add_peer(w: &World, key: &str) {
     assert_eq!(status, 201, "{body}");
 }
 
+/// A stand-in for the parts of Microsoft Graph the mail worker uses. Like Graph, it refuses a
+/// reply that is not MIME; it also refuses one whose text contains `REFUSE`.
+#[derive(Clone, Default)]
+struct Graph {
+    unread: std::sync::Arc<std::sync::Mutex<Vec<(String, String, String)>>>,
+    marked: std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>,
+    sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    refused: std::sync::Arc<std::sync::Mutex<usize>>,
+}
+
+impl Graph {
+    fn deliver(&self, id: &str, sender: &str, raw: String) {
+        let message = (id.to_owned(), sender.to_owned(), raw);
+        self.unread.lock().unwrap().push(message);
+    }
+
+    async fn start(&self) -> enterprise_service_management::mail_worker::GraphMailConfig {
+        use axum::{extract::Path, http::HeaderMap, http::StatusCode, routing};
+        let (list, raw, mark, send) = (self.clone(), self.clone(), self.clone(), self.clone());
+        let app = axum::Router::new()
+            .route(
+                "/users/{mailbox}/mailFolders/Inbox/messages",
+                routing::get(move || async move {
+                    let value: Vec<Value> = list.unread.lock().unwrap().iter()
+                        .map(|(id, from, _)| json!({"id": id, "from": {"emailAddress": {"address": from}}}))
+                        .collect();
+                    axum::Json(json!({"value": value}))
+                }),
+            )
+            .route(
+                "/users/{mailbox}/messages/{id}/$value",
+                routing::get(move |Path((_, id)): Path<(String, String)>| async move {
+                    raw.unread.lock().unwrap().iter()
+                        .find(|m| m.0 == id)
+                        .map_or_else(String::new, |m| m.2.clone())
+                }),
+            )
+            .route(
+                "/users/{mailbox}/messages/{id}",
+                routing::patch(move |Path((_, id)): Path<(String, String)>, axum::Json(body): axum::Json<Value>| async move {
+                    mark.unread.lock().unwrap().retain(|m| m.0 != id);
+                    mark.marked.lock().unwrap().push((id, body));
+                }),
+            )
+            .route(
+                "/users/{mailbox}/sendMail",
+                routing::post(move |headers: HeaderMap, body: String| async move {
+                    use base64::Engine as _;
+                    let mime = headers.get("content-type").is_some_and(|v| v == "text/plain")
+                        .then(|| base64::engine::general_purpose::STANDARD.decode(body).ok())
+                        .flatten()
+                        .and_then(|bytes| String::from_utf8(bytes).ok());
+                    match mime {
+                        None => StatusCode::BAD_REQUEST,
+                        Some(mime) if mime.contains("REFUSE") => {
+                            *send.refused.lock().unwrap() += 1;
+                            StatusCode::BAD_REQUEST
+                        }
+                        Some(mime) => {
+                            send.sent.lock().unwrap().push(mime);
+                            StatusCode::ACCEPTED
+                        }
+                    }
+                }),
+            );
+        enterprise_service_management::mail_worker::GraphMailConfig {
+            tenant: "acme".to_owned(),
+            mailbox: "desk@example.org".to_owned(),
+            catalogue_key: "it-mail".to_owned(),
+            gateway_id: "graph-worker".to_owned(),
+            api_base: serve(app).await,
+            bearer_token: "test-graph-token".to_owned(),
+        }
+    }
+}
+
+/// An inbound message as Exchange Online would hand it over, with `results` as its first
+/// headers.
+fn inbound_mail(id: &str, sender: &str, results: &str) -> String {
+    format!(
+        "{results}From: {sender}\r\nTo: desk@example.org\r\nSubject: {id}\r\nMessage-ID: <{id}@example.org>\r\n\r\nPlease help.\r\n"
+    )
+}
+
+fn dmarc(verdict: &str, domain: &str) -> String {
+    format!(
+        "Authentication-Results: spf=pass (sender IP is 192.0.2.1) smtp.mailfrom={domain};\r\n dkim=pass (signature was verified) header.d={domain};dmarc={verdict} action=none\r\n header.from={domain};compauth=pass reason=100\r\n"
+    )
+}
+
+/// The catalogue item mail opens, and a provisioned sender.
+async fn set_up_mail(w: &World) {
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-mail", "name": "IT Support", "department": "it"}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "bob", "emails": [{"value": "bob@example.org"}]}),
+    )
+    .await;
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn audit_fix_a_webhook_is_delivered_signed_and_never_to_a_private_address() {
@@ -845,6 +953,103 @@ async fn audit_fix_a_federated_case_sends_later_status_changes_in_order() {
     .await
     .unwrap();
     assert_eq!(tried.len(), 1, "{tried:?}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_graph_mail_failures_are_recorded_bounded_and_do_not_block_the_rest() {
+    use enterprise_service_management::mail_worker::sync;
+
+    let w = world().await;
+    set_up_mail(&w).await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let graph = Graph::default();
+    let cfg = graph.start().await;
+    let pass = dmarc("pass", "example.org");
+    graph.deliver(
+        "stranger",
+        "who@example.org",
+        inbound_mail("stranger", "who@example.org", &pass),
+    );
+    graph.deliver(
+        "bob-1",
+        "bob@example.org",
+        inbound_mail("bob-1", "bob@example.org", &pass),
+    );
+    let cycle = async || {
+        sync(&w.database.pool, &cfg, &loopback_client())
+            .await
+            .unwrap()
+    };
+
+    assert_eq!(cycle().await.ingested, 1);
+    assert!(
+        graph.unread.lock().unwrap().is_empty(),
+        "a refused message must not stay queued"
+    );
+    let refused = graph
+        .marked
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|m| m.0 == "stranger")
+        .unwrap()
+        .1
+        .clone();
+    assert_eq!(refused["categories"], json!(["ESM refused"]));
+
+    let (_, cases) = w.get(&it, "/api/cases").await;
+    let case = format!("/api/cases/{}", cases[0]["id"].as_str().unwrap());
+    for body in ["REFUSE this one", "Second reply"] {
+        w.ok(
+            &it,
+            &format!("{case}/comments"),
+            json!({"body": body, "email_reply": true}),
+        )
+        .await;
+    }
+    assert_eq!(
+        cycle().await.sent,
+        1,
+        "one refusal must not hold back the next reply"
+    );
+    let mime = graph.sent.lock().unwrap()[0].clone();
+    for header in [
+        "In-Reply-To: <bob-1@example.org>",
+        "References: <bob-1@example.org>",
+        "Auto-Submitted: auto-generated",
+        "Message-ID: <",
+        "To: bob@example.org",
+    ] {
+        assert!(mime.contains(header), "{header}: {mime}");
+    }
+    for _ in 0..6 {
+        execute(
+            &w,
+            "UPDATE case_mail SET claimed_until = now() - interval '1 minute' \
+            WHERE claimed_until IS NOT NULL",
+        )
+        .await;
+        assert_eq!(cycle().await.sent, 0);
+    }
+    assert_eq!(*graph.refused.lock().unwrap(), 5, "attempts are bounded");
+    let failed = column(
+        &w,
+        "SELECT detail FROM audit_log WHERE action = 'email.delivery_failed'",
+    )
+    .await;
+    assert_eq!(failed.len(), 1, "{failed:?}");
+
+    // A reply that was given up does not hold the case against erasure for ever.
+    let owner = w.who("owner", "acme", &["access=admin", "dept=it"]);
+    let cancel = json!({"status": "cancelled"});
+    assert_eq!(send_json(&w, "PATCH", &owner, &case, cancel).await.0, 200);
+    let number = cases[0]["number"].clone();
+    let (status, body) = w
+        .post(&owner, &format!("{case}/erase"), json!({"number": number}))
+        .await;
+    assert_eq!(status, 200, "{body}");
     w.database.close().await;
 }
 
@@ -8133,6 +8338,15 @@ async fn opt_in_local_semantic_dedup_finds_paraphrased_cases_without_leaking_res
     w.database.close().await;
 }
 
+/// The text a base64 value holds.
+fn base64_decode(text: &str) -> String {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbound() {
@@ -8163,7 +8377,7 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
     .await;
 
     let marked_read = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
-    let sent_mail = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
+    let sent_mail = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
     let read_sink = marked_read.clone();
     let send_sink = sent_mail.clone();
     let unread = std::sync::Arc::new(tokio::sync::Mutex::new(true));
@@ -8217,10 +8431,10 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
         )
         .route(
             "/users/{mailbox}/sendMail",
-            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+            axum::routing::post(move |body: String| {
                 let send_sink = send_sink.clone();
                 async move {
-                    send_sink.lock().await.push(body);
+                    send_sink.lock().await.push(base64_decode(&body));
                     axum::http::StatusCode::ACCEPTED
                 }
             }),
@@ -8268,14 +8482,9 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
     assert_eq!(second.sent, 1);
     let sent = sent_mail.lock().await;
     assert_eq!(sent.len(), 1);
-    assert_eq!(
-        sent[0]["message"]["toRecipients"][0]["emailAddress"]["address"],
-        "bob@example.org"
-    );
-    assert_eq!(
-        sent[0]["message"]["body"]["content"],
-        "Replacement charger ordered."
-    );
+    assert!(sent[0].contains("To: bob@example.org\r\n"), "{}", sent[0]);
+    let (_, text) = sent[0].split_once("\r\n\r\n").unwrap();
+    assert_eq!(base64_decode(text.trim()), "Replacement charger ordered.");
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
 
     server.abort();

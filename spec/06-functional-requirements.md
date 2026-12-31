@@ -34,6 +34,14 @@ Delivery state is in [§14](14-implementation-status.md).
   An owning agent may explicitly queue a public comment as a reply on such a case. Only the original gateway
   can collect it, addressed to the original mailbox while still uniquely mapped to the active requester.
   Send just the comment. Never send an internal note or follow Reply-To. Delivery is at least once.
+- **6.3c Microsoft Graph mailbox.** The built-in worker is a gateway. It sends each reply as a MIME
+  message, the only form in which Graph takes `In-Reply-To`, `References` and `Auto-Submitted`. A reply
+  Graph refuses (status 400, 413 or 422) is logged and tried again; after five refusals it is marked failed,
+  audited as `email.delivery_failed`, never offered again and no longer pending, and the other replies go
+  out. Any other failure to send stops the sweep and counts against no reply. An incoming message the
+  service refuses is logged, marked read and given the category `ESM refused`, so that it cannot hold up
+  the queue. One that fails for another reason stays unread, as does every one that cannot be taken while
+  the mailbox's catalogue item is missing or inactive.
 - **6.3b Safe retries.** Portal submissions, parsed mail, case updates, comments and task
   decisions accept a caller-supplied idempotency key (§9). Concurrent copies have a single
   committed outcome. Retries do not repeat audit events, notifications, replies or webhooks.
@@ -128,7 +136,8 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.15 Case retention.** Only an administrator who also works in the owning department can set
   its retention period, place or release a legal hold, or explicitly erase a case. A hold keeps the case's files: none can be deleted (`422`) until it is released. A hold can be
   placed at any stage. It blocks manual and scheduled erasure of that case and preserves its links
-  by also blocking erasure of directly linked cases. A pending outbound email blocks erasure.
+  by also blocking erasure of directly linked cases. A pending outbound email blocks erasure;
+  one given up as failed does not.
   Only closed, rejected and cancelled cases can be erased. Resolved cases can still reopen.
   Scheduled erasure is off by default. Count full 24-hour days from the final status event or the
   latest comment, whichever is later. A new policy applies to existing cases. Releasing a hold

@@ -26,7 +26,8 @@ The inbox uses current department membership, including when counting unread ent
 
 Threaded email stores Message-IDs, the gateway subject, the sender mailbox and provisioned user id in
 `case_mail`. The same table tracks delivery of selected comments. The message text lives in the case or
-comment only. Raw MIME and attachments are discarded.
+comment only. Raw MIME and attachments are discarded. It also counts the sends Graph refused and records
+when a reply was given up; a reply given up does not block erasure.
 
 Database triggers, not only code, make the audit log append-only, published workflow versions immutable and a
 request's content fixed. The migration creates the role `esm_app` and grants it to the migrating user; a service that
