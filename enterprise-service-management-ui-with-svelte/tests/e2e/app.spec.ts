@@ -1474,6 +1474,50 @@ test("an agent manages attachments and approves an opt-in AI action on a case", 
   await expect(page.getByText("AI action approved and applied.")).toBeVisible();
 });
 
+test("whoever proposed an AI action is not offered to approve it", async ({
+  page,
+}) => {
+  const proposal = (id: string, proposed_by: string, rationale: string) => ({
+    id,
+    tool: "set_priority",
+    arguments: { priority: "high" },
+    rationale,
+    proposed_by,
+    status: "pending",
+    decided_by: null,
+    decided_at: null,
+    created_at: "2027-01-04T10:10:00Z",
+  });
+  await page.route(`**/api/proxy/api/cases/${CASE}/ai/actions`, (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          proposal("mine", "ada", "Proposed by me"),
+          proposal("theirs", "sam", "Proposed by Sam"),
+        ],
+      },
+    }),
+  );
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("AI assist & guardrailed actions (opt-in)").click();
+  const row = (name: string) =>
+    page.getByRole("listitem").filter({ hasText: name });
+  const mine = row("Proposed by me");
+  await expect(
+    mine.getByRole("button", { name: "Reject Set priority" }),
+  ).toBeVisible();
+  await expect(mine).toContainText("a colleague must approve it");
+  await expect(
+    mine.getByRole("button", { name: "Approve Set priority" }),
+  ).toHaveCount(0);
+  const theirs = row("Proposed by Sam");
+  await expect(
+    theirs.getByRole("button", { name: "Approve Set priority" }),
+  ).toBeVisible();
+  await expect(theirs).not.toContainText("a colleague must approve it");
+});
+
 test("an unscanned attachment says so, and the page claims no more than that", async ({
   page,
 }) => {

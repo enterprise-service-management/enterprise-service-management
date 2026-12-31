@@ -274,7 +274,7 @@
           rationale: aiRationale.trim(),
         },
       });
-      aiNotice = `Proposed "${aiTool}" — awaiting human approval.`;
+      aiNotice = `Proposed "${aiTool}" — awaiting a colleague's approval.`;
       aiRationale = "";
       aiTextArg = "";
       aiTitleArg = "";
@@ -1956,14 +1956,20 @@
               <strong>{words(act.tool)}</strong> — {words(act.status)}
               {#if act.rationale}({act.rationale}){/if}
               {#if act.status === "pending"}
-                <button
-                  type="button"
-                  class="button primary"
-                  disabled={busy}
-                  onclick={() => decideAiAction(act.id, "approve")}
-                >
-                  Approve {words(act.tool)}
-                </button>
+                {#if act.proposed_by === me?.sub}
+                  <span class="muted">
+                    You proposed this, so a colleague must approve it.
+                  </span>
+                {:else}
+                  <button
+                    type="button"
+                    class="button primary"
+                    disabled={busy}
+                    onclick={() => decideAiAction(act.id, "approve")}
+                  >
+                    Approve {words(act.tool)}
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="button"
