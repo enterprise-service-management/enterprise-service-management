@@ -1055,6 +1055,43 @@ async fn audit_fix_graph_mail_failures_are_recorded_bounded_and_do_not_block_the
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_graph_mail_without_a_dmarc_pass_opens_nothing() {
+    use enterprise_service_management::mail_worker::sync;
+
+    let w = world().await;
+    set_up_mail(&w).await;
+    let graph = Graph::default();
+    let cfg = graph.start().await;
+    let fail = dmarc("fail", "example.org");
+    let pass = dmarc("pass", "example.org");
+    for (id, results) in [
+        ("none", String::new()),
+        ("failed", fail.clone()),
+        // A pass the sender wrote sits below the verdict the receiving server added.
+        ("forged", format!("{fail}{pass}")),
+        ("elsewhere", dmarc("pass", "other.example")),
+        ("genuine", pass.clone()),
+    ] {
+        graph.deliver(
+            id,
+            "bob@example.org",
+            inbound_mail(id, "bob@example.org", &results),
+        );
+    }
+    let done = sync(&w.database.pool, &cfg, &loopback_client())
+        .await
+        .unwrap();
+    assert_eq!(done.ingested, 1);
+    assert_eq!(
+        column(&w, "SELECT to_jsonb(subject) FROM cases").await,
+        [json!("genuine")]
+    );
+    assert!(graph.unread.lock().unwrap().is_empty());
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
@@ -8384,6 +8421,7 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
     let unread_flag = unread.clone();
 
     let raw_mime = concat!(
+        "Authentication-Results: spf=pass; dmarc=pass action=none header.from=example.org\r\n",
         "From: bob@example.org\r\n",
         "To: desk@example.org\r\n",
         "Subject: Laptop charger broken\r\n",

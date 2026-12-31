@@ -51,6 +51,66 @@ fn bare(value: &str) -> bool {
             .all(|b| b.is_ascii_graphic() && !b"<>(),;:\\\"[]".contains(&b))
 }
 
+/// The header text without comments and quoted strings, which may say anything.
+fn statements(value: &[u8]) -> String {
+    let mut out = String::new();
+    let (mut depth, mut quoted, mut escaped) = (0_u32, false, false);
+    for c in String::from_utf8_lossy(value).chars() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && (quoted || depth > 0) {
+            escaped = true;
+        } else if quoted {
+            quoted = c != '"';
+        } else if c == '(' {
+            depth += 1;
+        } else if c == ')' && depth > 0 {
+            depth -= 1;
+            out.push(' ');
+        } else if depth == 0 && c == '"' {
+            quoted = true;
+            out.push(' ');
+        } else if depth == 0 {
+            out.push(c.to_ascii_lowercase());
+        }
+    }
+    out
+}
+
+/// Whether the receiving mail service found that the sender's domain passed DMARC.
+///
+/// Only the first `Authentication-Results` header is read: the receiving service puts its own above
+/// whatever arrived with the message. Every DMARC result in it must be a pass for the domain of
+/// `sender`, and there must be one. Call this only for mail taken from a service that adds the
+/// header; on any other message the sender could have written it.
+#[must_use]
+pub fn dmarc_passed(raw: &[u8], sender: &str) -> bool {
+    let Some((_, domain)) = sender.rsplit_once('@') else {
+        return false;
+    };
+    let from = format!("header.from={}", domain.to_ascii_lowercase());
+    let Some(message) = MessageParser::default().parse_headers(raw) else {
+        return false;
+    };
+    let headers = message.headers();
+    let Some(first) = headers.all("Authentication-Results").next() else {
+        return false;
+    };
+    let text = statements(first.raw_value());
+    let mut found = false;
+    for result in text.split(';') {
+        let mut words = result.split_whitespace();
+        let Some(verdict) = words.find_map(|w| w.strip_prefix("dmarc=")) else {
+            continue;
+        };
+        if verdict != "pass" || !words.any(|w| w == from) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 /// Decode a message, returning None for automated or bulk messages.
 ///
 /// # Errors
@@ -267,6 +327,41 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(mail.parents, ["a@example.org", "b@example.org"]);
+    }
+
+    #[test]
+    fn a_dmarc_pass_counts_only_from_the_first_results_for_the_senders_domain() {
+        let passed = |headers: &str| {
+            dmarc_passed(
+                format!("{headers}From: a@example.org\r\n\r\nhello").as_bytes(),
+                "a@Example.org",
+            )
+        };
+        let results = |text: &str| format!("Authentication-Results: {text}\r\n");
+        // As Exchange Online writes it: folded, no server name, comments and an action.
+        assert!(passed(&results(
+            "spf=pass (sender IP is 192.0.2.1)\r\n smtp.mailfrom=example.org; dkim=pass\r\n (signature was verified) header.d=example.org;dmarc=pass action=none\r\n header.from=example.org;compauth=pass reason=100"
+        )));
+        assert!(passed(&results(
+            "mx.example.net; dmarc=pass header.from=EXAMPLE.ORG"
+        )));
+        for no in [
+            "mx; dmarc=fail action=none header.from=example.org",
+            "mx; dmarc=bestguesspass header.from=example.org",
+            "mx; dmarc=none header.from=example.org",
+            "mx; dmarc=pass header.from=example.net",
+            "mx; dmarc=pass",
+            "mx; spf=pass smtp.mailfrom=example.org",
+            "mx; spf=pass (dmarc=pass header.from=example.org)",
+            "mx; spf=pass reason=\"; dmarc=pass header.from=example.org\"",
+            "mx; dmarc=fail header.from=example.org; dmarc=pass header.from=example.org",
+        ] {
+            assert!(!passed(&results(no)), "{no}");
+        }
+        assert!(!passed(""));
+        let ours = results("mx; dmarc=fail header.from=example.org");
+        let theirs = results("mx; dmarc=pass header.from=example.org");
+        assert!(!passed(&format!("{ours}{theirs}")));
     }
 
     #[test]

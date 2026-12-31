@@ -6,6 +6,7 @@
 
 use axa::{Result, http_client::reqwest};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use enterprise_service_management_domain::email::{dmarc_passed, parse};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -191,6 +192,12 @@ async fn receive(
         .bytes()
         .await
         .map_err(axa::Error::wrap)?;
+    // The address is only as good as the mail service's check of it. Automatic mail is ignored
+    // whoever sent it.
+    if !dmarc_passed(&raw, sender) && !matches!(parse(&raw, sender), Ok(None)) {
+        tracing::warn!(message = %id, "graph message refused: no DMARC pass for its sender");
+        return Ok(Mark::Refused);
+    }
     let ingested = crate::routes::email::ingest_raw(
         pool,
         &cfg.tenant,

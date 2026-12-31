@@ -34,7 +34,11 @@ Delivery state is in [§14](14-implementation-status.md).
   An owning agent may explicitly queue a public comment as a reply on such a case. Only the original gateway
   can collect it, addressed to the original mailbox while still uniquely mapped to the active requester.
   Send just the comment. Never send an internal note or follow Reply-To. Delivery is at least once.
-- **6.3c Microsoft Graph mailbox.** The built-in worker is a gateway. It sends each reply as a MIME
+- **6.3c Microsoft Graph mailbox.** The built-in worker is a gateway. It takes a message only when the
+  first `Authentication-Results` header says DMARC passed for the sender's domain; a message with no such
+  result, or any other verdict (`bestguesspass` included), is refused as below. This rests on the mail
+  service putting that header above anything the sender wrote. Automatic mail is ignored as before. The
+  worker sends each reply as a MIME
   message, the only form in which Graph takes `In-Reply-To`, `References` and `Auto-Submitted`. A reply
   Graph refuses (status 400, 413 or 422) is logged and tried again; after five refusals it is marked failed,
   audited as `email.delivery_failed`, never offered again and no longer pending, and the other replies go
