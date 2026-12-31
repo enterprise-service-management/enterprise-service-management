@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The case page offers to delete an attachment only to an administrator of the owning department. It used to offer it to the uploader as well, whom the service refused with 403. This is the web UI part only; the service rule is changed, or not, separately.
+
 Emptying an article's translation now sends `null` (the review date already did), and emptying a catalogue item's translation sends `""`, instead of leaving the field out, which the service reads as "keep". Clearing with `null` needs the service change that treats an explicit `null` as clear; the service at this commit still keeps a `null` field. Tested against the mock service and unit tests only.
 
 The web UI's proxy now sends the browser's address to the service as `X-Forwarded-For` (from SvelteKit's `getClientAddress`), never a value the browser supplied, so the service's address rules can judge the caller instead of the UI server. Deployments must list the UI server in the service's `TRUSTED_PROXIES`, and set `ADDRESS_HEADER` and `XFF_DEPTH` on the UI when a proxy stands in front; the deployment kits do not set these yet. If the address cannot be told the proxy answers 500. The UI's own server-side `/api/me` call does not send it. Tested against the mock service; not tried with the running Rust service behind a real reverse proxy.

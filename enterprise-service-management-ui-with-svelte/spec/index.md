@@ -40,6 +40,8 @@ viewing and replying, and every 20 seconds: never for each keystroke. Posting st
 3 minutes without keyboard, pointer or touch input, and resumes when the person returns: every request renews a direct
 OpenID Connect session, so an unused tab must not defeat idle sign-out (the BFF library cannot leave one request out of
 renewal).
+Attachments: the delete button is offered only to an administrator of the owning department, whoever uploaded the
+file, as the service decides.
 The case page suggests the first 500 active assets and active provisioned users, and accepts any
 registered tag or subject id.
 

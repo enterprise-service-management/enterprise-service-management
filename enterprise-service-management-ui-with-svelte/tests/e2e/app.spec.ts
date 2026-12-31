@@ -1337,6 +1337,28 @@ test("an agent manages attachments and approves an opt-in AI action on a case", 
   await expect(page.getByText("AI action approved and applied.")).toBeVisible();
 });
 
+test("only an owning-department administrator is offered to delete an attachment", async ({
+  page,
+}) => {
+  const listed = async () => {
+    await page.goto(`/cases/${CASE}`);
+    await page.getByText("Attachments", { exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: "network-log.txt" }),
+    ).toBeVisible();
+    return page.getByRole("button", {
+      name: "Delete attachment network-log.txt",
+    });
+  };
+  // Sam uploaded the file and works in the department, but is no administrator.
+  await signIn(page, "sam@example.org");
+  await expect(await listed()).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/signin$/);
+  await signIn(page);
+  await expect(await listed()).toBeVisible();
+});
+
 test("an administrator authors and publishes a guided troubleshooting flow", async ({
   page,
 }) => {

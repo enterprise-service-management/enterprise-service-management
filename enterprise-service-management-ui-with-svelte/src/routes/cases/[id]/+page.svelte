@@ -1841,7 +1841,7 @@
               </a>
               ({att.content_type}, {att.size_bytes} bytes, scan:
               {att.scan_status})
-              {#if (me?.admin && found.can_work) || me?.sub === att.uploaded_by}
+              {#if me?.admin && found.can_work}
                 <button
                   type="button"
                   class="button"
