@@ -147,6 +147,38 @@ test("the proxy refuses cross-site writes and paths outside the API", async ({
   }
 });
 
+test("the proxy tells the service the browser's address, not what it claims", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  const claim = {
+    "x-forwarded-for": "203.0.113.9",
+    "x-real-ip": "203.0.113.9",
+  };
+  await page.evaluate(async (headers) => {
+    await fetch("/api/proxy/api/departments?claimed", { headers });
+    await fetch("/api/proxy/api/channels/chat/handoff", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        catalogue_key: "starter",
+        messages: [{ sender: "user", text: "x" }],
+      }),
+    });
+  }, claim);
+  const all = (await (await request.get(`${API}/__addresses`)).json()) as {
+    path: string;
+    forwardedFor: string | null;
+    realIp: string | null;
+  }[];
+  for (const path of ["/api/departments", "/api/channels/chat/handoff"]) {
+    const last = all.filter((a) => a.path === path).at(-1);
+    expect(last?.forwardedFor, path).toMatch(/^(127\.0\.0\.1|::1)$/);
+    expect(last?.realIp, path).toBeNull();
+  }
+});
+
 test("the assistant suggests and takes feedback", async ({ page }) => {
   await signIn(page);
   await page.getByLabel("What do you need help with?").fill("password");

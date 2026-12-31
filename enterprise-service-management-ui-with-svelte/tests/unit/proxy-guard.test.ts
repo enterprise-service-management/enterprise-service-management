@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { forwardClientAddress } from "../../src/lib/server/proxy-guard";
 import {
   allowedProxyPath,
   crossSiteRefusal,
@@ -94,5 +95,29 @@ describe("proxy guard", () => {
       new Request("http://x", { method: "POST", body: "12345" });
     expect(await readBoundedBody(request(), 4)).toBeNull();
     expect((await readBoundedBody(request(), 5))?.byteLength).toBe(5);
+  });
+});
+
+describe("the client address sent to the service", () => {
+  it("replaces whatever claimed to say it", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.1",
+      "x-real-ip": "203.0.113.9",
+      forwarded: "for=203.0.113.9",
+      accept: "application/json",
+    });
+    forwardClientAddress(headers, "192.0.2.7");
+    expect([...headers]).toEqual([
+      ["accept", "application/json"],
+      ["x-forwarded-for", "192.0.2.7"],
+    ]);
+  });
+
+  it("writes an IPv4 address that arrived as IPv6 in its IPv4 form", () => {
+    const headers = new Headers();
+    forwardClientAddress(headers, "::ffff:192.0.2.7");
+    expect(headers.get("x-forwarded-for")).toBe("192.0.2.7");
+    forwardClientAddress(headers, "2001:db8::1");
+    expect(headers.get("x-forwarded-for")).toBe("2001:db8::1");
   });
 });

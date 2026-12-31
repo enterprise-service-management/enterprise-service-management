@@ -580,6 +580,8 @@ let seen = [];
 const covers = new Map();
 const readBy = new Set();
 const acceptedRequests = new Set();
+/** The address headers of each authenticated request. */
+const addresses = [];
 /** Writes the stand-in accepts and has nothing to remember about. */
 const acknowledged = [
   /^POST \/api\/assist\/[^/]+\/feedback$/,
@@ -603,6 +605,7 @@ http
       };
       if (url.pathname === "/__health") return send(200, {});
       if (url.pathname === "/__seen") return send(200, seen);
+      if (url.pathname === "/__addresses") return send(200, addresses);
       // Read and forget.
       if (url.pathname === "/__refused") return send(200, refused.splice(0));
       const sent = Buffer.concat(chunks).toString();
@@ -610,6 +613,12 @@ http
       const token = (req.headers.authorization ?? "").replace("Bearer ", "");
       const me = users[token];
       if (!me) return send(401, { status: 401, detail: "bad token" });
+      addresses.push({
+        method: req.method,
+        path: url.pathname,
+        forwardedFor: req.headers["x-forwarded-for"] ?? null,
+        realIp: req.headers["x-real-ip"] ?? null,
+      });
       const text = Buffer.concat(chunks).toString();
       const body = text ? JSON.parse(text) : null;
       const refuse = ({ status, detail }) => {

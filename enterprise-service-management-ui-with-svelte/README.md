@@ -46,6 +46,18 @@ ESM_OIDC_ROLE_MAP='{"demo-hr": {"tenant": ["demo"], "access": ["write"], "dept":
 
 Sessions for this route live in the UI process: run one replica, or make the load balancer sticky.
 
+## The browser's address
+
+The service's admin IP allow-list judges the caller's address. The browser never reaches the service: the proxy
+here sends the address it sees in `X-Forwarded-For`, and drops whatever the browser claimed. Set both ends:
+
+- **This server.** With nothing in front, leave `ADDRESS_HEADER` unset: the socket's address is used. Behind a
+  reverse proxy or load balancer set `ADDRESS_HEADER=x-forwarded-for` and `XFF_DEPTH` to the number of proxies you
+  run in front (`1` for one), or every user appears to be the proxy. Set it only if the proxy always writes the
+  header and nothing can reach this server except through it; a request without it gets a 500 from `/api/proxy`.
+- **The service.** Put this server's address (or network) in the service's `TRUSTED_PROXIES`, or it ignores the
+  header and judges this server instead.
+
 ## Checks
 
 ```bash

@@ -53,8 +53,9 @@ Case list filters follow the URL when moving through browser history.
   the id of a direct OpenID Connect session. No access token reaches the browser.
 - A refused or ended session clears the cookies and says why on `/signin`. A sign-on service that cannot answer is
   a `503`, never "signed out".
-- `/api/proxy/*` injects the bearer; drops the browser's `Authorization`, cookies and forwarding headers; refuses
-  cross-site writes; forwards only `/api/…` except `/api/channels` (so never SCIM); limits bodies to 2 MB.
+- `/api/proxy/*` injects the bearer; drops the browser's `Authorization`, cookies and forwarding headers; sends the
+  browser's address, as this server sees it (SvelteKit `getClientAddress`), as the only `X-Forwarded-For` value,
+  and answers 500 if it cannot tell; refuses cross-site writes; forwards only `/api/…` except `/api/channels` (so never SCIM); limits bodies to 2 MB.
 - Strict CSP and the security headers of the sibling portfolio UI.
 - Which buttons and links show is a convenience. The service decides access.
 
