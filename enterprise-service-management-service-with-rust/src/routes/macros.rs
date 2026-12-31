@@ -70,8 +70,8 @@ async fn add(
     caller: Caller,
     Json(input): Json<MacroInput>,
 ) -> Result<Response> {
-    if !caller.works_in(&input.department) && !caller.admin {
-        return forbidden("only the department's staff manage its macros");
+    if !caller.works_in(&input.department) {
+        caller.require_admin()?;
     }
     validate_input(&input)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
@@ -130,11 +130,8 @@ async fn edit(
     let Some(existing) = existing else {
         return Err(Error::NotFound);
     };
-    if !caller.works_in(&existing.department_key) && !caller.admin {
-        return forbidden("only the department's staff manage its macros");
-    }
-    if !caller.works_in(&input.department) && !caller.admin {
-        return forbidden("only the department's staff manage its macros");
+    if !(caller.works_in(&existing.department_key) && caller.works_in(&input.department)) {
+        caller.require_admin()?;
     }
     let dept = department_id(&mut tx, &input.department).await?;
     match sqlx::query(

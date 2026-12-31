@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**The administrator IP allow-list can no longer be passed by a header.** `ESM_ADMIN_IP_ALLOWLIST` now judges the connecting peer, or the address a `TRUSTED_PROXIES` peer vouches for in `X-Forwarded-For`; `X-Real-IP` is no longer read. It now also covers every operation that needs an administrator, including configuration export and import, AI policy, settings and retention, and an administrator writing another department's flows, runbooks or macros. **Deployments behind a proxy must set `TRUSTED_PROXIES`**, and the web UI's server must send the browser's address, or administrators are refused. The deployment kits do not set it, and no live proxy was tested.
+
 - Upgraded to `axa` 0.31 and `axa-test` 0.22. Rust 1.101.0 toolchain, minimum supported Rust 1.99.
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.

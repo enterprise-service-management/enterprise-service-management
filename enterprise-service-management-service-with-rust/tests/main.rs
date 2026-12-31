@@ -5917,12 +5917,22 @@ async fn admin_ip_allowlist_restricts_scim_and_audit_only() {
     let verifier = w.keys.verifier("authentication-service", "main-x-service");
     let allowlist =
         enterprise_service_management::ip_allowlist::AllowList::parse("10.20.0.0/16").unwrap();
+    // The requests come through a proxy named in TRUSTED_PROXIES; only then does
+    // X-Forwarded-For say who the client is.
+    let proxy = std::net::SocketAddr::from(([192, 0, 2, 1], 4000));
+    let defaults = Defaults {
+        database: "esm",
+        ..Defaults::default()
+    };
+    let config = Config::from_lookup(&Environment::Test, &defaults, |name| {
+        (name == "TRUSTED_PROXIES").then(|| "192.0.2.1".to_owned())
+    })
+    .unwrap();
+    let ctx = AppContext::new(Environment::Test, w.database.pool.clone(), config);
     let guarded = TestServer::new(
-        app::router(
-            &w.context(),
-            Auth::from(verifier).with_ip_allowlist(allowlist),
-        )
-        .unwrap(),
+        app::router(&ctx, Auth::from(verifier).with_ip_allowlist(allowlist))
+            .unwrap()
+            .layer(axum::Extension(axum::extract::ConnectInfo(proxy))),
     );
 
     // Blocked IP cannot access /api/audit or /scim/v2/Users.

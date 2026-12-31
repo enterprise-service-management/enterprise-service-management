@@ -7,7 +7,8 @@ tamper-evident hash-chained audit log with tail-anchor checkpoint export (`GET /
 assistant questions or uploaded document-extraction bytes, ids-only webhooks, opt-in AES-256-GCM at-rest encryption
 with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`,
 `POST /api/compliance/rotate-secrets`) for webhook, federation peer, connector, and tenant AI API secrets, optional
-CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`) for `/scim/*` and sensitive admin/machine routes, opt-in case retention
+CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`, judging the peer or a `TRUSTED_PROXIES` client address) for
+`/scim/*`, sensitive machine routes and every administrator operation, opt-in case retention
 (§6.15), audited subject-access export (`GET /api/compliance/dsar/{subject}`, omitting unseen restricted cases with an
 explicit count and including attachment metadata only), statutory dual-language parity reporting (`k >= 5` suppression),
 default-off tenant AI policy strictly excluding restricted cases unless opted in and never transmitting internal notes,

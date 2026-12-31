@@ -8,11 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{id as parse_id, invalid};
-use crate::{
-    audit,
-    auth::{Caller, forbidden},
-    db,
-};
+use crate::{audit, auth::Caller, db};
 
 pub(super) fn routes() -> Routes {
     Routes::new()
@@ -193,8 +189,8 @@ async fn save(
     caller: Caller,
     Json(input): Json<FlowInput>,
 ) -> Result<Response> {
-    if !caller.admin && !caller.works_in(&input.department) {
-        return forbidden("only department staff or administrators may manage guided flows");
+    if !caller.works_in(&input.department) {
+        caller.require_admin()?;
     }
     if !valid_slug(&input.key) {
         return invalid(

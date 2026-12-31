@@ -1,12 +1,16 @@
-//! Optional CIDR IP allow-list for `/scim` and sensitive admin/machine endpoints.
+//! Optional CIDR IP allow-list for `/scim`, sensitive machine endpoints and every route that
+//! needs an administrator.
+//!
+//! The address judged is the one `axa` resolved (`axa::client`): the connecting peer, or, only
+//! when that peer is listed in `TRUSTED_PROXIES`, the address it vouches for in
+//! `X-Forwarded-For`. A header from anyone else counts for nothing.
 //!
 //! Disabled unless `ESM_ADMIN_IP_ALLOWLIST` (comma-separated IPv4/IPv6 CIDRs or single IPs)
 //! is configured; invalid entries fail closed at startup.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr};
 
 use axa::{Error, Result};
-use axum::http::HeaderMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Cidr {
@@ -85,7 +89,7 @@ impl Cidr {
     }
 }
 
-/// Parsed CIDR allow-list protecting SCIM and sensitive admin/machine endpoints.
+/// Parsed CIDR allow-list protecting SCIM, sensitive machine endpoints and administrator routes.
 #[derive(Debug, Clone)]
 pub struct AllowList {
     entries: Vec<Cidr>,
@@ -127,7 +131,8 @@ impl AllowList {
         Self::parse(&raw).map(Some).map_err(|e| Error::string(&e))
     }
 
-    /// Whether `path` is covered by the admin/SCIM/machine IP allow-list.
+    /// Whether `path` is covered whoever calls it. Routes that need an administrator are covered
+    /// as well, by `Caller::require_admin`.
     #[must_use]
     pub fn protects(path: &str) -> bool {
         path == "/scim"
@@ -145,36 +150,22 @@ impl AllowList {
             || path.starts_with("/api/channels/email")
     }
 
-    /// Extracts the caller IP from `X-Forwarded-For`, `X-Real-IP`, or socket peer address.
-    #[must_use]
-    pub fn extract_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
-        if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-            && let Some(first) = xff.split(',').next().map(str::trim)
-            && let Ok(ip) = first.parse::<IpAddr>()
-        {
-            return Some(ip);
-        }
-        if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
-            && let Ok(ip) = real.trim().parse::<IpAddr>()
-        {
-            return Some(ip);
-        }
-        peer.map(|s| s.ip())
-    }
-
     /// Returns `true` when `ip` matches any configured CIDR entry.
     #[must_use]
     pub fn allows(&self, ip: IpAddr) -> bool {
         self.entries.iter().any(|c| c.contains(ip))
     }
 
-    /// Checks whether a request to `path` with `headers` and optional `peer` is permitted.
+    /// Whether the resolved client address is listed. An unknown address is not.
     #[must_use]
-    pub fn check(&self, path: &str, headers: &HeaderMap, peer: Option<SocketAddr>) -> bool {
-        if !Self::protects(path) {
-            return true;
-        }
-        Self::extract_ip(headers, peer).is_some_and(|ip| self.allows(ip))
+    pub fn admits(&self, client: Option<IpAddr>) -> bool {
+        client.is_some_and(|ip| self.allows(ip))
+    }
+
+    /// Whether a request to `path` from `client` is permitted.
+    #[must_use]
+    pub fn check(&self, path: &str, client: Option<IpAddr>) -> bool {
+        !Self::protects(path) || self.admits(client)
     }
 }
 
@@ -183,7 +174,6 @@ mod tests {
     use std::net::Ipv6Addr;
 
     use super::*;
-    use axum::http::HeaderValue;
 
     #[test]
     fn parses_ipv4_ipv6_and_rejects_malformed_entries() {
@@ -204,20 +194,15 @@ mod tests {
     #[test]
     fn protects_only_scim_and_sensitive_admin_machine_paths() {
         let list = AllowList::parse("10.10.0.0/16").unwrap();
-        let mut allowed = HeaderMap::new();
-        allowed.insert(
-            "x-forwarded-for",
-            HeaderValue::from_static("10.10.4.5, 172.16.0.1"),
-        );
-        let mut blocked = HeaderMap::new();
-        blocked.insert("x-forwarded-for", HeaderValue::from_static("203.0.113.9"));
+        let allowed = Some(IpAddr::V4(Ipv4Addr::new(10, 10, 4, 5)));
+        let blocked = Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)));
 
-        assert!(list.check("/scim/v2/Users", &allowed, None));
-        assert!(!list.check("/scim/v2/Users", &blocked, None));
-        assert!(!list.check("/api/audit", &HeaderMap::new(), None));
-        assert!(!list.check("/api/assets/sync", &blocked, None));
-        assert!(!list.check("/api/connectors", &blocked, None));
-        assert!(list.check("/api/me", &blocked, None));
-        assert!(list.check("/api/cases", &blocked, None));
+        assert!(list.check("/scim/v2/Users", allowed));
+        assert!(!list.check("/scim/v2/Users", blocked));
+        assert!(!list.check("/api/audit", None));
+        assert!(!list.check("/api/assets/sync", blocked));
+        assert!(!list.check("/api/connectors", blocked));
+        assert!(list.check("/api/me", blocked));
+        assert!(list.check("/api/cases", blocked));
     }
 }

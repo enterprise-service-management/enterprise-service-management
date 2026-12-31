@@ -4,7 +4,7 @@
 //! dispatch) comes from `axa::paseto` and `axa::oidc`. This module layers ESM's optional
 //! CIDR IP allow-list and the tenant-scoped `Caller` extractor (SCIM active check & rate limits).
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, net::IpAddr, sync::Arc};
 
 use authentication_verifier::{Claims, Policy, ReloadablePolicy, ReloadableVerifier, Verifier};
 use axa::{
@@ -24,6 +24,11 @@ use axum::{
 };
 
 use crate::ip_allowlist::AllowList;
+
+tokio::task_local! {
+    /// Whether the request being served came from outside the administrator allow-list.
+    static OUTSIDE_ALLOWLIST: bool;
+}
 
 /// The audience the shared authentication service puts in every token.
 pub const DEFAULT_AUDIENCE: &str = "main-x-service";
@@ -167,15 +172,15 @@ pub async fn middleware(
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    if let Some(allowlist) = &gate.allowlist {
-        let peer = request
-            .extensions()
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|c| c.0);
-        if !allowlist.check(path, request.headers(), peer) {
-            tracing::warn!(%path, "ip_allowlist_refused");
-            return Rejection(StatusCode::FORBIDDEN, "ip not allowed".into()).into_response();
-        }
+    // The address `axa` resolved from the connection and any `TRUSTED_PROXIES`.
+    let client = request.extensions().get::<IpAddr>().copied();
+    let outside = gate
+        .allowlist
+        .as_ref()
+        .is_some_and(|allowlist| !allowlist.admits(client));
+    if outside && AllowList::protects(path) {
+        tracing::warn!(%path, "ip_allowlist_refused");
+        return Rejection(StatusCode::FORBIDDEN, "ip not allowed".into()).into_response();
     }
     if gate.guard.config().is_public(path) {
         return next.run(request).await;
@@ -191,7 +196,7 @@ pub async fn middleware(
         return Rejection(StatusCode::FORBIDDEN, "forbidden".into()).into_response();
     }
     request.extensions_mut().insert(claims);
-    next.run(request).await
+    OUTSIDE_ALLOWLIST.scope(outside, next.run(request)).await
 }
 
 /// The caller, as handlers see them.
@@ -240,17 +245,20 @@ impl Caller {
         })
     }
 
-    /// Refuses anyone but an administrator.
+    /// Refuses anyone but an administrator, and an administrator outside the allow-list.
     ///
     /// # Errors
     ///
     /// `403`.
     pub fn require_admin(&self) -> axa::Result<()> {
-        if self.admin {
-            Ok(())
-        } else {
-            forbidden("administrators only")
+        if !self.admin {
+            return forbidden("administrators only");
         }
+        if OUTSIDE_ALLOWLIST.try_with(|outside| *outside) == Ok(true) {
+            tracing::warn!(subject = %self.sub, "ip_allowlist_refused");
+            return forbidden("ip not allowed");
+        }
+        Ok(())
     }
 
     /// Whether the caller works in `department`.

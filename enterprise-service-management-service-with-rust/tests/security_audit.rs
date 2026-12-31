@@ -1,0 +1,311 @@
+//! Regression tests for security and data findings of the 31 December 2026 audit.
+//! `#[ignore]`d like `main.rs`: they need `AXA_TEST_DB_URL`.
+
+// Each test is a story read top to bottom.
+#![allow(clippy::too_many_lines)]
+// Helpers for tests added later.
+#![allow(dead_code)]
+
+use axa::{
+    AppContext, Environment,
+    config::{Config, Defaults},
+};
+use axa_test::{paseto::TestKeys, postgres::TestDatabase};
+use axum_test::TestServer;
+use enterprise_service_management::{MIGRATOR, app};
+use serde_json::{Value, json};
+
+struct World {
+    server: TestServer,
+    database: TestDatabase,
+    keys: TestKeys,
+}
+
+fn context(environment: Environment, database: &TestDatabase, vars: &[(&str, &str)]) -> AppContext {
+    let defaults = Defaults {
+        database: "esm",
+        ..Defaults::default()
+    };
+    let config = Config::from_lookup(&Environment::Test, &defaults, |name| {
+        vars.iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| (*value).to_owned())
+    })
+    .unwrap();
+    AppContext::new(environment, database.pool.clone(), config)
+}
+
+async fn world() -> World {
+    world_in(Environment::Test).await
+}
+
+async fn world_in(environment: Environment) -> World {
+    let database = TestDatabase::new(&MIGRATOR).await.unwrap();
+    let ctx = context(environment, &database, &[]);
+    let keys = TestKeys::new();
+    let verifier = keys.verifier("authentication-service", "main-x-service");
+    let server = TestServer::new(app::router(&ctx, verifier).unwrap());
+    World {
+        server,
+        database,
+        keys,
+    }
+}
+
+impl World {
+    /// A bearer value for `sub` in `tenant`; `attrs` are `name=value`.
+    fn who(&self, sub: &str, tenant: &str, attrs: &[&str]) -> String {
+        let mut token = self
+            .keys
+            .token("authentication-service", "main-x-service")
+            .subject(sub);
+        let mut map = std::collections::BTreeMap::from([("tenant", vec![tenant])]);
+        map.entry("access").or_default().push("write");
+        for (name, value) in attrs.iter().filter_map(|a| a.split_once('=')) {
+            map.entry(name).or_default().push(value);
+        }
+        for (name, values) in map {
+            token = token.attr(name, values);
+        }
+        token.bearer()
+    }
+
+    async fn call(&self, method: &str, who: &str, path: &str, body: Value) -> (u16, Value) {
+        call(&self.server, method, who, path, body).await
+    }
+
+    async fn ok(&self, method: &str, who: &str, path: &str, body: Value) -> Value {
+        let (status, value) = self.call(method, who, path, body).await;
+        assert!(status < 300, "{method} {path}: {status} {value}");
+        value
+    }
+
+    /// Tenant `acme` with an open IT department, its administrator `boss`, its agent `ian`, and the
+    /// catalogue item `fault`.
+    async fn base(&self) -> (String, String) {
+        let admin = self.who("boss", "acme", &["access=admin", "dept=it"]);
+        let agent = self.who("ian", "acme", &["dept=it"]);
+        self.ok(
+            "POST",
+            &admin,
+            "/api/departments",
+            json!({"key": "it", "name": "IT"}),
+        )
+        .await;
+        self.ok(
+            "POST",
+            &admin,
+            "/api/catalogue",
+            json!({"key": "fault", "name": "Fault", "department": "it", "kind": "incident"}),
+        )
+        .await;
+        (admin, agent)
+    }
+
+    /// A restricted HR department with catalogue item `query`; returns its administrator and agent.
+    async fn restricted_hr(&self) -> (String, String) {
+        let admin = self.who("hana", "acme", &["access=admin", "dept=hr"]);
+        let agent = self.who("henry", "acme", &["dept=hr"]);
+        self.ok(
+            "POST",
+            &admin,
+            "/api/departments",
+            json!({"key": "hr", "name": "HR", "restricted": true}),
+        )
+        .await;
+        self.ok(
+            "POST",
+            &admin,
+            "/api/catalogue",
+            json!({"key": "query", "name": "Query", "department": "hr", "kind": "incident"}),
+        )
+        .await;
+        (admin, agent)
+    }
+
+    async fn raise(&self, who: &str, key: &str) -> String {
+        self.ok(
+            "POST",
+            who,
+            "/api/requests",
+            json!({"catalogue_key": key, "subject": "Subject"}),
+        )
+        .await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// One value, read as the tenant.
+    async fn read<T>(&self, tenant: &str, query: &'static str) -> T
+    where
+        T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
+    {
+        let mut tx = enterprise_service_management::db::begin(&self.database.pool, tenant)
+            .await
+            .unwrap();
+        sqlx::query_scalar(query).fetch_one(&mut *tx).await.unwrap()
+    }
+}
+
+async fn call(
+    server: &TestServer,
+    method: &str,
+    who: &str,
+    path: &str,
+    body: Value,
+) -> (u16, Value) {
+    let request = match method {
+        "GET" => server.get(path),
+        "PUT" => server.put(path),
+        "PATCH" => server.patch(path),
+        "DELETE" => server.delete(path),
+        _ => server.post(path),
+    }
+    .add_header("authorization", who);
+    let response = if matches!(method, "GET" | "DELETE") {
+        request.await
+    } else {
+        request.json(&body).await
+    };
+    (
+        response.status_code().as_u16(),
+        serde_json::from_str(&response.text()).unwrap_or(Value::Null),
+    )
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn text_file(content: &[u8]) -> Value {
+    json!({"filename": "note.txt", "content_type": "text/plain", "data_base64": b64(content)})
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_allow_list_judges_the_trusted_proxy_address_and_covers_admin_routes() {
+    use axum::extract::ConnectInfo;
+    use enterprise_service_management::{auth::Auth, ip_allowlist::AllowList};
+    use std::net::SocketAddr;
+
+    let w = world().await;
+    let (admin, _) = w.base().await;
+    // 192.0.2.1 is the one trusted proxy, such as the web UI's server.
+    let from = |peer: [u8; 4]| {
+        let verifier = w.keys.verifier("authentication-service", "main-x-service");
+        let ctx = context(
+            Environment::Test,
+            &w.database,
+            &[("TRUSTED_PROXIES", "192.0.2.1")],
+        );
+        let list = AllowList::parse("10.20.0.0/16").unwrap();
+        let app = app::router(&ctx, Auth::from(verifier).with_ip_allowlist(list))
+            .unwrap()
+            .layer(axum::Extension(ConnectInfo(SocketAddr::from((peer, 4000)))));
+        TestServer::new(app)
+    };
+    let outside = from([203, 0, 113, 9]);
+    let proxy = from([192, 0, 2, 1]);
+    let inside = from([10, 20, 0, 5]);
+    let status = async |server: &TestServer, path: &str, header: &str, value: &str| {
+        server
+            .get(path)
+            .add_header("authorization", &admin)
+            .add_header(
+                axum::http::HeaderName::from_bytes(header.as_bytes()).unwrap(),
+                axum::http::HeaderValue::from_str(value).unwrap(),
+            )
+            .await
+            .status_code()
+            .as_u16()
+    };
+
+    // A caller that is not a trusted proxy cannot name its own address.
+    for header in ["x-forwarded-for", "x-real-ip"] {
+        for path in ["/api/audit", "/api/config/export"] {
+            assert_eq!(
+                status(&outside, path, header, "10.20.1.1").await,
+                403,
+                "{header} {path}"
+            );
+        }
+    }
+    // The proxy appends what it saw: only the rightmost untrusted entry counts.
+    let forged = "10.20.1.1, 203.0.113.9";
+    assert_eq!(
+        status(&proxy, "/api/audit", "x-forwarded-for", forged).await,
+        403
+    );
+    assert_eq!(
+        status(&proxy, "/api/audit", "x-forwarded-for", "10.20.4.4").await,
+        200
+    );
+    assert_eq!(
+        status(&inside, "/api/config/export", "x-unused", "1").await,
+        200
+    );
+
+    // Every route that needs an administrator, not only the listed prefixes.
+    for (method, path, body) in [
+        ("GET", "/api/config/export", Value::Null),
+        (
+            "POST",
+            "/api/config/import",
+            json!({"bundle": {"schema_version": 1}}),
+        ),
+        ("GET", "/api/ai/policy", Value::Null),
+        ("PUT", "/api/ai/policy", json!({"enabled": false})),
+        ("GET", "/api/settings/semantic", Value::Null),
+        (
+            "PUT",
+            "/api/retention",
+            json!({"department": "it", "retention_days": 30}),
+        ),
+        ("POST", "/api/departments", json!({"key": "x", "name": "X"})),
+        (
+            "POST",
+            "/api/catalogue",
+            json!({"key": "x", "name": "X", "department": "it"}),
+        ),
+        ("DELETE", "/api/catalogue/fault", Value::Null),
+        ("PUT", "/api/languages", json!({"primary_language": "cy"})),
+        ("POST", "/api/starter-packs/it/apply", json!({})),
+    ] {
+        let (code, value) = call(&outside, method, &admin, path, body).await;
+        assert_eq!(code, 403, "{method} {path}: {value}");
+    }
+    // Nor does the administrator's right to write any department's configuration.
+    let olive = w.who("olive", "acme", &["access=admin"]);
+    for (path, body) in [
+        (
+            "/api/flows",
+            json!({"key": "f", "title": "F", "department": "it", "start_node": "a",
+            "nodes": [{"id": "a", "prompt": "p", "resolution": "r"}]}),
+        ),
+        (
+            "/api/runbooks",
+            json!({"key": "r", "title": "R", "department": "it",
+            "steps": [{"key": "do", "title": "Do", "department": "it"}]}),
+        ),
+        (
+            "/api/macros",
+            json!({"department": "it", "name": "M", "body": "B"}),
+        ),
+    ] {
+        let (code, value) = call(&outside, "POST", &olive, path, body.clone()).await;
+        assert_eq!(code, 403, "{path}: {value}");
+        let (code, value) = call(&inside, "POST", &olive, path, body).await;
+        assert!(code < 300, "{path}: {code} {value}");
+    }
+    // What needs no administrator stays open.
+    for path in ["/api/me", "/api/cases", "/api/catalogue"] {
+        assert_eq!(
+            call(&outside, "GET", &admin, path, Value::Null).await.0,
+            200,
+            "{path}"
+        );
+    }
+    w.database.close().await;
+}

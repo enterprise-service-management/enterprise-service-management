@@ -68,8 +68,8 @@ async fn save(
     caller: Caller,
     Json(input): Json<RunbookInput>,
 ) -> Result<Response> {
-    if !caller.admin && !caller.works_in(&input.department) {
-        return forbidden("only department staff or administrators may manage runbooks");
+    if !caller.works_in(&input.department) {
+        caller.require_admin()?;
     }
     if !valid_slug(&input.key) {
         return invalid(

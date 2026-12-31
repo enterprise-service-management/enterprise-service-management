@@ -92,9 +92,19 @@ Set `ESM_READS_PER_MINUTE` and `ESM_WRITES_PER_MINUTE` to positive integers on e
 to override the limits (§7.5a). On 429, wait at least the number of seconds in `Retry-After`.
 
 Set `ESM_ADMIN_IP_ALLOWLIST` to a comma-separated list of IPv4/IPv6 addresses or CIDR blocks to
-restrict `/scim/*`, `/api/audit*`, `/api/compliance/*`, `/api/federation/peers*`,
-`/api/connectors*`, `/api/webhooks*`, `/api/assets/sync`, and `/api/channels/email*` to trusted
-networks (returns `403` otherwise; invalid entries fail closed at startup; off when unset).
+restrict to trusted networks (`403` otherwise; invalid entries fail closed at startup; off when unset):
+
+- whoever calls them: `/scim/*`, `/api/audit*`, `/api/compliance/*`, `/api/federation/peers*`,
+  `/api/connectors*`, `/api/webhooks*`, `/api/assets/sync` and `/api/channels/email*`;
+- every operation that needs an administrator, wherever it is (configuration export and import, AI
+  policy, settings, retention and so on), including an administrator writing the flows, runbooks or
+  macros of a department they do not work in.
+
+The address judged is the connecting peer's. `X-Forwarded-For` counts only when that peer is listed
+in `TRUSTED_PROXIES` (comma-separated addresses or CIDR blocks), read from the right past further
+trusted proxies; `X-Real-IP` is never read. Behind the web UI or any reverse proxy, list the
+proxy's address in `TRUSTED_PROXIES`, or the proxy itself is what the allow-list judges. The web
+UI's server must then send the browser's address in `X-Forwarded-For`.
 
 Send one optional `Idempotency-Key` header (1–128 visible ASCII characters without spaces)
 on POST /api/requests, POST /api/channels/email, PATCH /api/cases/{id}, or POST to a case's
