@@ -1816,6 +1816,28 @@
         {:else}
           <p class="muted">No similar visible cases found.</p>
         {/if}
+        {#if triageData.semantic_enabled}
+          <h3>Similar wording</h3>
+          <p class="muted">
+            Cases whose words resemble this one. It compares words, not meaning:
+            a duplicate put differently is missed, and unrelated cases that
+            share common phrases can appear.
+          </p>
+          {#if triageData.semantic_duplicates.length > 0}
+            <ul>
+              {#each triageData.semantic_duplicates as duplicate (duplicate.id)}
+                <li>
+                  <a href="/cases/{duplicate.id}">
+                    Case {duplicate.number}: {duplicate.subject}
+                  </a>
+                  ({words(duplicate.status)}, {words(duplicate.priority)})
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="muted">No case with similar wording.</p>
+          {/if}
+        {/if}
       {/if}
     </div>
   </details>

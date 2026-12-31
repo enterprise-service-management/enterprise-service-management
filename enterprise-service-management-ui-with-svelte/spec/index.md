@@ -42,6 +42,8 @@ OpenID Connect session, so an unused tab must not defeat idle sign-out (the BFF 
 renewal).
 Attachments: the delete button is offered only to an administrator of the owning department, whoever uploaded the
 file, as the service decides.
+Similar cases: when the triage answer says `semantic_enabled`, its `semantic_duplicates` are listed as "Similar
+wording", with the note that words are compared, not meaning. `/admin/ai` calls the switch the same.
 AI assist: output the service marks `truncated` carries a warning that it is cut off; a refusal, such as an empty
 reply, shows as the page's error with no output. Each file shows its `scan_status` (`unscanned` as "not scanned for malware"); the page
 does not claim that every file was scanned.

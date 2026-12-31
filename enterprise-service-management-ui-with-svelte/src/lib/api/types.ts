@@ -516,6 +516,19 @@ export interface StatusNotice {
 }
 
 export interface TriageSuggestion {
+  /** Whether the tenant has similar-wording suggestions on. */
+  semantic_enabled: boolean;
+  /** Cases that share words with the text: wording, not meaning. */
+  semantic_duplicates: {
+    id: string;
+    number: number;
+    kind: string;
+    status: Status;
+    priority: Priority;
+    department: string;
+    subject: string;
+    similarity: number;
+  }[];
   suggested_catalogue: {
     key: string;
     name: string;

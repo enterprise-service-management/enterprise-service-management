@@ -797,6 +797,19 @@ http
               latest_public_note: "Issued standard laptop from stock.",
             },
           ],
+          semantic_enabled: true,
+          semantic_duplicates: [
+            {
+              id: resolvableId,
+              number: 4,
+              kind: "incident",
+              status: "in_progress",
+              priority: "normal",
+              department: "it",
+              subject: "Laptop for a new starter",
+              similarity: 0.61,
+            },
+          ],
         });
       }
       if (req.method === "PUT" && url.pathname.endsWith("/workaround")) {

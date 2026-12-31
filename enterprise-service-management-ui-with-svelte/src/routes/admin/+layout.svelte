@@ -17,7 +17,7 @@
     { href: "/admin/status", label: "Service status" },
     { href: "/admin/federation", label: "Federation" },
     { href: "/admin/connectors", label: "Connectors" },
-    { href: "/admin/ai", label: "AI & semantic" },
+    { href: "/admin/ai", label: "AI & similar wording" },
     { href: "/admin/webhooks", label: "Webhooks" },
   ];
 </script>

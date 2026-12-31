@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The case page now lists the service's `semantic_duplicates` under "Similar wording", saying that it compares words and not meaning, and `/admin/ai` names its switch the same way instead of "semantic". The matching itself is unchanged: it misses paraphrases and can match unrelated text. Tested against the mock service only.
+
 The case page warns when AI assist output is cut off (`truncated`). An empty reply shows as an error, using the service's own words. Both need the service change that returns `truncated` and refuses empty replies; tested against the mock service only, not with a model.
 
 The case page no longer says every attachment was scanned for malware, and shows an `unscanned` file as "not scanned for malware". This is the web UI part only: whether a file is recorded as `clean` without a scanner is decided by the service. A service that still does so will show `clean`.

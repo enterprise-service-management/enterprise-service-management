@@ -45,8 +45,8 @@
         body: { enabled: semanticEnabled },
       });
       saved = semanticEnabled
-        ? "Enabled local semantic duplicate detection."
-        : "Disabled local semantic duplicate detection.";
+        ? "Enabled similar-wording suggestions."
+        : "Disabled similar-wording suggestions.";
       await invalidateAll();
     } catch (e) {
       problem = messageOf(e);
@@ -84,9 +84,9 @@
   }
 </script>
 
-<h1>AI &amp; semantic settings</h1>
+<h1>AI &amp; similar-wording settings</h1>
 <p>
-  Control local duplicate detection and opt-in tenant-owned AI assistance
+  Control similar-wording suggestions and opt-in tenant-owned AI assistance
   (OQ-3). All external AI calls remain off by default, internal staff notes are
   never sent, and restricted departments stay excluded unless explicitly opted
   in.
@@ -95,19 +95,19 @@
 {#if saved}<p role="status">{saved}</p>{/if}
 
 <section class="card stack">
-  <h2>Local semantic duplicate detection</h2>
+  <h2>Similar wording</h2>
   <p class="muted">
-    Runs entirely inside this service and PostgreSQL using deterministic local
-    feature vectors (zero external API calls). Respects forced row-level
-    security and restricted departments.
+    Lists cases whose words resemble the one being looked at. It compares words,
+    not meaning. It runs inside this service and PostgreSQL, with no external
+    calls, and respects restricted departments.
   </p>
   <form onsubmit={saveSemantic} class="row">
     <label>
       <input type="checkbox" bind:checked={semanticEnabled} />
-      Enable local semantic duplicate-ticket detection
+      Suggest open and past cases with similar wording
     </label>
     <button type="submit" class="button" disabled={busy}>
-      Save semantic setting
+      Save wording setting
     </button>
   </form>
 </section>

@@ -1172,6 +1172,40 @@ test("an agent inspects local triage suggestions on a case", async ({
   await expect(
     page.getByText("Issued standard laptop from stock."),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Similar wording" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("compares words, not meaning", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Case 4: Laptop for a new starter" }),
+  ).toBeVisible();
+});
+
+test("no similar-wording list shows when the tenant has it off", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.route("**/api/proxy/api/cases/triage", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        semantic_enabled: false,
+        semantic_duplicates: [],
+      },
+    });
+  });
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("Similar cases & suggestions (local)").click();
+  await expect(
+    page.getByRole("heading", { name: "Similar visible cases" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Similar wording" }),
+  ).toHaveCount(0);
 });
 
 test("an agent applies a runbook, inserts an @mention, and drafts a KB article", async ({
@@ -1303,11 +1337,11 @@ test("an administrator configures opt-in AI policy and local semantic deduplicat
   await signIn(page);
   await page.goto("/admin/ai");
   await page
-    .getByLabel("Enable local semantic duplicate-ticket detection")
+    .getByLabel("Suggest open and past cases with similar wording")
     .check();
-  await page.getByRole("button", { name: "Save semantic setting" }).click();
+  await page.getByRole("button", { name: "Save wording setting" }).click();
   await expect(
-    page.getByText("Enabled local semantic duplicate detection."),
+    page.getByText("Enabled similar-wording suggestions."),
   ).toBeVisible();
 
   await page.getByLabel("Enable tenant-owned AI assistance").check();

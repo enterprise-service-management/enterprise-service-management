@@ -8,7 +8,7 @@ export const load: PageLoad = async ({ fetch }) => {
     read<{ enabled: boolean }>(fetch, "/settings/semantic"),
   ]);
   return {
-    title: "AI & semantic settings",
+    title: "AI & similar-wording settings",
     policy,
     semanticEnabled: Boolean(semantic.enabled),
   };
