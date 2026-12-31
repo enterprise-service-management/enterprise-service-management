@@ -34,5 +34,15 @@ for name in $settings; do
     grep -qw "$name" README.md || missing "README.md does not describe $name"
 done
 
+# CI builds the images and starts the kits, and builds with the oldest Rust the crates claim to support.
+ci=.github/workflows/ci.yml
+grep -q 'make test-deploy' "$ci" || missing "CI does not build the images (make test-deploy)"
+msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' "$S/Cargo.toml")
+grep -qF "cargo +$msrv check --locked" "$ci" || missing "CI does not check the minimum supported Rust, $msrv"
+# A gate must not quietly update the lock file.
+if grep -oE 'cargo (clippy|test|build|check)( --[a-z-]+)*' Makefile | grep -vq -- ' --locked'; then
+    missing "the Makefile runs cargo without --locked"
+fi
+
 [ "$status" = 0 ] && echo "PASS: documents"
 exit "$status"

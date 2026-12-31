@@ -34,6 +34,32 @@ jobs:
         env:
           ESM_DRILL_CLIENT: ci
           AXA_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/postgres
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: enterprise-service-management-service-with-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The rust-version of Cargo.toml. `+` overrides rust-toolchain.toml.
+      - run: rustup toolchain install 1.99 --profile minimal
+      - run: cargo +1.99 check --locked --workspace --all-targets
+  deploy:
+    # Images, documents and the deployment kits. 26.04 has Podman 5, which the Quadlet kit needs.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test-docs
+      - run: sudo apt-get update && sudo apt-get install -y podman podman-compose
+      - run: make test-deploy
+        env:
+          PODMAN_COMPOSE_PROVIDER: podman-compose
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 30

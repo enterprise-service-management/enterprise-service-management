@@ -20,8 +20,8 @@ test-deploy: images
 	scripts/test-deploy compose
 	scripts/test-deploy kits
 test-service: db
-	cd $(SERVICE) && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && $(DRILL_ENV) cargo test --workspace -- --include-ignored
+	cd $(SERVICE) && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && $(DRILL_ENV) cargo test --locked --workspace -- --include-ignored
 test-recovery: db
-	cd $(SERVICE) && $(DRILL_ENV) cargo test --test main -- --ignored --exact recovery_drill
+	cd $(SERVICE) && $(DRILL_ENV) cargo test --locked --test main -- --ignored --exact recovery_drill
 test-ui:
 	cd $(UI) && pnpm install --frozen-lockfile && pnpm run lint && pnpm run check && pnpm run test && pnpm run build && pnpm run test:e2e

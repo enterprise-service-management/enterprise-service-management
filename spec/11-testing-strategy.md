@@ -35,7 +35,10 @@
   shaped like Entra's.
   `scripts/test-docs` checks that the API surface (§9) lists every path of the OpenAPI document, that access control
   (§7.2) names every route that takes no bearer token, that `RECOVERY.md` covers the secret key, and that the README describes
-  every `ESM_` setting the source names. The Quadlet units are turned
+  every `ESM_` setting the source names. It also checks that CI builds the images and checks the minimum supported
+  Rust, and that the Makefile passes `--locked` to Cargo.
+- **CI.** Also builds the images and runs `make test-deploy` with Podman, and runs `cargo check` with the `rust-version`
+  of the crates. The Quadlet units are turned
   into commands by Quadlet's generator and the Helm chart is rendered and run with Podman; neither systemd nor a
   Kubernetes cluster is exercised.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,
