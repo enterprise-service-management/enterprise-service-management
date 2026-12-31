@@ -464,7 +464,8 @@ async fn remove(
     Path(id): Path<String>,
 ) -> Result<Response> {
     let id = parse_id(&id)?;
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // The retention lock: a hold cannot be placed while the file is being removed.
+    let mut tx = db::begin_retention(&ctx.db, &caller.tenant).await?;
     let row: Option<StoredAttachment> = sqlx::query_as(
         "SELECT case_id, article_id, filename, content_type, scan_status, content, uploaded_by, sha256 \
          FROM attachments WHERE id = $1 FOR UPDATE",
@@ -476,12 +477,15 @@ async fn remove(
         return Err(Error::NotFound);
     };
     if let Some(case_id) = row.case_id {
-        let (_, access) = cases::load(&mut tx, &caller, case_id, false).await?;
+        let (found, access) = cases::load(&mut tx, &caller, case_id, false).await?;
         let can_delete = (access == Access::Agent && caller.admin) || row.uploaded_by == caller.sub;
         if !can_delete {
             return forbidden(
                 "only the uploader or an owning-department administrator may delete attachments",
             );
+        }
+        if found["legal_hold"] == true {
+            return invalid("the case is under legal hold, so its files are kept");
         }
     } else if let Some(article_id) = row.article_id {
         article_access(&mut tx, &caller, article_id, true).await?;

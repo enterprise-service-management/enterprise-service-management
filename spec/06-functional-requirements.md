@@ -112,7 +112,7 @@ Delivery state is in [§14](14-implementation-status.md).
   Entries show a timestamp, event and case number linked to the usual case view. No subject, comment,
   task title or form data appears. Marking an entry read affects only the caller and is idempotent.
 - **6.15 Case retention.** Only an administrator who also works in the owning department can set
-  its retention period, place or release a legal hold, or explicitly erase a case. A hold can be
+  its retention period, place or release a legal hold, or explicitly erase a case. A hold keeps the case's files: none can be deleted (`422`) until it is released. A hold can be
   placed at any stage. It blocks manual and scheduled erasure of that case and preserves its links
   by also blocking erasure of directly linked cases. A pending outbound email blocks erasure.
   Only closed, rejected and cancelled cases can be erased. Resolved cases can still reopen.

@@ -749,3 +749,39 @@ async fn a_subject_export_does_not_count_the_cases_it_may_not_show() {
     assert!(!log.contains("omitted_restricted_cases"), "{log}");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_legal_hold_keeps_the_files_of_a_case() {
+    let w = world().await;
+    let (admin, agent) = w.base().await;
+    let id = w.raise(&agent, "fault").await;
+    let file = w
+        .ok(
+            "POST",
+            &agent,
+            &format!("/api/cases/{id}/attachments"),
+            text_file(b"evidence"),
+        )
+        .await;
+    let file = format!("/api/attachments/{}", file["id"].as_str().unwrap());
+    let hold = format!("/api/cases/{id}/legal-hold");
+    w.ok("PUT", &admin, &hold, json!({"legal_hold": true}))
+        .await;
+
+    let (status, value) = w.call("DELETE", &admin, &file, Value::Null).await;
+    assert_eq!(status, 422, "{value}");
+    assert_eq!(
+        w.server
+            .get(&file)
+            .add_header("authorization", &admin)
+            .await
+            .status_code(),
+        200
+    );
+
+    w.ok("PUT", &admin, &hold, json!({"legal_hold": false}))
+        .await;
+    assert_eq!(w.call("DELETE", &admin, &file, Value::Null).await.0, 204);
+    w.database.close().await;
+}
