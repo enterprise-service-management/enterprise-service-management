@@ -97,8 +97,6 @@ struct Command {
     text: String,
     #[serde(default)]
     user_id: String,
-    #[serde(default)]
-    user_name: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -156,7 +154,7 @@ async fn slack(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
     }
     let command: Command = serde_urlencoded::from_bytes(&body).map_err(Error::wrap)?;
     let mut tx = db::begin(&ctx.db, &tenant).await?;
-    let requester = slack_requester(&mut tx, &command.user_id, &command.user_name).await?;
+    let requester = chat_requester(&mut tx, "slack", &[&command.user_id]).await?;
     let text = match parse_slack_command(&command.text) {
         SlackAction::Create { key, subject } => {
             let req = cases::Request {
@@ -214,23 +212,27 @@ async fn slack(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
     format::json(json!({"response_type": "ephemeral", "text": text}))
 }
 
-async fn slack_requester(tx: &mut db::Tx, user_id: &str, user_name: &str) -> Result<String> {
-    if !user_name.trim().is_empty() {
-        let matched: Option<String> =
-            sqlx::query_scalar("SELECT user_name FROM users WHERE user_name = $1 AND active")
-                .bind(user_name.trim())
-                .fetch_optional(&mut **tx)
-                .await?;
-        if let Some(u) = matched {
-            return Ok(u);
+/// Who a chat command is from: the one active person whose `externalId` is one of the platform's
+/// ids for the sender. A display name or handle is the sender's to choose, so it identifies no one;
+/// an unmatched sender is `<channel>:<id>`.
+async fn chat_requester(tx: &mut db::Tx, channel: &str, ids: &[&str]) -> Result<String> {
+    let ids: Vec<&str> = ids
+        .iter()
+        .map(|id| id.trim())
+        .filter(|id| !id.is_empty())
+        .collect();
+    for id in &ids {
+        let matched: Vec<String> = sqlx::query_scalar(
+            "SELECT user_name FROM users WHERE external_id = $1 AND active LIMIT 2",
+        )
+        .bind(*id)
+        .fetch_all(&mut **tx)
+        .await?;
+        if let [user_name] = matched.as_slice() {
+            return Ok(user_name.clone());
         }
     }
-    let id = user_id.trim();
-    Ok(if id.is_empty() {
-        "slack:unknown".to_owned()
-    } else {
-        format!("slack:{id}")
-    })
+    Ok(format!("{channel}:{}", ids.last().unwrap_or(&"unknown")))
 }
 
 /// Verifies Microsoft Teams outgoing webhook `Authorization: HMAC <base64>` signature over `body`.
@@ -270,8 +272,9 @@ fn strip_teams_mentions(raw: &str) -> String {
 struct TeamsFrom {
     #[serde(default)]
     id: String,
-    #[serde(default)]
-    name: String,
+    /// The sender's Microsoft Entra object id.
+    #[serde(default, rename = "aadObjectId")]
+    aad_object_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -304,10 +307,11 @@ async fn teams(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
     let cleaned = strip_teams_mentions(&activity.text);
     let from = activity.from.unwrap_or(TeamsFrom {
         id: String::new(),
-        name: String::new(),
+        aad_object_id: None,
     });
     let mut tx = db::begin(&ctx.db, &tenant).await?;
-    let requester = teams_requester(&mut tx, &from.id, &from.name).await?;
+    let object_id = from.aad_object_id.as_deref().unwrap_or_default();
+    let requester = chat_requester(&mut tx, "teams", &[object_id, &from.id]).await?;
     let (title, summary) = run_channel_command(&mut tx, &requester, "chat", &cleaned).await?;
     tx.commit().await?;
     format::json(json!({
@@ -326,26 +330,6 @@ async fn teams(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
             }
         }]
     }))
-}
-
-async fn teams_requester(tx: &mut db::Tx, user_id: &str, user_name: &str) -> Result<String> {
-    if !user_name.trim().is_empty() {
-        let matched: Option<String> = sqlx::query_scalar(
-            "SELECT user_name FROM users WHERE (user_name = $1 OR display_name = $1) AND active LIMIT 1",
-        )
-        .bind(user_name.trim())
-        .fetch_optional(&mut **tx)
-        .await?;
-        if let Some(u) = matched {
-            return Ok(u);
-        }
-    }
-    let id = user_id.trim();
-    Ok(if id.is_empty() {
-        "teams:unknown".to_owned()
-    } else {
-        format!("teams:{id}")
-    })
 }
 
 async fn run_channel_command(

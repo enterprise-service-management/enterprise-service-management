@@ -9,7 +9,10 @@ Delivery state is in [§14](14-implementation-status.md).
   cannot be deleted and must be marked inactive instead.
 - **6.2 Self-service.** A plain-language question returns matching articles and catalogue items. The asker says whether
   it helped. The question text is not stored.
-- **6.3 Case management.** Portal, email (parsed or raw mail from a machine peer) and Slack slash command intake. Routing
+- **6.3 Case management.** Portal, email (parsed or raw mail from a machine peer), Slack slash command and Teams outgoing
+  webhook intake. A chat sender is a provisioned person only when exactly one active user's SCIM `externalId` is the
+  platform's id for them (the Slack `user_id`; the Teams `aadObjectId`, else `from.id`). Display names and handles
+  are never matched; an unmatched sender is recorded as `slack:<id>` or `teams:<id>`. Routing
   rules choose queue and priority; the first match wins. Lists are ordered by priority, then resolution target.
   The list is read in pages of up to 200 (`limit`, `offset`); a case that changes priority between two pages may be
   seen twice or missed.

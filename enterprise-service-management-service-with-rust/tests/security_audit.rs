@@ -461,3 +461,103 @@ async fn another_department_cannot_replace_a_runbook_or_guided_flow() {
         .await;
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn chat_callers_are_matched_by_platform_id_and_never_by_name() {
+    use hmac::{Hmac, KeyInit, Mac};
+    use std::fmt::Write as _;
+
+    // No other test in this binary reads these.
+    unsafe {
+        std::env::set_var("ESM_TEAMS_SIGNING_SECRET", b64(b"teams-shared-key"));
+        std::env::set_var("ESM_TEAMS_TENANT", "acme");
+        std::env::set_var("ESM_SLACK_SIGNING_SECRET", "slack-secret");
+        std::env::set_var("ESM_SLACK_TENANT", "acme");
+    }
+    let w = world().await;
+    let (admin, _) = w.base().await;
+    w.ok(
+        "POST",
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "vera", "displayName": "Vera Victim", "externalId": "aad-vera"}),
+    )
+    .await;
+    w.ok(
+        "POST",
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "sid", "externalId": "U0SID"}),
+    )
+    .await;
+
+    let teams = async |subject: &str, from: Value| {
+        let body = json!({"text": format!("create fault {subject}"), "from": from}).to_string();
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(b"teams-shared-key").unwrap();
+        mac.update(body.as_bytes());
+        let signature = b64(&mac.finalize().into_bytes());
+        let response = w
+            .server
+            .post("/api/channels/teams/command")
+            .add_header("authorization", format!("HMAC {signature}"))
+            .text(body)
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+    };
+    let slack = async |subject: &str, user_id: &str, user_name: &str| {
+        let body = format!("text=create+fault+{subject}&user_id={user_id}&user_name={user_name}");
+        let now = jiff::Timestamp::now().as_second().to_string();
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(b"slack-secret").unwrap();
+        mac.update(format!("v0:{now}:{body}").as_bytes());
+        let signature: String =
+            mac.finalize()
+                .into_bytes()
+                .iter()
+                .fold(String::new(), |mut hex, byte| {
+                    write!(hex, "{byte:02x}").unwrap();
+                    hex
+                });
+        let response = w
+            .server
+            .post("/api/channels/slack/command")
+            .add_header("x-slack-request-timestamp", now)
+            .add_header("x-slack-signature", format!("v0={signature}"))
+            .text(body)
+            .await;
+        assert_eq!(response.status_code(), 200, "{}", response.text());
+    };
+    teams(
+        "ByDisplayName",
+        json!({"id": "29:mallory", "name": "Vera Victim"}),
+    )
+    .await;
+    teams("ByUserName", json!({"id": "29:mallory", "name": "vera"})).await;
+    teams(
+        "ByObjectId",
+        json!({"id": "29:vera", "aadObjectId": "aad-vera", "name": "V"}),
+    )
+    .await;
+    slack("SlackByName", "U0MALLORY", "vera").await;
+    slack("SlackById", "U0SID", "anything").await;
+
+    for (subject, expected) in [
+        ("ByDisplayName", "teams:29:mallory"),
+        ("ByUserName", "teams:29:mallory"),
+        ("ByObjectId", "vera"),
+        ("SlackByName", "slack:U0MALLORY"),
+        ("SlackById", "sid"),
+    ] {
+        let mut tx = enterprise_service_management::db::begin(&w.database.pool, "acme")
+            .await
+            .unwrap();
+        let requester: String =
+            sqlx::query_scalar("SELECT requester FROM cases WHERE subject = $1")
+                .bind(subject)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(requester, expected, "{subject}");
+    }
+    w.database.close().await;
+}

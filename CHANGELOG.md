@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**Changing a chat display name no longer makes you someone else.** Slack and Teams commands are matched to a person only by a platform id against the SCIM `externalId` (Slack `user_id`; Teams `aadObjectId`, else `from.id`), never by user name or display name. **Deployments whose `externalId` holds no chat id now record those requests as `slack:<id>` or `teams:<id>`**: with Microsoft Entra ID mapping `objectId` to `externalId`, Teams matches and Slack does not. Tested with signed requests made by the test, not against Slack or Teams.
+
 **One department can no longer take over another's runbook or guided flow.** Saving a key that another department holds is `403` unless the caller works in that department or is an administrator.
 
 **A very long guided flow can no longer stop the service.** A flow has at most 200 nodes (`422` beyond), and the cycle check no longer recurses. Flows already stored with more nodes are still served, and cannot be saved again until shortened. The web editor does not state the limit.
