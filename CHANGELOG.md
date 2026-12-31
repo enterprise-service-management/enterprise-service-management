@@ -94,6 +94,8 @@ Fixed "Open chat case" on the portal, which the service always refused (422): th
 
 **The administrator IP allow-list can no longer be passed by a header.** `ESM_ADMIN_IP_ALLOWLIST` now judges the connecting peer, or the address a `TRUSTED_PROXIES` peer vouches for in `X-Forwarded-For`; `X-Real-IP` is no longer read. It now also covers every operation that needs an administrator, including configuration export and import, AI policy, settings and retention, and an administrator writing another department's flows, runbooks or macros. **Deployments behind a proxy must set `TRUSTED_PROXIES`**, and the web UI's server must send the browser's address, or administrators are refused. The deployment kits do not set it, and no live proxy was tested.
 
+Added `GET /api/cases?assigned=true`, the cases whose assignee is the caller (service side of audit P1-13). The web UI change is separate.
+
 Fixed one unreadable federation secret stopping every partner delivery in the batch (audit P2 list, item 3). That delivery now fails on its own. The same item cites webhooks: a webhook secret that cannot be opened already failed only its own event, so nothing changed there.
 
 Fixed a webhook event being dropped without a trace after ten attempts (audit P2 list, item 2). The last failure is now audited as `webhook.delivery_failed`. Events abandoned before this are not listed, nothing in the web UI shows the entry beside the webhook, and there is no route to send the event again.

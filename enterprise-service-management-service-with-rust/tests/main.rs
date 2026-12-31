@@ -1161,6 +1161,34 @@ async fn audit_fix_a_secret_that_cannot_be_opened_does_not_abort_the_batch() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_the_case_list_filters_by_assignee() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let mine = it_case(&w, "first", json!({})).await;
+    it_case(&w, "second", json!({})).await;
+    let assign = json!({"assignee": "ian"});
+    let path = format!("/api/cases/{mine}");
+    assert_eq!(send_json(&w, "PATCH", &it, &path, assign).await.0, 200);
+    let ids = |rows: Value| -> Vec<Value> {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].clone())
+            .collect()
+    };
+    assert_eq!(
+        ids(w.get(&it, "/api/cases?assigned=true").await.1),
+        [json!(mine)]
+    );
+    assert_eq!(ids(w.get(&it, "/api/cases").await.1).len(), 2);
+    let other = w.who("ivy", "acme", &["dept=it"]);
+    assert!(ids(w.get(&other, "/api/cases?assigned=true").await.1).is_empty());
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;

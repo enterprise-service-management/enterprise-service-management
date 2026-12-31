@@ -1021,6 +1021,13 @@
             "schema": { "type": "boolean", "default": false },
             "description": "Only cases you requested."
           },
+          {
+            "name": "assigned",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "boolean", "default": false },
+            "description": "Only cases you are the assignee of."
+          },
           { "$ref": "#/components/parameters/Limit" },
           { "$ref": "#/components/parameters/Offset" }
         ],

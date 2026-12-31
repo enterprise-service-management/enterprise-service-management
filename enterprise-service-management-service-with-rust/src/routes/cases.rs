@@ -595,6 +595,8 @@ struct Filter {
     kind: Option<String>,
     #[serde(default)]
     mine: bool,
+    #[serde(default)]
+    assigned: bool,
     limit: Option<u32>,
     #[serde(default)]
     offset: u32,
@@ -624,6 +626,7 @@ async fn list(
              JOIN departments td ON td.id = t.department_id WHERE t.case_id = c.id AND $2::jsonb ? td.key)) \
            AND ($4::text IS NULL OR c.status = $4) AND ($5::text IS NULL OR c.queue = $5) \
            AND ($6::text IS NULL OR c.kind = $6) AND (NOT $7 OR c.requester = $1) \
+           AND (NOT $10 OR c.assignee = $1) \
          ORDER BY array_position(ARRAY['urgent','high','normal','low'], c.priority), c.resolve_due NULLS LAST, c.number \
          LIMIT $8 OFFSET $9",
     )
@@ -636,6 +639,7 @@ async fn list(
     .bind(filter.mine)
     .bind(limit)
     .bind(offset)
+    .bind(filter.assigned)
     .fetch_all(&mut *tx)
     .await?;
     format::json(rows)
