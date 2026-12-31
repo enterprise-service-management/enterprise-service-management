@@ -12,7 +12,8 @@
   let thanked = $state(false);
   let problem = $state<string | null>(null);
   let busy = $state(false);
-  let transcript = $state<{ role: "user" | "assistant"; text: string }[]>([]);
+  // The service's `ChatTurn`: it refuses other names.
+  let transcript = $state<{ sender: "user" | "assistant"; text: string }[]>([]);
   let handoffKey = $state("");
   let handoffCreated = $state<{ id: string; number: number } | null>(null);
   const keys = submissionKeys();
@@ -43,8 +44,8 @@
           : "No matching articles or services found.";
       transcript = [
         ...transcript,
-        { role: "user", text },
-        { role: "assistant", text: summary },
+        { sender: "user", text },
+        { sender: "assistant", text: summary },
       ];
       if (!handoffKey) {
         handoffKey = res.catalogue[0]?.key ?? data.items[0]?.key ?? "";
@@ -63,11 +64,12 @@
     problem = null;
     try {
       const firstUser =
-        transcript.find((t) => t.role === "user")?.text ?? "Chat request";
+        transcript.find((t) => t.sender === "user")?.text ?? "Chat request";
       const body = {
         catalogue_key: handoffKey,
         subject: firstUser.slice(0, 120),
-        transcript,
+        // The service takes 1 to 100 turns.
+        messages: transcript.slice(-100),
       };
       handoffCreated = await api<{ id: string; number: number }>(
         "/channels/chat/handoff",

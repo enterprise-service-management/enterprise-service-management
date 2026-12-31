@@ -2,7 +2,8 @@
 
 The request and case forms reuse the same idempotency key on unchanged retries of submissions,
 updates, comments and task decisions. Keys are held only in the current page. The proxy relays
-Retry-After and Idempotent-Replayed. Signed-in users can open a role-filtered `Ctrl+K` / `Cmd+K`
+Retry-After and Idempotent-Replayed. The portal's chat hand-off sends `messages` of `{sender, text}` (the latest
+100), as the service requires. Signed-in users can open a role-filtered `Ctrl+K` / `Cmd+K`
 command palette (using Lily's `Command` component) from the top bar.
 
 ## Built

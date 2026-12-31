@@ -1142,6 +1142,7 @@ test("an administrator authors and publishes a guided troubleshooting flow", asy
 
 test("an employee hands off a portal assistant conversation to a chat case", async ({
   page,
+  request,
 }) => {
   await signIn(page);
   await page.goto("/");
@@ -1154,6 +1155,24 @@ test("an employee hands off a portal assistant conversation to a chat case", asy
   ).toBeVisible();
   await page.getByRole("button", { name: "Open chat case" }).click();
   await expect(page.getByText("Conversation handed off to")).toBeVisible();
+  // The service requires `messages` of `{sender, text}` and refuses other names.
+  const seen = (await (await request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: unknown;
+  }[];
+  expect(
+    seen.filter((s) => s.path === "/api/channels/chat/handoff").at(-1)?.body,
+  ).toEqual({
+    catalogue_key: "starter",
+    subject: "Need help resetting my account password",
+    messages: [
+      { sender: "user", text: "Need help resetting my account password" },
+      {
+        sender: "assistant",
+        text: "Suggested 1 article(s) and 0 service(s).",
+      },
+    ],
+  });
 });
 
 test("cases can be viewed on an accessible kanban board by status", async ({
