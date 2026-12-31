@@ -630,6 +630,30 @@ async fn call_ocr_sidecar(
         .ok_or_else(|| "OCR sidecar did not return a text field".to_owned())
 }
 
+/// A PDF's own text; the sidecar's when that text holds none of the fields, as for a scan that
+/// carries only a stamp.
+async fn read_pdf(
+    filename: &str,
+    content_type: &str,
+    data_base64: &str,
+    bytes: Vec<u8>,
+    production: bool,
+) -> Result<(&'static str, String)> {
+    let own = tokio::task::spawn_blocking(move || extract::extract_pdf_text(&bytes))
+        .await
+        .map_err(Error::wrap)?;
+    let Some(url) = ocr_url().filter(|_| extract::extract(&own).is_empty()) else {
+        return Ok(("pdf", own));
+    };
+    match read_with_ocr(&url, production, filename, content_type, data_base64).await {
+        Ok(text) if !text.trim().is_empty() => Ok(("ocr", text)),
+        Ok(_) => Ok(("pdf", own)),
+        // A sidecar failure loses nothing when the document had text of its own.
+        Err(_) if !own.is_empty() => Ok(("pdf", own)),
+        Err(error) => Err(error),
+    }
+}
+
 async fn extract_uploaded_text(
     filename: &str,
     content_type: &str,
@@ -651,14 +675,7 @@ async fn extract_uploaded_text(
             if !bytes.starts_with(b"%PDF-") {
                 return invalid("PDF upload must start with %PDF- header");
             }
-            let extracted = extract::extract_pdf_text(&bytes);
-            match ocr_url() {
-                Some(url) if extracted.trim().is_empty() => {
-                    let text = read_with_ocr(&url, production, filename, content_type, data_base64);
-                    Ok(("ocr", text.await?))
-                }
-                _ => Ok(("pdf", extracted)),
-            }
+            read_pdf(filename, content_type, data_base64, bytes, production).await
         }
         "image/png" | "image/jpeg" | "image/webp" => {
             let Some(url) = ocr_url() else {

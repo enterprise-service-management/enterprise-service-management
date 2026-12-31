@@ -11,6 +11,7 @@ repository.workspace = true
 
 [dependencies]
 mail-parser = "1.1.2"
+lopdf = { version = "0.48", default-features = false }
 jiff = { version = "1", features = ["serde"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

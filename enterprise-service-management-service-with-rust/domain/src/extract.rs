@@ -5,6 +5,7 @@
 
 use std::sync::LazyLock;
 
+use lopdf::{Document, LoadOptions};
 use regex::Regex;
 use serde::Serialize;
 
@@ -38,11 +39,57 @@ static PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 /// The longest text read.
 pub const MAX_TEXT: usize = 100_000;
 
-/// Extracts literal text strings (`(...)`) from uncompressed PDF text blocks (`BT ... ET`),
-/// joining text objects with newlines so line-based extractors can read invoice/HR fields
-/// without requiring an external OCR service.
+/// The most bytes any one compressed stream of a PDF may unpack to.
+const MAX_STREAM: usize = 1024 * 1024;
+/// The most streams a PDF may hold, which with [`MAX_STREAM`] bounds what unpacking can cost.
+const MAX_STREAMS: usize = 512;
+/// The most pages read.
+const MAX_PAGES: usize = 50;
+
+/// The text of a PDF's pages, compressed or not. A file in which no page can be found is read for
+/// literal strings instead. The input is untrusted: unpacking, pages and text are bounded, and a
+/// document over the stream limit, or one the parser cannot survive, yields nothing.
 #[must_use]
 pub fn extract_pdf_text(bytes: &[u8]) -> String {
+    let streams = bytes.windows(9).filter(|w| w == b"endstream");
+    if streams.take(MAX_STREAMS + 1).count() > MAX_STREAMS {
+        return String::new();
+    }
+    match std::panic::catch_unwind(|| page_text(bytes)) {
+        Ok(Some(text)) => text,
+        Ok(None) => literal_strings(bytes),
+        Err(_) => String::new(),
+    }
+}
+
+/// `None` when no page can be found.
+fn page_text(bytes: &[u8]) -> Option<String> {
+    let options = LoadOptions::with_max_decompressed_size(MAX_STREAM);
+    let document = Document::load_mem_with_options(bytes, options).ok()?;
+    let pages = document.get_pages();
+    if pages.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    for number in pages.keys().take(MAX_PAGES) {
+        for chunk in document
+            .extract_text_chunks_with_limit(&[*number], MAX_STREAM)
+            .into_iter()
+            .flatten()
+        {
+            text.push_str(&chunk);
+        }
+        text.push('\n');
+        if text.len() >= MAX_TEXT {
+            text.truncate(text.floor_char_boundary(MAX_TEXT));
+            break;
+        }
+    }
+    Some(text.trim().to_owned())
+}
+
+/// The literal strings (`(...)`) of uncompressed PDF text, one to a line.
+fn literal_strings(bytes: &[u8]) -> String {
     let mut lines = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
@@ -136,5 +183,14 @@ mod tests {
         assert_eq!(value("invoice_number"), Some("INV-9910"));
         assert_eq!(value("invoice_date"), Some("2027-02-14"));
         assert_eq!(value("total"), Some("GBP 450.00"));
+    }
+
+    #[test]
+    fn a_hostile_pdf_yields_nothing_and_does_not_crash() {
+        let mut nested = b"%PDF-1.5\n1 0 obj\n".to_vec();
+        nested.extend(std::iter::repeat_n(b'[', 200_000));
+        assert_eq!(extract_pdf_text(&nested), "");
+        let streams = b"(Total: 1.00) endstream\n".repeat(MAX_STREAMS + 1);
+        assert_eq!(extract_pdf_text(&streams), "");
     }
 }

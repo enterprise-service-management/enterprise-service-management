@@ -1239,3 +1239,31 @@ async fn a_file_no_scanner_has_seen_is_recorded_as_unscanned() {
     assert_eq!(audited, "unscanned");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn fields_are_read_from_a_compressed_pdf_and_a_stamped_scan_goes_to_ocr() {
+    let _turn = OCR.lock().await;
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let path = "/api/documents/extract/upload";
+    unsafe { std::env::remove_var("ESM_OCR_URL") };
+    let invoice = include_bytes!("fixtures/compressed-invoice.pdf");
+    let value = w
+        .ok("POST", &agent, path, upload("application/pdf", invoice))
+        .await;
+    assert_eq!(value["source"], "pdf");
+    assert_eq!(field(&value, "invoice_number"), Some("INV-5521"), "{value}");
+    assert_eq!(field(&value, "total"), Some("GBP 150.00"), "{value}");
+
+    // A scan whose only text is a stamp has no fields of its own, so it goes to the sidecar.
+    unsafe { std::env::set_var("ESM_OCR_URL", ocr_sidecar().await) };
+    let stamped = include_bytes!("fixtures/stamp-only.pdf");
+    let value = w
+        .ok("POST", &agent, path, upload("application/pdf", stamped))
+        .await;
+    assert_eq!(value["source"], "ocr", "{value}");
+    assert_eq!(field(&value, "invoice_number"), Some("INV-OCR-1"));
+    unsafe { std::env::remove_var("ESM_OCR_URL") };
+    w.database.close().await;
+}
