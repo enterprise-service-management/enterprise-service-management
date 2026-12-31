@@ -164,3 +164,6 @@ Delivery state is in [§14](14-implementation-status.md).
   item needs is missing) opens nothing, is switched off and is audited as `schedule.failed` with the reason;
   an administrator removes it and adds it again. A fault that may pass, such as a database error, leaves it
   on for the next sweep.
+- **6.18 Intake that answers with its refusal.** The MCP `create_case` tool and the Slack and Teams
+  `create` commands reply with an explanation when a case cannot be opened. They open the whole case, with
+  its tasks and audit entry, or nothing.

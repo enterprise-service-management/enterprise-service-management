@@ -164,7 +164,7 @@ async fn slack(State(ctx): State<AppContext>, headers: HeaderMap, body: Bytes) -
                 form: Map::new(),
                 language: None,
             };
-            match cases::create(&mut tx, &requester, &requester, "slack", req).await {
+            match cases::create_or_nothing(&mut tx, &requester, &requester, "slack", req).await {
                 Ok((_, number)) => {
                     tx.commit().await?;
                     format!("Created Case #{number}.")
@@ -347,7 +347,7 @@ async fn run_channel_command(
                 form: Map::new(),
                 language: None,
             };
-            match cases::create(tx, requester, requester, channel, req).await {
+            match cases::create_or_nothing(tx, requester, requester, channel, req).await {
                 Ok((_, number)) => Ok((
                     "Request opened".to_owned(),
                     format!("Created Case #{number}."),

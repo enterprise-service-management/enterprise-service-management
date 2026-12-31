@@ -350,7 +350,7 @@ async fn run_create_case(tx: &mut db::Tx, caller: &Caller, args: &Value) -> Resu
         form,
         language: args["language"].as_str().map(ToOwned::to_owned),
     };
-    match cases::create(tx, &caller.sub, &caller.sub, "api", request).await {
+    match cases::create_or_nothing(tx, &caller.sub, &caller.sub, "api", request).await {
         Ok((id, number)) => Ok(tool_ok(&json!({ "id": id, "number": number }))),
         Err(err) => Ok(tool_err(&err.to_string())),
     }

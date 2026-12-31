@@ -562,6 +562,40 @@ async fn audit_fix_one_failing_schedule_does_not_stop_the_others() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_failed_mcp_case_creation_leaves_no_half_case() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    w.ok(
+        &admin,
+        "/api/catalogue",
+        json!({"key": "broken", "name": "Broken", "department": "it"}),
+    )
+    .await;
+    execute(
+        &w,
+        "UPDATE catalogue_items SET workflow_key = 'ghost' WHERE key = 'broken'",
+    )
+    .await;
+    let answer = w
+        .ok(
+            &w.who("bob", "acme", &[]),
+            "/api/mcp",
+            json!({"jsonrpc": "2.0", "id": 1,
+            "method": "tools/call", "params": {"name": "create_case",
+            "arguments": {"catalogue_key": "broken", "subject": "Half"}}}),
+        )
+        .await;
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(
+        column(&w, "SELECT to_jsonb(number) FROM cases").await,
+        Vec::<Value>::new()
+    );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
