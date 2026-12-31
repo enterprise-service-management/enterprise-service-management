@@ -3328,8 +3328,8 @@
       "get": {
         "tags": ["SCIM"],
         "operationId": "listUsers",
-        "summary": "List up to 500 provisioned users",
-        "description": "Administrators only.",
+        "summary": "List provisioned users",
+        "description": "Administrators only. Ordered by user name, at most 500 to a page.",
         "parameters": [
           {
             "name": "filter",
@@ -3337,6 +3337,20 @@
             "required": false,
             "schema": { "type": "string" },
             "description": "Only userName eq \"value\" is supported."
+          },
+          {
+            "name": "startIndex",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer" },
+            "description": "The first user returned, counting from 1."
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer" },
+            "description": "Users to return, at most 500."
           }
         ],
         "responses": {
@@ -3356,7 +3370,7 @@
         "tags": ["SCIM"],
         "operationId": "provisionUser",
         "summary": "Provision a user",
-        "description": "Administrators only. The first email address is stored. Users are active by default.",
+        "description": "Administrators only. One email address is stored: the primary one, else the work one, else the first. Users are active by default.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3399,11 +3413,40 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       },
+      "put": {
+        "tags": ["SCIM"],
+        "operationId": "replaceUser",
+        "summary": "Replace a user",
+        "description": "Administrators only. What is left out is cleared, except active, which stays as it is.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NewUser" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/User" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "422": { "$ref": "#/components/responses/Problem" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
       "patch": {
         "tags": ["SCIM"],
         "operationId": "changeUser",
-        "summary": "Replace the active flag",
-        "description": "Administrators only.",
+        "summary": "Change a user",
+        "description": "Administrators only. add, replace and remove of the kept attributes; others are ignored.",
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "requestBody": {
           "required": true,
@@ -5528,11 +5571,27 @@
               "required": ["value"],
               "properties": {
                 "value": { "type": "string" },
-                "primary": { "type": "boolean" }
+                "primary": { "type": "boolean" },
+                "type": { "type": "string" }
               }
             }
           },
-          "active": { "type": "boolean" }
+          "active": { "type": "boolean" },
+          "preferredLanguage": { "type": ["string", "null"] },
+          "languages": { "type": "array", "items": { "type": "string" } },
+          "department": { "type": ["string", "null"] },
+          "location": { "type": ["string", "null"] },
+          "manager": { "type": ["string", "null"] },
+          "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {
+            "type": "object",
+            "properties": {
+              "department": { "type": "string" },
+              "manager": {
+                "type": "object",
+                "properties": { "value": { "type": "string" } }
+              }
+            }
+          }
         }
       },
       "User": {
@@ -5572,6 +5631,8 @@
         "properties": {
           "schemas": { "type": "array", "items": { "type": "string" } },
           "totalResults": { "type": "integer" },
+          "startIndex": { "type": "integer" },
+          "itemsPerPage": { "type": "integer" },
           "Resources": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/User" }
@@ -5586,35 +5647,14 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["op", "value"],
+              "required": ["op"],
               "properties": {
-                "op": { "type": "string", "description": "Use replace." },
+                "op": { "type": "string", "description": "add, replace or remove." },
                 "path": {
                   "type": "string",
-                  "description": "Use active, or omit and provide an object with an active field."
+                  "description": "An attribute, such as active or emails[type eq \"work\"].value. Left out, value is an object of attributes."
                 },
-                "value": {
-                  "oneOf": [
-                    {
-                      "oneOf": [
-                        { "type": "boolean" },
-                        { "type": "string", "enum": ["true", "false"] }
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "required": ["active"],
-                      "properties": {
-                        "active": {
-                          "oneOf": [
-                            { "type": "boolean" },
-                            { "type": "string", "enum": ["true", "false"] }
-                          ]
-                        }
-                      }
-                    }
-                  ]
-                }
+                "value": {}
               }
             },
             "minItems": 1

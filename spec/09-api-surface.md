@@ -84,7 +84,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET /api/cases/{id}/federation; POST /api/cases/{id}/federate | owning department agent (`404` if unseen; `co_own`, `warm_transfer` pauses local SLA, or `child`; excludes internal notes; requires `confirm_restricted: true` for restricted cases) |
 | POST /api/federation/inbound | per-tenant peer HMAC-SHA256 signature (`X-ESM-Tenant`, `X-ESM-Peer`, `X-ESM-Federation-Timestamp`, `X-ESM-Federation-Signature`); runs strictly under forced RLS and idempotently creates or syncs the local federated case |
 | GET, POST /scim/v2/Users | admin |
-| GET, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
+| GET, PUT, PATCH, DELETE /scim/v2/Users/{id} | admin, DELETE deactivates the user |
 
 ### Traffic and retries
 

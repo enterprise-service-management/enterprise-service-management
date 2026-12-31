@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**SCIM keeps people in sync.** PATCH now applies add, replace and remove to the kept attributes, PUT replaces a user, the enterprise extension's department and manager are read, and lists page with a true `totalResults`. A change naming only attributes the service does not keep now succeeds and changes nothing, where it was `422`. SCIM groups are not built, only the `userName eq` filter is supported, and no live Entra ID or other provider was tested.
+
 **Field extraction now reads ordinary, compressed PDFs**, using the `lopdf` library, and sends a PDF in which no field is found to the OCR sidecar, if one is configured. **More documents may therefore reach the sidecar.** Limits: 1 MiB unpacked per stream, 512 streams, 50 pages; the limit is per stream, so a crafted file can still cost a few hundred MiB of memory for a moment. Text in images is not read without a sidecar, and only generated sample files were tested, no live OCR service.
 
 **A file that no scanner has seen is now `unscanned`, not `clean`.** `clean` means the scanner at `ESM_CLAMAV_ADDR` passed it. Unscanned files can still be downloaded. Files stored before this change keep the `clean` they were given, scanned or not. No live ClamAV was tested.

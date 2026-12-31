@@ -77,7 +77,10 @@ Delivery state is in [§14](14-implementation-status.md).
   shown once and kept on edits. Removal drops undelivered events, and editing drops undelivered
   events for unsubscribed event kinds while redirecting remaining pending events to the updated URL.
   Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
-  ids only. SCIM 2.0 user provisioning.
+  ids only. SCIM 2.0 user provisioning: create, list in
+  pages with a true total, replace (PUT) and change (PATCH add, replace and remove) of the user name, external id,
+  display name, one email, active, languages, department, location and manager, the last two of the enterprise
+  extension included. Other attributes are ignored. A replacement clears what it leaves out, except `active`.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
   line. Nothing is stored. A PDF's text is read from its
   pages, compressed or not, within limits (1 MiB unpacked per stream, 512 streams, 50 pages); over the stream limit

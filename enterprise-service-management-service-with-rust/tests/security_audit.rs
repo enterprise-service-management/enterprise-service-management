@@ -1267,3 +1267,88 @@ async fn fields_are_read_from_a_compressed_pdf_and_a_stamped_scan_goes_to_ocr() 
     unsafe { std::env::remove_var("ESM_OCR_URL") };
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn scim_updates_keep_people_in_sync() {
+    const ENTERPRISE: &str = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+    let w = world().await;
+    let (admin, _) = w.base().await;
+    let mut new = json!({"userName": "sam@example.org", "externalId": "object-7", "displayName": "Sam",
+        "emails": [{"value": "sam@example.org", "type": "work", "primary": true}]});
+    new[ENTERPRISE] = json!({"department": "hr", "manager": {"value": "boss-1"}});
+    let made = w.ok("POST", &admin, "/scim/v2/Users", new).await;
+    assert_eq!(made["department"], "hr", "{made}");
+    assert_eq!(made["manager"], "boss-1", "{made}");
+    let path = format!("/scim/v2/Users/{}", made["id"].as_str().unwrap());
+
+    // As Microsoft Entra ID sends a move.
+    let moved = w
+        .ok(
+            "PATCH",
+            &admin,
+            &path,
+            json!({"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], "Operations": [
+                {"op": "Replace", "path": format!("{ENTERPRISE}:department"), "value": "it"},
+                {"op": "Add", "path": format!("{ENTERPRISE}:manager"), "value": "boss-2"},
+                {"op": "Replace", "path": "emails[type eq \"work\"].value", "value": "s.new@example.org"},
+                {"op": "Replace", "path": "displayName", "value": "Sam New"},
+                {"op": "Replace", "path": "name.givenName", "value": "Sam"},
+            ]}),
+        )
+        .await;
+    assert_eq!(moved["department"], "it", "{moved}");
+    assert_eq!(moved["manager"], "boss-2", "{moved}");
+    assert_eq!(moved["emails"][0]["value"], "s.new@example.org", "{moved}");
+    assert_eq!(moved["displayName"], "Sam New", "{moved}");
+    assert_eq!(moved["active"], true);
+    // Without a path, the value holds the attributes.
+    let removed = w
+        .ok(
+            "PATCH",
+            &admin,
+            &path,
+            json!({"Operations": [
+                {"op": "replace", "value": {"active": "False", "location": "Cardiff"}},
+                {"op": "remove", "path": format!("{ENTERPRISE}:manager")},
+            ]}),
+        )
+        .await;
+    assert_eq!(removed["active"], false, "{removed}");
+    assert_eq!(removed["location"], "Cardiff");
+    assert!(removed["manager"].is_null(), "{removed}");
+
+    // PUT replaces the resource: what it leaves out is cleared.
+    let put = w
+        .ok(
+            "PUT",
+            &admin,
+            &path,
+            json!({"userName": "sam@example.org", "externalId": "object-7", "active": true}),
+        )
+        .await;
+    assert!(
+        put["department"].is_null() && put["location"].is_null(),
+        "{put}"
+    );
+    assert_eq!(put["active"], true);
+
+    // Totals are totals, and the list is read in pages.
+    for name in ["ann", "bea"] {
+        w.ok("POST", &admin, "/scim/v2/Users", json!({"userName": name}))
+            .await;
+    }
+    let page = w
+        .ok(
+            "GET",
+            &admin,
+            "/scim/v2/Users?startIndex=2&count=1",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(page["totalResults"], 3, "{page}");
+    assert_eq!(page["startIndex"], 2);
+    assert_eq!(page["itemsPerPage"], 1);
+    assert_eq!(page["Resources"][0]["userName"], "bea");
+    w.database.close().await;
+}
