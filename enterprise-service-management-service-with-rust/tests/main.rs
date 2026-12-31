@@ -370,6 +370,49 @@ async fn set_up_mail(w: &World) {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_an_approved_ai_comment_is_an_ordinary_comment() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let policy = json!({
+        "enabled": true, "provider_url": "https://provider.example.org/v1/chat/completions",
+        "model": "m", "allowed_tools": ["comment_draft"]
+    });
+    assert_eq!(
+        send_json(&w, "PUT", &admin, "/api/ai/policy", policy)
+            .await
+            .0,
+        200
+    );
+    let case = it_case(&w, "it-help", json!({})).await;
+
+    let note = json!({"body": "@bob please check"});
+    assert_eq!(approve(&w, &it, &case, "comment_draft", note).await.0, 200);
+    let mentioned = column(
+        &w,
+        "SELECT to_jsonb(assignee) FROM notifications WHERE kind = 'case.mentioned'",
+    )
+    .await;
+    assert_eq!(mentioned, [json!("bob")]);
+    let audited = "SELECT detail FROM audit_log WHERE action = 'case.commented'";
+    assert_eq!(column(&w, audited).await, [json!({"internal": true})]);
+    let responded = "SELECT to_jsonb(first_response_at IS NOT NULL) FROM cases";
+    assert_eq!(
+        column(&w, responded).await,
+        [json!(false)],
+        "an internal note answers nobody"
+    );
+
+    let reply = json!({"body": "We are on it.", "internal": false});
+    assert_eq!(approve(&w, &it, &case, "comment_draft", reply).await.0, 200);
+    assert_eq!(column(&w, responded).await, [json!(true)]);
+    assert_eq!(column(&w, audited).await.len(), 2);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn audit_fix_a_webhook_is_delivered_signed_and_never_to_a_private_address() {
     use axum::{http::HeaderMap, routing};
     use base64::Engine as _;

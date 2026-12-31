@@ -1851,19 +1851,13 @@ async fn comment(
     if let Retry::Replay(_) = retry {
         return Ok(replay(format::empty_json()?));
     }
-    let id = add_comment(&mut tx, case, &caller.sub, &new.body, new.internal).await?;
-    if access == Access::Agent {
-        record_mentions(&mut tx, case, &caller.sub, &new.body).await?;
-        if !new.internal {
-            responded(&mut tx, case).await?;
-        }
-    }
-    audit::record(
+    let id = post_comment(
         &mut tx,
+        case,
         &caller.sub,
-        "case.commented",
-        &case.to_string(),
-        json!({"internal": new.internal}),
+        &new.body,
+        new.internal,
+        access == Access::Agent,
     )
     .await?;
     if new.email_reply {
@@ -1872,6 +1866,28 @@ async fn comment(
     retry.save(&mut tx, case).await?;
     tx.commit().await?;
     format::empty_json()
+}
+
+/// A comment someone writes on a case, with all that goes with it: the text, the audit entry and,
+/// from the staff who work the case (`agent`), its mentions and the first response.
+pub(super) async fn post_comment(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    author: &str,
+    body: &str,
+    internal: bool,
+    agent: bool,
+) -> Result<uuid::Uuid> {
+    let id = add_comment(tx, case, author, body, internal).await?;
+    if agent {
+        record_mentions(tx, case, author, body).await?;
+        if !internal {
+            responded(tx, case).await?;
+        }
+    }
+    let detail = json!({"internal": internal});
+    audit::record(tx, author, "case.commented", &case.to_string(), detail).await?;
+    Ok(id)
 }
 
 async fn add_comment(

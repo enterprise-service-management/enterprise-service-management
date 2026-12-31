@@ -580,15 +580,8 @@ async fn execute_approved_tool(
                 return invalid("arguments.body must be 1 to 10000 characters");
             }
             let internal = args["internal"].as_bool().unwrap_or(true);
-            sqlx::query(
-                "INSERT INTO comments (case_id, author, body, internal) VALUES ($1, $2, $3, $4)",
-            )
-            .bind(case_id)
-            .bind(&caller.sub)
-            .bind(body)
-            .bind(internal)
-            .execute(&mut **tx)
-            .await?;
+            // The approver writes it, so it goes the way of any comment of theirs.
+            cases::post_comment(tx, case_id, &caller.sub, body, internal, true).await?;
         }
         "draft_kb" => {
             let title = args["title"].as_str().map_or("", str::trim);

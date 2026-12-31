@@ -6,6 +6,8 @@
 
 The case page no longer offers to approve an AI action to the person who proposed it, and says a colleague must approve it; rejecting is still offered. The service refuses such an approval with 403. Tested in the browser against stubbed service answers only.
 
+Fixed an approved AI comment draft skipping what an ordinary comment does. It is now audited as `case.commented`, delivers its `@` mentions and, if public, counts as the first response. It is still not emailed to an email requester, and drafts approved before this are not revisited.
+
 The attachment note states the upload limit as 1,499,000 bytes instead of "1.5 MiB". The page does not check the size itself; the service refuses a larger file. The documents page states no limit.
 
 Saving a change window now counts the shared-asset overlaps the service does not describe (`hidden_asset_overlaps`) in the total, and says how many of them are changes you cannot see. Needs the service change that returns that count. Tested against the mock service only.
