@@ -1156,3 +1156,30 @@ async fn the_signed_public_endpoints_are_rate_limited() {
     assert_eq!(w.call("GET", &admin, "/api/me", Value::Null).await.0, 200);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_starter_pack_sets_up_a_new_tenant_with_a_target_for_every_item() {
+    let w = world().await;
+    let admin = w.who("nia", "fresh", &["access=admin"]);
+    for pack in ["it", "hr", "facilities", "finance", "legal"] {
+        let (status, value) = w
+            .call(
+                "POST",
+                &admin,
+                &format!("/api/starter-packs/{pack}/apply"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, 200, "{pack}: {value}");
+    }
+    let untargeted: i64 = w
+        .read(
+            "fresh",
+            "SELECT count(*) FROM catalogue_items c WHERE NOT EXISTS (SELECT 1 FROM sla_policies p \
+               WHERE p.department_id = c.department_id AND p.priority = c.priority)",
+        )
+        .await;
+    assert_eq!(untargeted, 0);
+    w.database.close().await;
+}

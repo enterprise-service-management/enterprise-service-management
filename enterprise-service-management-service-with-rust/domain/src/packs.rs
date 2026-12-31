@@ -246,6 +246,14 @@ fn it_pack() -> StarterPack {
         sla_policies: vec![
             PackSla {
                 department: "it",
+                priority: Priority::High,
+                response_minutes: 30,
+                resolve_minutes: 360,
+                warn_percent: 80,
+                calendar: Some(work_calendar()),
+            },
+            PackSla {
+                department: "it",
                 priority: Priority::Urgent,
                 response_minutes: 15,
                 resolve_minutes: 240,
@@ -395,14 +403,24 @@ fn hr_pack() -> StarterPack {
                 )],
             },
         ],
-        sla_policies: vec![PackSla {
-            department: "hr",
-            priority: Priority::Normal,
-            response_minutes: 240,
-            resolve_minutes: 2400,
-            warn_percent: 80,
-            calendar: Some(work_calendar()),
-        }],
+        sla_policies: vec![
+            PackSla {
+                department: "hr",
+                priority: Priority::High,
+                response_minutes: 120,
+                resolve_minutes: 1200,
+                warn_percent: 80,
+                calendar: Some(work_calendar()),
+            },
+            PackSla {
+                department: "hr",
+                priority: Priority::Normal,
+                response_minutes: 240,
+                resolve_minutes: 2400,
+                warn_percent: 80,
+                calendar: Some(work_calendar()),
+            },
+        ],
     }
 }
 
@@ -473,14 +491,24 @@ fn facilities_pack() -> StarterPack {
                 ],
             },
         ],
-        sla_policies: vec![PackSla {
-            department: "facilities",
-            priority: Priority::High,
-            response_minutes: 60,
-            resolve_minutes: 480,
-            warn_percent: 80,
-            calendar: Some(work_calendar()),
-        }],
+        sla_policies: vec![
+            PackSla {
+                department: "facilities",
+                priority: Priority::Normal,
+                response_minutes: 240,
+                resolve_minutes: 2400,
+                warn_percent: 80,
+                calendar: Some(work_calendar()),
+            },
+            PackSla {
+                department: "facilities",
+                priority: Priority::High,
+                response_minutes: 60,
+                resolve_minutes: 480,
+                warn_percent: 80,
+                calendar: Some(work_calendar()),
+            },
+        ],
     }
 }
 
@@ -563,6 +591,7 @@ fn finance_pack() -> StarterPack {
     }
 }
 
+#[allow(clippy::too_many_lines)] // Static template data.
 fn legal_pack() -> StarterPack {
     StarterPack {
         key: "legal",
@@ -648,15 +677,25 @@ fn legal_pack() -> StarterPack {
                 ],
             },
         ],
-        sla_policies: vec![PackSla {
-            department: "legal",
-            priority: Priority::Normal,
-            response_minutes: 960,
-            // 20 working days × 8 hours/day = 9600 working minutes.
-            resolve_minutes: 9600,
-            warn_percent: 75,
-            calendar: Some(work_calendar()),
-        }],
+        sla_policies: vec![
+            PackSla {
+                department: "legal",
+                priority: Priority::High,
+                response_minutes: 480,
+                resolve_minutes: 4800,
+                warn_percent: 75,
+                calendar: Some(work_calendar()),
+            },
+            PackSla {
+                department: "legal",
+                priority: Priority::Normal,
+                response_minutes: 960,
+                // 20 working days × 8 hours/day = 9600 working minutes.
+                resolve_minutes: 9600,
+                warn_percent: 75,
+                calendar: Some(work_calendar()),
+            },
+        ],
     }
 }
 
@@ -670,6 +709,15 @@ mod tests {
         let packs = all();
         assert_eq!(packs.len(), 5);
         for pack in packs {
+            for item in &pack.catalogue {
+                assert!(
+                    pack.sla_policies.iter().any(|p| {
+                        p.department == item.department && p.priority == item.priority
+                    }),
+                    "no service target for {}",
+                    item.key
+                );
+            }
             assert!(find(pack.key).is_some());
             for wf in &pack.workflows {
                 assert!(

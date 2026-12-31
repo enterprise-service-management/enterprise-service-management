@@ -32,6 +32,30 @@ async fn list(_ctx: State<AppContext>, caller: Caller) -> Result<Response> {
     format::json(summary)
 }
 
+async fn add_targets(tx: &mut db::Tx, policies: &[packs::PackSla]) -> Result<()> {
+    for policy in policies {
+        let dept_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM departments WHERE key = $1")
+            .bind(policy.department)
+            .fetch_one(&mut **tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO sla_policies \
+               (department_id, priority, response_minutes, resolve_minutes, warn_percent, calendar) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (tenant, department_id, priority) DO NOTHING",
+        )
+        .bind(dept_id)
+        .bind(policy.priority.as_str())
+        .bind(policy.response_minutes)
+        .bind(policy.resolve_minutes)
+        .bind(policy.warn_percent)
+        .bind(policy.calendar.as_ref().map(serde_json::to_value).transpose()?)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 async fn apply(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -42,6 +66,11 @@ async fn apply(
         return Err(Error::NotFound);
     };
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // A pack may be the first thing a new tenant does.
+    sqlx::query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(&caller.tenant)
+        .execute(&mut *tx)
+        .await?;
 
     let mut departments_created = 0_u64;
     for dept in &pack.departments {
@@ -100,26 +129,7 @@ async fn apply(
         catalogue_created += done.rows_affected();
     }
 
-    for policy in &pack.sla_policies {
-        let dept_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM departments WHERE key = $1")
-            .bind(policy.department)
-            .fetch_one(&mut *tx)
-            .await?;
-        sqlx::query(
-            "INSERT INTO sla_policies \
-               (department_id, priority, response_minutes, resolve_minutes, warn_percent, calendar) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (tenant, department_id, priority) DO NOTHING",
-        )
-        .bind(dept_id)
-        .bind(policy.priority.as_str())
-        .bind(policy.response_minutes)
-        .bind(policy.resolve_minutes)
-        .bind(policy.warn_percent)
-        .bind(policy.calendar.as_ref().map(serde_json::to_value).transpose()?)
-        .execute(&mut *tx)
-        .await?;
-    }
+    add_targets(&mut tx, &pack.sla_policies).await?;
 
     audit::record(
         &mut tx,
