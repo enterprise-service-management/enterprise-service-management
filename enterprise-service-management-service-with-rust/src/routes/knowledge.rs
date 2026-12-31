@@ -33,6 +33,17 @@ struct ArticleFilter {
     stale: bool,
 }
 
+/// A draft of a restricted department is for its members only: it may carry a case's words, and
+/// administration grants no sight of those.
+pub(super) fn hidden_draft(
+    caller: &Caller,
+    published: bool,
+    restricted: bool,
+    department: Option<&str>,
+) -> bool {
+    !published && restricted && !department.is_some_and(|d| caller.works_in(d))
+}
+
 fn parse_review_date(raw: Option<&str>) -> Result<Option<String>> {
     let Some(text) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
@@ -61,9 +72,10 @@ async fn articles(
     .bounds(500)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(a) - 'tenant' FROM knowledge_articles a \
+        "SELECT to_jsonb(a) - 'tenant' - 'source_case_id' FROM knowledge_articles a \
          LEFT JOIN departments d ON d.id = a.department_id \
-         WHERE (a.published OR ($1 AND ($2 OR (d.key IS NOT NULL AND $3::jsonb ? d.key)))) \
+         WHERE (a.published OR ($1 AND ((d.key IS NOT NULL AND $3::jsonb ? d.key) \
+                OR ($2 AND NOT COALESCE(d.restricted, false))))) \
            AND (NOT $4 OR (a.review_due_at IS NOT NULL AND a.review_due_at <= CURRENT_DATE \
                 AND ($2 OR (d.key IS NOT NULL AND $3::jsonb ? d.key)))) \
          ORDER BY a.title, a.id LIMIT $5 OFFSET $6",
@@ -162,6 +174,7 @@ struct ArticleUpdate {
 struct ExistingArticle {
     department_id: Option<uuid::Uuid>,
     department_key: Option<String>,
+    restricted: bool,
     title: String,
     body: String,
     published: bool,
@@ -169,6 +182,33 @@ struct ExistingArticle {
     secondary_title: Option<String>,
     secondary_body: Option<String>,
     translation_stale: bool,
+}
+
+/// The article locked for an edit; `404` also for a draft this caller may not know of.
+async fn editable_article(
+    tx: &mut sqlx::PgConnection,
+    caller: &Caller,
+    id: uuid::Uuid,
+) -> Result<ExistingArticle> {
+    let existing: Option<ExistingArticle> = sqlx::query_as(
+        "SELECT a.department_id, d.key AS department_key, \
+           COALESCE(d.restricted, false) AS restricted, a.title, a.body, a.published, \
+           to_char(a.review_due_at, 'YYYY-MM-DD') AS review_due_at, \
+           a.secondary_title, a.secondary_body, a.translation_stale \
+         FROM knowledge_articles a LEFT JOIN departments d ON d.id = a.department_id \
+         WHERE a.id = $1 FOR UPDATE OF a",
+    )
+    .bind(id)
+    .fetch_optional(tx)
+    .await?;
+    let Some(existing) = existing else {
+        return Err(Error::NotFound);
+    };
+    let department = existing.department_key.as_deref();
+    if hidden_draft(caller, existing.published, existing.restricted, department) {
+        return Err(Error::NotFound);
+    }
+    Ok(existing)
 }
 
 /// Edits, unpublishes or republishes an existing article.
@@ -185,19 +225,7 @@ async fn edit(
     }
     let review_due = parse_review_date(a.review_due_at.as_deref())?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
-    let existing: Option<ExistingArticle> = sqlx::query_as(
-        "SELECT a.department_id, d.key AS department_key, a.title, a.body, a.published, \
-           to_char(a.review_due_at, 'YYYY-MM-DD') AS review_due_at, \
-           a.secondary_title, a.secondary_body, a.translation_stale \
-         FROM knowledge_articles a LEFT JOIN departments d ON d.id = a.department_id \
-         WHERE a.id = $1 FOR UPDATE OF a",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(existing) = existing else {
-        return Err(Error::NotFound);
-    };
+    let existing = editable_article(&mut tx, &caller, id).await?;
     let can_edit_old = caller.admin
         || existing
             .department_key

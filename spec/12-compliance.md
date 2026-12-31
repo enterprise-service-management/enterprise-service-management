@@ -14,7 +14,8 @@ explicit count and including attachment metadata only), statutory dual-language 
 default-off tenant AI policy strictly excluding restricted cases unless opted in and never transmitting internal notes,
 FOI 20-working-day starter pack, and in-repo procurement assurance packs (`docs/assurance/`).
 
-Erasure removes the live case, tasks and notes, comments, attachments (via `ON DELETE CASCADE`), mail records, status
+Erasure removes the live case, tasks and notes, comments, attachments (via `ON DELETE CASCADE`), unpublished
+knowledge drafts made from the case, mail records, status
 history, escalations, links, asset associations, satisfaction rating, AI action proposals, inbox entries and read
 receipts. Analytics then exclude that case. The audit log (including actor ids), webhook events carrying ids,
 Message-ID fingerprints, independent records such as users and assets, external copies and backups remain. This is case

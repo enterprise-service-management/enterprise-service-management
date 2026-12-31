@@ -84,7 +84,10 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.12 Knowledge.** A department's staff (or an administrator) write, edit, unpublish and
   republish its articles; everyone in the tenant may read published articles. Unpublished articles
   are omitted from self-service suggestions and visible only when staff or administrators request
-  `all=true`.
+  `all=true`. An unpublished article of a restricted department, and its attachments, can be read
+  or changed only by members of that department; to anyone else, administrators included, it does
+  not exist. A draft made from a case records that case. Erasing the case (§6.15) erases the draft;
+  an article already published was reviewed by a person and is kept.
 - **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time,
   and requester satisfaction averages (1–5 rating submitted once by the requester on a resolved or closed case,
   suppressed as null whenever a department has fewer than 5 responses, and never exposed individually);

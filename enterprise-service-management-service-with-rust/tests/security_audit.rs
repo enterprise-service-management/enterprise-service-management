@@ -309,3 +309,72 @@ async fn the_allow_list_judges_the_trusted_proxy_address_and_covers_admin_routes
     }
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_draft_from_a_restricted_case_stays_inside_its_department() {
+    let w = world().await;
+    let (boss, _) = w.base().await;
+    let (hr_admin, hr) = w.restricted_hr().await;
+    let rita = w.who("rita", "acme", &[]);
+    let made = w
+        .ok(
+            "POST",
+            &rita,
+            "/api/requests",
+            json!({"catalogue_key": "query", "subject": "SECRETSUBJECT", "description": "SECRETBODY"}),
+        )
+        .await;
+    let case = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    assert_eq!(w.call("GET", &boss, &case, Value::Null).await.0, 404);
+    w.ok("PATCH", &hr, &case, json!({"status": "in_progress"}))
+        .await;
+    w.ok("PATCH", &hr, &case, json!({"status": "resolved"}))
+        .await;
+    let draft = w
+        .ok("POST", &hr, &format!("{case}/draft-article"), json!({}))
+        .await;
+    let draft = draft["id"].as_str().unwrap();
+    w.ok(
+        "POST",
+        &hr,
+        &format!("/api/knowledge/{draft}/attachments"),
+        text_file(b"SECRETFILE"),
+    )
+    .await;
+
+    let all = "/api/knowledge?all=true";
+    assert!(
+        w.ok("GET", &hr, all, Value::Null)
+            .await
+            .to_string()
+            .contains("SECRETBODY")
+    );
+    // An administrator outside the department learns nothing and changes nothing.
+    let listed = w.ok("GET", &boss, all, Value::Null).await.to_string();
+    assert!(!listed.contains("SECRET"), "{listed}");
+    let overwrite = json!({"title": "Mine", "body": "Mine", "department": "it", "published": true});
+    assert_eq!(
+        w.call("PUT", &boss, &format!("/api/knowledge/{draft}"), overwrite)
+            .await
+            .0,
+        404
+    );
+    let files = format!("/api/knowledge/{draft}/attachments");
+    assert_eq!(w.call("GET", &boss, &files, Value::Null).await.0, 404);
+    assert_eq!(w.call("POST", &boss, &files, text_file(b"x")).await.0, 404);
+
+    // Erasing the case erases the draft made from it.
+    let number = made["number"].as_i64().unwrap();
+    w.ok("PATCH", &hr, &case, json!({"status": "closed"})).await;
+    w.ok(
+        "POST",
+        &hr_admin,
+        &format!("{case}/erase"),
+        json!({"number": number}),
+    )
+    .await;
+    let left = w.ok("GET", &hr, all, Value::Null).await.to_string();
+    assert!(!left.contains("SECRET"), "{left}");
+    w.database.close().await;
+}

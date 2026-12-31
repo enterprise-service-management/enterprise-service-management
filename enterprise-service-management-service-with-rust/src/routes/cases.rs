@@ -1536,12 +1536,14 @@ async fn draft_article(
         .fetch_one(&mut *tx)
         .await?;
     let article_id: uuid::Uuid = sqlx::query_scalar(
-        "INSERT INTO knowledge_articles (department_id, title, body, published, translation_stale) \
-         VALUES ($1, $2, $3, false, false) RETURNING id",
+        "INSERT INTO knowledge_articles \
+           (department_id, title, body, published, translation_stale, source_case_id) \
+         VALUES ($1, $2, $3, false, false, $4) RETURNING id",
     )
     .bind(dept_id)
     .bind(&title)
     .bind(&body)
+    .bind(case)
     .fetch_one(&mut *tx)
     .await?;
     audit::record(

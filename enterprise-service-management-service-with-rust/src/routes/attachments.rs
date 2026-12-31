@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{
     cases::{self, Access},
-    id as parse_id, invalid,
+    id as parse_id, invalid, knowledge,
 };
 use crate::{
     audit,
@@ -304,16 +304,19 @@ async fn article_access(
     article_id: Uuid,
     write: bool,
 ) -> Result<()> {
-    let row: Option<(bool, Option<String>)> = sqlx::query_as(
-        "SELECT a.published, d.key FROM knowledge_articles a \
+    let row: Option<(bool, bool, Option<String>)> = sqlx::query_as(
+        "SELECT a.published, COALESCE(d.restricted, false), d.key FROM knowledge_articles a \
          LEFT JOIN departments d ON d.id = a.department_id WHERE a.id = $1",
     )
     .bind(article_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((published, dept)) = row else {
+    let Some((published, restricted, dept)) = row else {
         return Err(Error::NotFound);
     };
+    if knowledge::hidden_draft(caller, published, restricted, dept.as_deref()) {
+        return Err(Error::NotFound);
+    }
     let can_edit = caller.admin || dept.as_deref().is_some_and(|d| caller.works_in(d));
     if write {
         if !can_edit {
