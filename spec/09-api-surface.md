@@ -51,7 +51,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/cases/{id}/ai/assist | owning-department agent; needs an enabled policy; sends public comments, never internal notes, to the provider |
 | GET, POST /api/cases/{id}/ai/actions | owning-department agent; lists and records proposed actions, within the policy's tools and daily limit |
 | POST /api/cases/{id}/ai/actions/{action_id}/decide | owning-department agent; `approve` or `reject`, once |
-| GET /api/config/export | admin (configuration only: no cases, comments, users or audit entries) |
+| GET /api/config/export | admin (configuration only: no cases, comments, users or audit entries; a tenant with nothing configured gets an empty bundle) |
 | POST /api/config/import | admin (`schema_version` 1 bundle; `dry_run` previews and changes nothing) |
 | GET, PUT /api/settings/semantic | admin (tenant switch for similar-case suggestions) |
 | DELETE /api/cases/{id}/links/{to}/{relation} | remove this outgoing link under the access rules in §6.7 |

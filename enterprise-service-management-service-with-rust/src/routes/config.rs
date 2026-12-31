@@ -240,11 +240,14 @@ async fn export_config(State(ctx): State<AppContext>, caller: Caller) -> Result<
     caller.require_admin()?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
 
-    let (primary_language, secondary_language): (String, Option<String>) = sqlx::query_as(
+    // A tenant has no row until something is configured; export the column defaults then.
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT primary_language, secondary_language FROM tenants WHERE id = current_setting('esm.tenant')",
     )
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let known = row.is_some();
+    let (primary_language, secondary_language) = row.unwrap_or_else(|| ("en".to_owned(), None));
 
     let departments: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('key', key, 'name', name, 'restricted', restricted, \
@@ -274,18 +277,21 @@ async fn export_config(State(ctx): State<AppContext>, caller: Caller) -> Result<
     let (sla_policies, default_sla_policies, ola_policies, runbooks, flows) =
         export_policies_and_templates(&mut tx).await?;
 
-    audit::record(
-        &mut tx,
-        &caller.sub,
-        "config.exported",
-        &caller.tenant,
-        json!({
-            "departments": departments.len(),
-            "workflows": workflows.len(),
-            "catalogue": catalogue.len(),
-        }),
-    )
-    .await?;
+    // Without a row there is nothing to disclose, and the audit log cannot name the tenant.
+    if known {
+        audit::record(
+            &mut tx,
+            &caller.sub,
+            "config.exported",
+            &caller.tenant,
+            json!({
+                "departments": departments.len(),
+                "workflows": workflows.len(),
+                "catalogue": catalogue.len(),
+            }),
+        )
+        .await?;
+    }
     tx.commit().await?;
 
     format::json(json!({

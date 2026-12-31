@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed `GET /api/config/export` answering 500 for a tenant with nothing configured yet: it now returns an empty bundle.
+
 `/admin/schedules` now reports how many schedules failed to open a case, and shows each schedule as active, done or switched off, with no next run for an inactive one. The reason for a failure is only in the audit log, and a switched-off schedule cannot be switched on again: it has to be deleted and added anew. Tested in the browser against stubbed service answers and by unit tests only.
 
 The case page no longer offers to approve an AI action to the person who proposed it, and says a colleague must approve it; rejecting is still offered. The service refuses such an approval with 403. Tested in the browser against stubbed service answers only.

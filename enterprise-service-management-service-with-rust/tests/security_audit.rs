@@ -1576,3 +1576,13 @@ async fn configuration_promotion_carries_the_retention_period() {
     assert_eq!(days, 30);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_tenant_with_nothing_configured_exports_an_empty_bundle() {
+    let w = world().await;
+    let admin = w.who("boss", "new", &["access=admin"]);
+    let exported = w.ok("GET", &admin, "/api/config/export", Value::Null).await;
+    assert_eq!(exported["departments"], json!([]));
+    assert_eq!(exported["languages"]["primary_language"], "en");
+}
