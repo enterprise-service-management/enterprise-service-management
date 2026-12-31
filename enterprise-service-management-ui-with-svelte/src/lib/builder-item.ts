@@ -10,6 +10,9 @@ export const itemDraft = (item: CatalogueItem): ItemDraft => ({
   description: item.description,
   secondary_name: item.secondary_name ?? "",
   secondary_description: item.secondary_description ?? "",
+  translated: (["secondary_name", "secondary_description"] as const).filter(
+    (field) => item[field],
+  ),
   kind: item.kind,
   workflow_key: item.workflow_key ?? "",
   priority: item.priority,

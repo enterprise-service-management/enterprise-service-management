@@ -19,7 +19,7 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/notifications` | Top-bar unread count and inbox, 50 entries per page with case links, refresh and individual read acknowledgement |
 | `/tasks` | Ready tasks of the caller's departments, with paused deadlines and named approvals marked |
 | `/tasks/cover` | Schedule, replace and revoke own approval cover by department, with local date and time inputs |
-| `/knowledge` | Read published articles and vote whether they helped; department staff and administrators add, edit, set review dates, filter the review-due stale queue, and unpublish or republish articles |
+| `/knowledge` | Read published articles and vote whether they helped; department staff and administrators add, edit, set review dates, filter the review-due stale queue, and unpublish or republish articles. Emptying the review date or a translation on an edit sends `null`, which clears it; emptying a catalogue item's translation on `/admin/catalogue` sends `""` |
 | `/insight` | Figures per department (including satisfaction average when at least 5 responses exist), assistant counts, status-change bottlenecks, time-series volume/breach trends, cross-department task handoff latency, and CSV/JSON export (staff; links to `/api/proxy/api/analytics/export`) |
 | `/documents` | Paste text, show extracted fields (staff) |
 | `/admin` | List and add departments, install built-in department starter packs (IT, HR/SML, Facilities & Estates, Finance, Legal/FOI), and set or disable automatic case erasure for own departments with confirmation |

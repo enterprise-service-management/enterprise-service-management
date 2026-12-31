@@ -949,6 +949,14 @@ http
           department_id: dept?.id ?? article.department_id,
           published: body.published ?? article.published,
         });
+        // The service's contract: an absent field is kept, null or "" clears it.
+        for (const key of [
+          "review_due_at",
+          "secondary_title",
+          "secondary_body",
+        ]) {
+          if (key in body) article[key] = body[key] || null;
+        }
         return send(200, {});
       }
       if (

@@ -138,12 +138,15 @@
     saved = "";
     const trimmedTitle = title.trim();
     const review_due_at = reviewDueAt.trim() || null;
-    const secondary = {
-      ...(secondaryTitle.trim()
-        ? { secondary_title: secondaryTitle.trim() }
-        : {}),
-      ...(secondaryBody.trim() ? { secondary_body: secondaryBody.trim() } : {}),
+    // Left out means "keep" to the service, so an edit says null to clear a
+    // field. A new article has nothing to clear.
+    const translation = {
+      secondary_title: secondaryTitle.trim() || null,
+      secondary_body: secondaryBody.trim() || null,
     };
+    const secondary = Object.fromEntries(
+      Object.entries(translation).filter(([, value]) => value !== null),
+    );
     try {
       if (editing) {
         await api(`/knowledge/${editing}`, {
@@ -154,7 +157,7 @@
             department,
             published,
             review_due_at,
-            ...secondary,
+            ...translation,
           },
         });
         saved = `Article "${trimmedTitle}" saved.`;

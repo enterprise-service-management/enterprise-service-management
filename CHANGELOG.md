@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Emptying an article's translation now sends `null` (the review date already did), and emptying a catalogue item's translation sends `""`, instead of leaving the field out, which the service reads as "keep". Clearing with `null` needs the service change that treats an explicit `null` as clear; the service at this commit still keeps a `null` field. Tested against the mock service and unit tests only.
+
 The web UI's proxy now sends the browser's address to the service as `X-Forwarded-For` (from SvelteKit's `getClientAddress`), never a value the browser supplied, so the service's address rules can judge the caller instead of the UI server. Deployments must list the UI server in the service's `TRUSTED_PROXIES`, and set `ADDRESS_HEADER` and `XFF_DEPTH` on the UI when a proxy stands in front; the deployment kits do not set these yet. If the address cannot be told the proxy answers 500. The UI's own server-side `/api/me` call does not send it. Tested against the mock service; not tried with the running Rust service behind a real reverse proxy.
 
 The browser tests' stand-in service no longer answers 200 to writes it does not know: an unhandled write is 501, and a write outside the service's `openapi.json`, or whose body does not fit it, is 422; either fails the test. `openapi.json` omits some fields the service takes (knowledge review date and translation, catalogue translation, the `case.satisfaction.low` event), so the stand-in lists them itself until the contract does. The stand-in's answers are still not checked against the contract, and pages no test exercises are not covered.

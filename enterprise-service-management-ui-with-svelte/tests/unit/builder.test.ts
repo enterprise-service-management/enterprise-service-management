@@ -11,6 +11,7 @@ import {
   stepDraft,
   workflowBody,
 } from "../../src/lib/builder";
+import { itemDraft } from "../../src/lib/builder-item";
 
 describe("editors", () => {
   it("types condition values", () => {
@@ -129,6 +130,33 @@ describe("editors", () => {
     expect(bilingual).toMatchObject({
       secondary_name: "Cymorth",
       secondary_description: "Cymorth TG",
+    });
+  });
+
+  it("says that a translation was cleared, not merely left out", () => {
+    const loaded = itemDraft({
+      key: "help",
+      name: "Help",
+      department: "it",
+      department_name: "IT",
+      description: "",
+      secondary_name: "Cymorth",
+      secondary_description: "Cymorth TG",
+      kind: "request",
+      form: [],
+      routing: [],
+      workflow_key: null,
+      priority: "normal",
+      active: true,
+    });
+    const body = itemBody({
+      ...loaded,
+      secondary_name: "",
+      secondary_description: " ",
+    });
+    expect(body).toMatchObject({
+      secondary_name: "",
+      secondary_description: "",
     });
   });
 

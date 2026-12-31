@@ -1407,6 +1407,44 @@ test("an employee hands off a portal assistant conversation to a chat case", asy
   });
 });
 
+test("clearing a review date and a translation says so to the service", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/knowledge");
+  const open = async () => {
+    await page
+      .getByText("Reset your password (Information technology)")
+      .click();
+    await page
+      .getByRole("button", { name: "Edit Reset your password" })
+      .click();
+  };
+  const save = async () => {
+    const sent = page.waitForRequest("**/api/proxy/api/knowledge/a1");
+    await page.getByRole("button", { name: "Save article" }).click();
+    const body = (await sent).postDataJSON();
+    await expect(page.getByRole("status")).toContainText("saved.");
+    return body;
+  };
+  await open();
+  await page.getByLabel("Secondary title (optional)").fill("Ailosod");
+  await page.getByLabel("Secondary text (optional)").fill("Y porth.");
+  await page.getByLabel("Review due date (optional)").fill("2027-06-01");
+  expect(await save()).toMatchObject({ secondary_title: "Ailosod" });
+
+  await page.reload();
+  await open();
+  await page.getByLabel("Secondary title (optional)").fill("");
+  await page.getByLabel("Secondary text (optional)").fill("");
+  await page.getByLabel("Review due date (optional)").fill("");
+  expect(await save()).toMatchObject({
+    review_due_at: null,
+    secondary_title: null,
+    secondary_body: null,
+  });
+});
+
 test("cases can be viewed on an accessible kanban board by status", async ({
   page,
 }) => {

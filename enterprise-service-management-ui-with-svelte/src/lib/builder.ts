@@ -57,6 +57,8 @@ export interface ItemDraft {
   description: string;
   secondary_name: string;
   secondary_description: string;
+  /** Translations the item had when loaded, so that emptying one is sent. */
+  translated?: ("secondary_name" | "secondary_description")[];
   kind: string;
   workflow_key: string;
   priority: Priority;
@@ -227,17 +229,18 @@ export function itemBody(draft: ItemDraft) {
     queue: r.queue.trim() || null,
     priority: r.priority || null,
   }));
+  // Left out means "keep" to the service; "" clears what the item had.
+  const translation = Object.fromEntries(
+    (["secondary_name", "secondary_description"] as const)
+      .map((field) => [field, draft[field].trim()] as const)
+      .filter(([field, text]) => text || draft.translated?.includes(field)),
+  );
   return {
     key: draft.key.trim(),
     name: draft.name.trim(),
     department: draft.department,
     description: draft.description,
-    ...(draft.secondary_name.trim()
-      ? { secondary_name: draft.secondary_name.trim() }
-      : {}),
-    ...(draft.secondary_description.trim()
-      ? { secondary_description: draft.secondary_description.trim() }
-      : {}),
+    ...translation,
     kind: draft.kind.trim() || "request",
     workflow_key: draft.workflow_key || null,
     priority: draft.priority,
