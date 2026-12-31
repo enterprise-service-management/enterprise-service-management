@@ -942,6 +942,45 @@ struct AssetSyncItem {
     retired: Option<bool>,
 }
 
+/// Creates or updates one synced asset; true when it was created. A descriptive field the source
+/// leaves out keeps its value, and an empty one clears it.
+async fn upsert_asset(tx: &mut db::Tx, item: &AssetSyncItem) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+            "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance, maintenance_mode, retired) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, false), COALESCE($10, false)) \
+             ON CONFLICT (tenant, tag) DO UPDATE SET \
+               name = EXCLUDED.name, \
+               kind = EXCLUDED.kind, \
+               owner = CASE WHEN $11 THEN EXCLUDED.owner ELSE assets.owner END, \
+               site = CASE WHEN $12 THEN EXCLUDED.site ELSE assets.site END, \
+               building = CASE WHEN $13 THEN EXCLUDED.building ELSE assets.building END, \
+               maintenance_window = CASE WHEN $14 THEN EXCLUDED.maintenance_window \
+                 ELSE assets.maintenance_window END, \
+               access_clearance = CASE WHEN $15 THEN EXCLUDED.access_clearance \
+                 ELSE assets.access_clearance END, \
+               maintenance_mode = COALESCE($9, assets.maintenance_mode), \
+               retired = COALESCE($10, assets.retired) \
+             RETURNING (xmax = 0)",
+        )
+        .bind(item.tag.trim())
+        .bind(item.name.trim())
+        .bind(item.kind.trim())
+        .bind(opt_text(item.owner.as_deref(), "owner")?)
+        .bind(opt_text(item.site.as_deref(), "site")?)
+        .bind(opt_text(item.building.as_deref(), "building")?)
+        .bind(opt_text(item.maintenance_window.as_deref(), "maintenance_window")?)
+        .bind(opt_text(item.access_clearance.as_deref(), "access_clearance")?)
+        .bind(item.maintenance_mode)
+        .bind(item.retired)
+        .bind(item.owner.is_some())
+        .bind(item.site.is_some())
+        .bind(item.building.is_some())
+        .bind(item.maintenance_window.is_some())
+        .bind(item.access_clearance.is_some())
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 /// Idempotent inbound inventory sync for external MDM/RMM tools (Intune, Jamf, Fleet, etc.).
 async fn sync_assets(
     State(ctx): State<AppContext>,
@@ -977,33 +1016,7 @@ async fn sync_assets(
     let mut created: usize = 0;
     let mut updated: usize = 0;
     for item in &input.assets {
-        let inserted: bool = sqlx::query_scalar(
-            "INSERT INTO assets (tag, name, kind, owner, site, building, maintenance_window, access_clearance, maintenance_mode, retired) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, false), COALESCE($10, false)) \
-             ON CONFLICT (tenant, tag) DO UPDATE SET \
-               name = EXCLUDED.name, \
-               kind = EXCLUDED.kind, \
-               owner = EXCLUDED.owner, \
-               site = EXCLUDED.site, \
-               building = EXCLUDED.building, \
-               maintenance_window = EXCLUDED.maintenance_window, \
-               access_clearance = EXCLUDED.access_clearance, \
-               maintenance_mode = COALESCE($9, assets.maintenance_mode), \
-               retired = COALESCE($10, assets.retired) \
-             RETURNING (xmax = 0)",
-        )
-        .bind(item.tag.trim())
-        .bind(item.name.trim())
-        .bind(item.kind.trim())
-        .bind(opt_text(item.owner.as_deref(), "owner")?)
-        .bind(opt_text(item.site.as_deref(), "site")?)
-        .bind(opt_text(item.building.as_deref(), "building")?)
-        .bind(opt_text(item.maintenance_window.as_deref(), "maintenance_window")?)
-        .bind(opt_text(item.access_clearance.as_deref(), "access_clearance")?)
-        .bind(item.maintenance_mode)
-        .bind(item.retired)
-        .fetch_one(&mut *tx)
-        .await?;
+        let inserted = upsert_asset(&mut tx, item).await?;
         if inserted {
             created += 1;
         } else {

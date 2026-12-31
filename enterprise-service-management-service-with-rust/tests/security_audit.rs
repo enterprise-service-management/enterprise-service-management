@@ -1352,3 +1352,48 @@ async fn scim_updates_keep_people_in_sync() {
     assert_eq!(page["Resources"][0]["userName"], "bea");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn asset_sync_keeps_what_the_source_leaves_out() {
+    let w = world().await;
+    let (admin, _) = w.base().await;
+    let sync = async |asset: Value| {
+        w.ok(
+            "POST",
+            &admin,
+            "/api/assets/sync",
+            json!({"source": "mdm", "assets": [asset]}),
+        )
+        .await;
+        w.ok("GET", &admin, "/api/assets", Value::Null).await[0].clone()
+    };
+    let fields = [
+        "owner",
+        "site",
+        "building",
+        "maintenance_window",
+        "access_clearance",
+    ];
+    let mut full = json!({"tag": "L-1", "name": "Laptop", "kind": "laptop"});
+    for field in fields {
+        full[field] = json!("kept");
+    }
+    sync(full).await;
+    let after = sync(json!({"tag": "L-1", "name": "Laptop 2", "kind": "laptop"})).await;
+    for field in fields {
+        assert_eq!(after[field], "kept", "{after}");
+    }
+    let mut blank = json!({"tag": "L-1", "name": "Laptop 2", "kind": "laptop"});
+    for field in fields {
+        blank[field] = json!("");
+    }
+    let after = sync(blank).await;
+    for field in fields {
+        assert!(
+            after[field].is_null(),
+            "an empty value clears {field}: {after}"
+        );
+    }
+    w.database.close().await;
+}

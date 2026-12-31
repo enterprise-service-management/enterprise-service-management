@@ -33,7 +33,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | GET, POST /api/catalogue; DELETE /api/catalogue/{key} | any; admin (`GET ?all=true`, with inactive items: admin; `DELETE` requires department membership when restricted and refuses items with cases with 422) |
 | GET, PUT /api/sla-policies; GET, PUT /api/sla-policies/defaults | any; admin (department+priority policies plus tenant-level fallback defaults per priority) |
 | GET, PUT /api/ola-policies | any; admin (internal task handoff targets per task department and priority) |
-| GET, POST /api/assets; PUT /api/assets/{id}; POST /api/assets/sync | staff (`GET`, optional `kind`, `site`, `maintenance` filters); admin (`GET ?all=true`, `POST`, `PUT`); admin or `svc` (`POST /api/assets/sync` idempotent upsert by tag preserving UUIDs and case attachments) |
+| GET, POST /api/assets; PUT /api/assets/{id}; POST /api/assets/sync | staff (`GET`, optional `kind`, `site`, `maintenance` filters); admin (`GET ?all=true`, `POST`, `PUT`); admin or `svc` (`POST /api/assets/sync` idempotent upsert by tag preserving UUIDs and case attachments; a descriptive field left out or `null` is kept, `""` clears it) |
 | GET /api/assets/{id}/cases | staff (visible cases attached to this asset, up to 200, `404` if asset unknown) |
 | GET, POST /api/assets/{id}/dependencies; DELETE /api/assets/{id}/dependencies/{target} | staff (`GET`); admin (`POST`/`DELETE`, acyclic dependency graph between assets) |
 | GET /api/users | staff (active provisioned `user_name` and `display_name`, ordered by display name then user name) |
