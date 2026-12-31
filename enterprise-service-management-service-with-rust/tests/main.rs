@@ -313,7 +313,8 @@ impl Graph {
                         .and_then(|bytes| String::from_utf8(bytes).ok());
                     match mime {
                         None => StatusCode::BAD_REQUEST,
-                        Some(mime) if mime.contains("REFUSE") => {
+                        Some(mime) if base64_decode(mime.split_once("\r\n\r\n").map_or("", |p| p.1.trim()))
+                            .contains("REFUSE") => {
                             *send.refused.lock().unwrap() += 1;
                             StatusCode::BAD_REQUEST
                         }
