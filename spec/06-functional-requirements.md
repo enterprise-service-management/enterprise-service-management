@@ -125,3 +125,9 @@ Delivery state is in [§14](14-implementation-status.md).
   does not restart the clock. Explicit erasure bypasses only the waiting period.
   Erasure removes the case and its dependent records (§12) and appends an audit event in one
   transaction. Reads then return 404. Case numbers are never reused.
+- **6.16 Configuration promotion.** An administrator exports the tenant's configuration (languages, departments,
+  workflows, catalogue, SLA, default SLA and OLA policies, runbooks, guided flows; never cases, people, the audit log
+  or secrets) and imports it elsewhere, with a `dry_run` preview. Import creates what is missing and changes what
+  differs, departments' names and restrictions included; a field a department leaves out keeps its value, and the
+  summary counts the departments created or changed. Only a member of a department can lift its restriction
+  (`422` otherwise).

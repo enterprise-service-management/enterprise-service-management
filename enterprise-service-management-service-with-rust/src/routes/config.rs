@@ -34,8 +34,9 @@ struct LanguagesBundle {
 struct DepartmentBundle {
     key: String,
     name: String,
+    /// Left out, an existing department keeps what it has; a new one is open.
     #[serde(default)]
-    restricted: bool,
+    restricted: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -436,6 +437,43 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
     Ok(())
 }
 
+/// Creates or changes the bundle's departments and says how many that was. Lifting a restriction
+/// would show the department's cases to the importer, so only a member of it may.
+async fn apply_departments(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    departments: &[DepartmentBundle],
+) -> Result<usize> {
+    let mut changed = 0;
+    for d in departments {
+        let restricted: Option<bool> =
+            sqlx::query_scalar("SELECT restricted FROM departments WHERE key = $1 FOR UPDATE")
+                .bind(&d.key)
+                .fetch_optional(&mut **tx)
+                .await?;
+        if restricted == Some(true) && d.restricted == Some(false) && !caller.works_in(&d.key) {
+            return invalid(format!(
+                "department '{}': only a member of it can lift its restriction",
+                d.key
+            ));
+        }
+        let done = sqlx::query(
+            "INSERT INTO departments AS d (key, name, restricted) \
+             VALUES ($1, $2, coalesce($3, false)) \
+             ON CONFLICT (tenant, key) DO UPDATE SET \
+               name = EXCLUDED.name, restricted = coalesce($3, d.restricted) \
+             WHERE (d.name, d.restricted) IS DISTINCT FROM (EXCLUDED.name, coalesce($3, d.restricted))",
+        )
+        .bind(&d.key)
+        .bind(&d.name)
+        .bind(d.restricted)
+        .execute(&mut **tx)
+        .await?;
+        changed += usize::from(done.rows_affected() > 0);
+    }
+    Ok(changed)
+}
+
 async fn apply_core_entities(tx: &mut db::Tx, b: &ConfigBundle) -> Result<usize> {
     if let Some(ref lang) = b.languages {
         sqlx::query(
@@ -444,17 +482,6 @@ async fn apply_core_entities(tx: &mut db::Tx, b: &ConfigBundle) -> Result<usize>
         )
         .bind(&lang.primary_language)
         .bind(&lang.secondary_language)
-        .execute(&mut **tx)
-        .await?;
-    }
-    for d in &b.departments {
-        sqlx::query(
-            "INSERT INTO departments (key, name, restricted) VALUES ($1, $2, $3) \
-             ON CONFLICT (tenant, key) DO NOTHING",
-        )
-        .bind(&d.key)
-        .bind(&d.name)
-        .bind(d.restricted)
         .execute(&mut **tx)
         .await?;
     }
@@ -531,11 +558,12 @@ async fn import_config(
             .await?;
     }
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    let departments = apply_departments(&mut tx, &caller, &b.departments).await?;
     let workflows_published = apply_core_entities(&mut tx, b).await?;
     apply_policies_and_templates(&mut tx, b).await?;
 
     let summary = json!({
-        "departments": b.departments.len(),
+        "departments": departments,
         "workflows_published": workflows_published,
         "catalogue": b.catalogue.len(),
         "sla_policies": b.sla_policies.len(),

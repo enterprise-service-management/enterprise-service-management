@@ -1003,3 +1003,45 @@ async fn the_configured_ocr_sidecar_alone_may_be_private_and_plain_http() {
     unsafe { std::env::remove_var("ESM_OCR_URL") };
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn import_applies_changes_to_an_existing_department() {
+    let w = world().await;
+    let (boss, _) = w.base().await;
+    let olive = w.who("olive", "acme", &["access=admin"]);
+    let bundle = |name: &str, restricted: bool| {
+        json!({"bundle": {"schema_version": 1,
+            "departments": [{"key": "it", "name": name, "restricted": restricted}]}})
+    };
+    let path = "/api/config/import";
+    let done = w.ok("POST", &olive, path, bundle("IT secure", true)).await;
+    assert_eq!(done["summary"]["departments"], 1);
+    let name: String = w
+        .read(
+            "acme",
+            "SELECT name || ':' || restricted FROM departments WHERE key = 'it'",
+        )
+        .await;
+    assert_eq!(name, "IT secure:true");
+    let again = w.ok("POST", &olive, path, bundle("IT secure", true)).await;
+    assert_eq!(
+        again["summary"]["departments"], 0,
+        "nothing changed: {again}"
+    );
+
+    // Lifting a restriction would show the department's cases to the importer.
+    let (status, value) = w
+        .call("POST", &olive, path, bundle("IT secure", false))
+        .await;
+    assert_eq!(status, 422, "{value}");
+    w.ok("POST", &boss, path, bundle("IT", false)).await;
+    let name: String = w
+        .read(
+            "acme",
+            "SELECT name || ':' || restricted FROM departments WHERE key = 'it'",
+        )
+        .await;
+    assert_eq!(name, "IT:false");
+    w.database.close().await;
+}
