@@ -997,10 +997,20 @@ test("an administrator manages scheduled requests and triggers due runs", async 
   await page.getByLabel("Requester id").fill("ada");
   await page.getByLabel("Subject").fill("TLS certificate expiry");
   await page.getByLabel("Interval in days (blank = one-off expiry)").fill("");
+  // The catalogue item's own questions are asked, hidden ones are not sent.
+  await expect(page.getByLabel("Vehicle registration")).toHaveCount(0);
+  await page.getByLabel("Start date (required)").fill("2027-02-01");
   await page.getByRole("button", { name: "Add schedule" }).click();
   await expect(page.getByRole("status")).toContainText(
     'Scheduled "TLS certificate expiry".',
   );
+  const seen = (await (await page.request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: { form: unknown };
+  }[];
+  expect(
+    seen.filter((s) => s.path === "/api/schedules").at(-1)?.body.form,
+  ).toEqual({ drives: false, start: "2027-02-01" });
   await expect(
     page.getByRole("rowheader", { name: "TLS certificate expiry" }),
   ).toBeVisible();

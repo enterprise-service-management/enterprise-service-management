@@ -2,6 +2,7 @@
   import { goto } from "$app/navigation";
   import { ErrorSummary } from "@lilydesignsystem/svelte-headless";
   import { api, ApiError, messageOf, submissionKeys } from "#lib/api/client.js";
+  import FormFields from "#lib/components/FormFields.svelte";
   import {
     evaluate,
     fieldProblems,
@@ -80,60 +81,7 @@
     Summary (optional)
     <input bind:value={subject} maxlength="200" />
   </label>
-  {#each shown.visible as field (field.key)}
-    {const invalid = $derived(byField[field.key] !== undefined)}
-    {const described = $derived(invalid ? `e-${field.key}` : undefined)}
-    <div class="field">
-      <label for="f-{field.key}">
-        {field.label}{field.required ? " (required)" : ""}
-      </label>
-      {#if field.kind === "textarea"}
-        <textarea
-          id="f-{field.key}"
-          rows="4"
-          bind:value={values[field.key] as string}
-          required={field.required}
-          aria-invalid={invalid}
-          aria-describedby={described}></textarea>
-      {:else if field.kind === "boolean"}
-        <input
-          id="f-{field.key}"
-          type="checkbox"
-          bind:checked={values[field.key] as boolean}
-          aria-invalid={invalid}
-          aria-describedby={described}
-        />
-      {:else if field.kind === "select"}
-        <select
-          id="f-{field.key}"
-          bind:value={values[field.key]}
-          required={field.required}
-          aria-invalid={invalid}
-          aria-describedby={described}
-        >
-          <option value="">Choose one</option>
-          {#each field.options ?? [] as option (option)}<option value={option}>
-              {option}
-            </option>{/each}
-        </select>
-      {:else}
-        <!-- A number is held as text, so that what is sent is decided in one place. -->
-        <input
-          id="f-{field.key}"
-          type={field.kind === "number" ? "text" : field.kind}
-          inputmode={field.kind === "number" ? "decimal" : undefined}
-          value={values[field.key] as string}
-          oninput={(e) => (values[field.key] = e.currentTarget.value)}
-          required={field.required}
-          aria-invalid={invalid}
-          aria-describedby={described}
-        />
-      {/if}
-      {#if invalid}<p class="field-error" id="e-{field.key}">
-          {byField[field.key]}
-        </p>{/if}
-    </div>
-  {/each}
+  <FormFields fields={shown.visible} bind:values {byField} />
   <label class="field">
     Details (optional)
     <textarea rows="4" bind:value={description}></textarea>

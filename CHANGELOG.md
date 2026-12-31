@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed the Schedules page: it said "Opened undefined scheduled case(s)" (the service answers `triggered`, not `opened`), and it could not send form answers, so items with required questions were always refused. The catalogue item's form now shows there, shared with the request page. Answers on an existing schedule cannot be viewed or edited. Tested in the browser against the mock service.
+
 Fixed saving a runbook whose step has "Due hours", which failed in the browser before anything was sent. Tested in the browser against the mock service.
 
 An open case tab no longer keeps a direct OpenID Connect session alive for ever: presence posts stop while the tab is hidden or after 3 minutes without input. The BFF library (`axa-sveltekit-bff` 0.1.0) cannot exclude a request from session renewal, so the idle period counts from up to 3 minutes after the last input. Tested in the browser with a controlled clock against the mock service; idle sign-out itself was not waited out, and hidden tabs were simulated.

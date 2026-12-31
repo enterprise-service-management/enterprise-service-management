@@ -1069,6 +1069,9 @@ http
         return send(201, { peer_key: body.peer_key, mode: body.mode });
       }
       if (req.method === "POST" && url.pathname === "/api/schedules") {
+        // As the service does, check the answers against the item's form.
+        if (body.catalogue_key === "starter" && !body.form?.start)
+          return send(422, { status: 422, detail: "start: is required" });
         const added = {
           id: `sc-${gets["/api/schedules"].length + 1}`,
           ...body,
@@ -1079,7 +1082,7 @@ http
         return send(200, { id: added.id });
       }
       if (req.method === "POST" && url.pathname === "/api/schedules/run") {
-        return send(200, { opened: 1 });
+        return send(200, { triggered: 1 });
       }
       if (
         req.method === "DELETE" &&

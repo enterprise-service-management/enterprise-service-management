@@ -3,6 +3,13 @@
   import { api, messageOf } from "#lib/api/client.js";
   import type { ScheduledRequest } from "#lib/api/types.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
+  import FormFields from "#lib/components/FormFields.svelte";
+  import {
+    evaluate,
+    fieldProblems,
+    initialValues,
+    type Values,
+  } from "#lib/form-view.js";
   import { dateTime } from "#lib/format.js";
   import type { PageData } from "./$types";
 
@@ -17,12 +24,27 @@
   let problem = $state<string | null>(null);
   let notice = $state("");
   let busy = $state(false);
+  /** The answers to the chosen item's form, sent with each case it opens. */
+  let values = $state<Values>({});
+  let byField = $state<Record<string, string>>({});
+
+  const fields = $derived(
+    data.catalogue.find((item) => item.key === catalogueKey)?.form ?? [],
+  );
+  const shown = $derived(evaluate(fields, values));
+
+  function choose(key: string) {
+    catalogueKey = key;
+    values = initialValues(fields);
+    byField = {};
+  }
 
   async function addSchedule(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
     problem = null;
     notice = "";
+    byField = {};
     const days = intervalDays.trim() ? Number(intervalDays) : null;
     try {
       await api("/schedules", {
@@ -31,6 +53,7 @@
           catalogue_key: catalogueKey,
           subject: subject.trim(),
           description: description.trim(),
+          form: shown.data,
           requester: requester.trim(),
           interval_days: days,
           next_run_at: nextRunAt.trim(),
@@ -38,9 +61,11 @@
       });
       notice = `Scheduled "${subject.trim()}".`;
       subject = description = "";
+      values = initialValues(fields);
       await invalidateAll();
     } catch (e) {
       problem = messageOf(e);
+      byField = fieldProblems(problem, fields).byField;
     } finally {
       busy = false;
     }
@@ -51,10 +76,10 @@
     problem = null;
     notice = "";
     try {
-      const res = await api<{ opened: number }>("/schedules/run", {
+      const res = await api<{ triggered: number }>("/schedules/run", {
         method: "POST",
       });
-      notice = `Opened ${res.opened} scheduled case(s).`;
+      notice = `Opened ${res.triggered} scheduled case(s).`;
       await invalidateAll();
     } catch (e) {
       problem = messageOf(e);
@@ -142,7 +167,7 @@
   <div class="row">
     <label class="field">
       Catalogue item
-      <select required bind:value={catalogueKey}>
+      <select required bind:value={() => catalogueKey, choose}>
         <option value="">Choose one</option>
         {#each data.catalogue as item (item.key)}
           <option value={item.key}>{item.name} ({item.key})</option>
@@ -162,6 +187,7 @@
     Description (optional)
     <textarea rows="3" bind:value={description}></textarea>
   </label>
+  <FormFields fields={shown.visible} bind:values {byField} />
   <div class="row">
     <label class="field">
       Interval in days (blank = one-off expiry)
