@@ -244,6 +244,21 @@ fn agent(department: &str) -> enterprise_service_management::auth::Caller {
     }
 }
 
+/// Allow-lists a partner that envelopes can be pushed to.
+async fn add_peer(w: &World, key: &str) {
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let (status, body) = w
+        .post(
+            &admin,
+            "/api/federation/peers",
+            json!({"peer_key": key, "name": key,
+            "remote_tenant": "north", "default_catalogue_key": "new-starter",
+            "endpoint_url": "https://partner.example.org/api/federation/inbound"}),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn audit_fix_a_webhook_is_delivered_signed_and_never_to_a_private_address() {
@@ -790,6 +805,46 @@ async fn audit_fix_webhooks_hear_of_merges_and_of_reopening_by_email() {
         history,
         [json!("new"), json!("resolved"), json!("in_progress")]
     );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_federated_case_sends_later_status_changes_in_order() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let case = it_case(&w, "shared", json!({})).await;
+    add_peer(&w, "north").await;
+    let path = format!("/api/cases/{case}");
+    let (status, body) = w
+        .post(
+            &it,
+            &format!("{path}/federate"),
+            json!({"peer_key": "north", "mode": "co_own"}),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+    let started = json!({"status": "in_progress"});
+    assert_eq!(send_json(&w, "PATCH", &it, &path, started).await.0, 200);
+    let queued = column(
+        &w,
+        "SELECT payload_raw::jsonb FROM federation_outbox ORDER BY created_at",
+    )
+    .await;
+    assert_eq!(queued.len(), 2, "{queued:?}");
+    assert_eq!(queued[1]["status"], "in_progress");
+    assert_eq!(queued[1]["public_note"], Value::Null);
+
+    // A later state never overtakes an earlier one that has still to arrive.
+    let mut tried = Vec::new();
+    jobs::deliver_federation_events_with(&w.database.pool, "acme", |item| {
+        tried.push(item.body.clone());
+        async { Err("partner down".into()) }
+    })
+    .await
+    .unwrap();
+    assert_eq!(tried.len(), 1, "{tried:?}");
     w.database.close().await;
 }
 

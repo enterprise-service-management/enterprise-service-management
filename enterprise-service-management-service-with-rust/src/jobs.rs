@@ -554,6 +554,8 @@ where
            WHERE id IN ( \
              SELECT o.id FROM federation_outbox o JOIN federation_peers p ON p.id = o.peer_id \
              WHERE o.status = 'queued' AND p.active AND o.attempts < 5 AND o.next_attempt_at <= now() \
+               AND NOT EXISTS (SELECT 1 FROM federation_outbox e WHERE e.link_id = o.link_id \
+                               AND e.status = 'queued' AND e.created_at < o.created_at) \
              ORDER BY o.next_attempt_at LIMIT 20 FOR UPDATE OF o SKIP LOCKED \
            ) RETURNING * \
          ) \

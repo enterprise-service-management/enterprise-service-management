@@ -406,6 +406,7 @@ async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &s
     } else {
         resume(tx, case).await?;
     }
+    super::federation::queue_status(tx, case, status.as_str()).await?;
     jobs::publish(
         tx,
         "case.status_changed",

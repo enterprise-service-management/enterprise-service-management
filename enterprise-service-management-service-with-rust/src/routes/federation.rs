@@ -416,6 +416,41 @@ async fn record_outbound_link(
     Ok(link_id)
 }
 
+/// Queues the new status for each partner the case was pushed to. The envelope repeats what was
+/// agreed to be sent when it was federated, with the new status and no note or comment.
+pub(super) async fn queue_status(tx: &mut db::Tx, case_id: uuid::Uuid, status: &str) -> Result<()> {
+    let links: Vec<(uuid::Uuid, uuid::Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT l.id, p.id, p.endpoint_url, l.remote_tenant, o.payload_raw \
+         FROM federated_links l JOIN federation_peers p ON p.id = l.peer_id \
+         JOIN LATERAL (SELECT payload_raw FROM federation_outbox WHERE link_id = l.id \
+                       ORDER BY created_at DESC LIMIT 1) o ON true \
+         WHERE l.case_id = $1 AND l.direction = 'outbound' AND p.active AND p.endpoint_url <> ''",
+    )
+    .bind(case_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (link_id, peer_id, endpoint_url, remote_tenant, last) in links {
+        let mut envelope: FederationEnvelope = serde_json::from_str(&last)?;
+        status.clone_into(&mut envelope.status);
+        envelope.public_note = None;
+        envelope.timestamp = Timestamp::now().as_second();
+        // The clock, not the transaction's start, orders envelopes: the case row is locked here.
+        sqlx::query(
+            "INSERT INTO federation_outbox \
+               (link_id, peer_id, endpoint_url, remote_tenant, payload_raw, created_at) \
+             VALUES ($1, $2, $3, $4, $5, clock_timestamp())",
+        )
+        .bind(link_id)
+        .bind(peer_id)
+        .bind(endpoint_url)
+        .bind(remote_tenant)
+        .bind(serde_json::to_string(&envelope)?)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 async fn federate_case(
     State(ctx): State<AppContext>,
     caller: Caller,
