@@ -11,6 +11,11 @@ EnvironmentFile=%h/.config/esm/service.env
 Secret=esm_database_url,type=env,target=DATABASE_URL
 Secret=esm_secret_key,type=mount,target=/run/secrets/esm_secret_key
 Environment=ESM_SECRET_KEY_FILE=/run/secrets/esm_secret_key
+# Declared here because Podman builds OCI images by default, which carry no HEALTHCHECK.
+HealthCmd=enterprise-service-management health --ready
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=30
 ReadOnly=true
 DropCapability=ALL
 NoNewPrivileges=true

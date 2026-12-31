@@ -1,6 +1,6 @@
 # Web UI image (SvelteKit, adapter-node). Build context is this directory:
 #
-#   podman build --format oci -t enterprise-service-management-ui:local .
+#   podman build -t enterprise-service-management-ui:local .
 #
 # Run with ESM_API_URL set to the service.
 

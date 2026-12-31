@@ -4,6 +4,7 @@
 # them with ESM_SERVICE_IMAGE and ESM_UI_IMAGE.
 #
 #   scripts/test-deploy image    the service image starts with each sign-on setting
+#   scripts/test-deploy compose  the service in compose.yaml becomes healthy
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,7 +21,15 @@ fail() {
     exit 1
 }
 
+# compose.yaml requires these; the kits' own are set beside their tests.
+export POSTGRES_PASSWORD=postgres ESM_PORT="${ESM_PORT:-14241}"
+
+root_compose() {
+    ESM_SERVICE_IMAGE="$SERVICE_IMAGE" ESM_PASETO_KEYS="$KEYS" podman compose -p "$P-root" -f compose.yaml "$@"
+}
+
 cleanup() {
+    root_compose down -v >/dev/null 2>&1 || true
     podman rm -f -v "$P-service" "$P-provider" "$P-postgres" >/dev/null 2>&1 || true
     podman network rm "$P" >/dev/null 2>&1 || true
 }
@@ -36,6 +45,26 @@ wait_ready() {
         fi
         sleep 1
     done
+}
+
+# wait_healthy CONTAINER: its health check passes. A container without one fails at once.
+wait_healthy() {
+    tries=0
+    while :; do
+        state=$(podman inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1")
+        [ "$state" = healthy ] && return 0
+        tries=$((tries + 1))
+        if [ -z "$state" ] || [ "$tries" -ge 90 ]; then
+            podman logs "$1" >&2
+            fail "$1 is not healthy: ${state:-it has no health check}"
+        fi
+        sleep 1
+    done
+}
+
+# compose_container PROJECT SERVICE
+compose_container() {
+    podman ps -aq --filter "label=com.docker.compose.project=$1" --filter "label=com.docker.compose.service=$2"
 }
 
 # A throwaway database. It has no TLS, so the harness, and no kit, sets DB_ALLOW_INSECURE.
@@ -57,6 +86,8 @@ service() {
 }
 
 test_image() {
+    [ -n "$(podman image inspect -f '{{if .HealthCheck}}{{.HealthCheck.Test}}{{end}}' "$SERVICE_IMAGE")" ] ||
+        fail "$SERVICE_IMAGE has no health check: build it with --format docker"
     database
 
     echo "OpenID Connect issuer: the client for discovery is built at boot"
@@ -71,9 +102,14 @@ test_image() {
     wait_ready "$P-service"
 }
 
+test_compose() {
+    root_compose up -d --no-build
+    wait_healthy "$(compose_container "$P-root" api)"
+}
+
 case "${1:-}" in
-    image) ;;
-    *) fail "Usage: scripts/test-deploy image" ;;
+    image | compose) ;;
+    *) fail "Usage: scripts/test-deploy image|compose" ;;
 esac
 trap cleanup EXIT
 trap 'exit 130' INT TERM

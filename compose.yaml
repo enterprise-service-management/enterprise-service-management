@@ -15,12 +15,19 @@ services:
       timeout: 3s
       retries: 30
   api:
+    image: ${ESM_SERVICE_IMAGE:-localhost/esm-service:latest}
     build:
       context: .
       dockerfile: enterprise-service-management-service-with-rust/Containerfile
     depends_on:
       postgres:
         condition: service_healthy
+    # Declared here because Podman builds OCI images by default, which carry no HEALTHCHECK.
+    healthcheck:
+      test: ["CMD", "enterprise-service-management", "health", "--ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
     environment:
       # The database is on the private compose network only; a real deployment needs TLS to it.
       APP_ENV: development

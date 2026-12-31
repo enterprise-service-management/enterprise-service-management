@@ -33,6 +33,12 @@ services:
       ESM_PASETO_KEYS_URL: ${ESM_PASETO_KEYS_URL:-}
       ESM_READS_PER_MINUTE: ${ESM_READS_PER_MINUTE:-300}
       ESM_WRITES_PER_MINUTE: ${ESM_WRITES_PER_MINUTE:-60}
+    # Declared here because Podman builds OCI images by default, which carry no HEALTHCHECK.
+    healthcheck:
+      test: ["CMD", "enterprise-service-management", "health", "--ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
     expose:
       - "8080"
 

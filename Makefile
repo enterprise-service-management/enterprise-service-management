@@ -11,10 +11,11 @@ db:
 db-down:
 	podman compose -f compose.test.yaml down -v
 images:
-	podman build -t localhost/esm-service:latest -f $(SERVICE)/Containerfile .
+	podman build --format docker -t localhost/esm-service:latest -f $(SERVICE)/Containerfile .
 	podman build -t localhost/esm-ui:latest $(UI)
 test-deploy: images
 	scripts/test-deploy image
+	scripts/test-deploy compose
 test-service: db
 	cd $(SERVICE) && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && $(DRILL_ENV) cargo test --workspace -- --include-ignored
 test-recovery: db

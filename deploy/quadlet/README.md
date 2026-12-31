@@ -8,7 +8,7 @@ Rootless systemd Quadlet units for running Enterprise Service Management on a si
 
 1. Build the local images with Podman:
    ```bash
-   podman build -t localhost/esm-service:latest enterprise-service-management-service-with-rust
+   podman build --format docker -t localhost/esm-service:latest enterprise-service-management-service-with-rust
    podman build -t localhost/esm-ui:latest enterprise-service-management-ui-with-svelte
    ```
 2. Create Podman secrets (never commit real values):

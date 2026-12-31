@@ -28,6 +28,7 @@
   in a local Podman container. Checked refusal without the application role, restored migration
   history and switching from a separate runtime login to `esm_app`.
 - Deployment: `scripts/test-deploy` (`make test-deploy`) starts the built images with Podman. It checks that the
-  service image becomes ready with an OpenID Connect issuer and with a PASETO key URL.
+  service image declares a health check, becomes ready with an OpenID Connect issuer and with a PASETO key URL,
+  and is healthy under `compose.yaml`.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,
   Microsoft Entra ID, the federated single sign-on link.

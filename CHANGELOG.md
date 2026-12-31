@@ -136,6 +136,8 @@ Fixed outbound delivery tests that could not fail for the reason they gave (audi
 
 Fixed the tests for the Microsoft Graph mail worker and AI assist running a copy of the code (audit P1-22). `mail_worker::sync_with_reqwest` and `routes::ai::assist_case_with_reqwest` are removed; the tests now call `mail_worker::sync` and `routes::ai::assist`, which production calls, with a client allowed to reach a loopback stand-in. The HTTP handler's own client setup is still only exercised up to its refusal of loopback. No live Graph or AI provider was used.
 
+Fixed (audit P2-1): Podman builds OCI images by default and drops the image's `HEALTHCHECK`. `compose.yaml`, the Podman compose kit and the Quadlet service unit now declare their own, and `make images` builds with `--format docker`. `scripts/test-deploy compose` checks that the service in `compose.yaml` becomes healthy. Not tested: health-triggered restarts.
+
 Fixed (audit P0-1): the service image installs `ca-certificates`. Without them it did not start with `ESM_PASETO_KEYS_URL` or `ESM_OIDC_ISSUER` ("could not build HTTP client"), and could make no outbound HTTPS request. `scripts/test-deploy image` starts the built image both ways. Not tested: a request to a real identity provider or webhook receiver over HTTPS.
 
 - Upgraded to `axa` 0.31 and `axa-test` 0.22. Rust 1.101.0 toolchain, minimum supported Rust 1.99.

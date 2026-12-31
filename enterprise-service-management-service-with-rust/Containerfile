@@ -1,4 +1,5 @@
-# Build context: the repository root.
+# Build context: the repository root. Podman drops HEALTHCHECK unless the format is docker:
+#   podman build --format docker -f enterprise-service-management-service-with-rust/Containerfile .
 FROM docker.io/library/rust:1.101.0-trixie AS builder
 WORKDIR /app
 COPY enterprise-service-management-service-with-rust/ ./
