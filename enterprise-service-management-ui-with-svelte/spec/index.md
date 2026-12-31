@@ -31,7 +31,7 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/admin/schedules` | List, add and delete scheduled requests, answering the catalogue item's form (`when` visibility, 422 per field) as on `/request/[key]`; run what is due and say how many cases the service reports as `triggered` |
 | `/admin/runbooks` | List, save and delete department runbooks; each step may have due hours |
 | `/admin/webhooks` | List, add (secret shown once), edit and remove webhooks, offering every event the service accepts (`case.satisfaction.low` included) |
-| `/audit` | Entries (200 at a time) and chain verification (administrators). The subject access export names the restricted departments it did not search (`restricted_departments_omitted`), without counting their cases |
+| `/audit` | Entries (200 at a time) and chain verification (administrators). The subject access export names the restricted departments it did not search (`restricted_departments_omitted`), without counting their cases. Entries the service redacts (restricted departments the administrator is not in) show as withheld, and a tail anchor with a `null` hash says it is withheld, not that the chain is empty |
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links, which keep the
 list's filters.

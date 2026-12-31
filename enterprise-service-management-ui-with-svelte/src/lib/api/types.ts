@@ -500,7 +500,7 @@ export interface AuditAnchor {
   tenant: string;
   entries: number;
   last_seq: number;
-  tail_hash: string;
+  tail_hash: string | null;
   last_at_micros: number;
   anchored_at: string;
 }

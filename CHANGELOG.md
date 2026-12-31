@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The audit page shows entries the service redacts for restricted departments as withheld, and says a `null` anchor hash is withheld instead of showing "(empty chain)". It does not say which department an entry is withheld for, because the service does not say. Tested against stubbed service answers in the browser and unit tests only.
+
 The audit page's subject access export names the restricted departments it did not search (`restricted_departments_omitted`) instead of counting omitted cases. Needs the service change that returns that list; against a service that still returns `omitted_restricted_cases` the page fails to show the result. Tested against the mock service only.
 
 The case page now lists the service's `semantic_duplicates` under "Similar wording", saying that it compares words and not meaning, and `/admin/ai` names its switch the same way instead of "semantic". The matching itself is unchanged: it misses paraphrases and can match unrelated text. Tested against the mock service only.

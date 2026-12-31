@@ -7,6 +7,7 @@
     DsarExport,
     Verification,
   } from "#lib/api/types.js";
+  import { auditActor, auditDetail, tailHash } from "#lib/audit.js";
   import DataTable from "#lib/components/DataTable.svelte";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { dateTime } from "#lib/format.js";
@@ -32,13 +33,13 @@
       header: "When",
       format: (v) => dateTime(Number(v) / 1000),
     },
-    { id: "actor", header: "Who" },
+    { id: "actor", header: "Who", format: (v) => auditActor(String(v)) },
     { id: "action", header: "Action" },
     { id: "subject", header: "Record" },
     {
       id: "detail",
       header: "Detail",
-      format: (v) => JSON.stringify(v),
+      format: auditDetail,
       sortable: false,
     },
   ];
@@ -112,7 +113,7 @@
       Sequence <strong>{anchor.last_seq}</strong> ({anchor.entries} total entries),
       captured {dateTime(anchor.anchored_at)}.
     </p>
-    <p><code>{anchor.tail_hash || "(empty chain)"}</code></p>
+    <p><code>{tailHash(anchor.tail_hash)}</code></p>
   </section>
 {/if}
 <details class="card">

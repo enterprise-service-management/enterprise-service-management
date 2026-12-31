@@ -1081,6 +1081,54 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   ).toBeVisible();
 });
 
+test("the audit log says what it withholds about restricted departments", async ({
+  page,
+}) => {
+  await page.route("**/api/proxy/api/audit", (route) =>
+    route.fulfill({
+      json: [
+        {
+          seq: 1,
+          at_micros: 1798000000000000,
+          actor: "[restricted]",
+          action: "case.commented",
+          subject: RESTRICTED,
+          detail: { redacted: true },
+          prev_hash: null,
+          hash: null,
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/proxy/api/audit/anchor", (route) =>
+    route.fulfill({
+      json: {
+        tenant: "acme",
+        entries: 1,
+        last_seq: 1,
+        tail_hash: null,
+        last_at_micros: 1798000000000000,
+        anchored_at: "2027-01-01T00:00:00Z",
+      },
+    }),
+  );
+  await signIn(page);
+  await page.goto("/audit");
+  await expect(
+    page.getByRole("cell", { name: "case.commented" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Withheld", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Withheld: restricted department" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Fetch tail anchor" }).click();
+  const anchor = page.getByRole("region", { name: "Audit tail anchor" });
+  await expect(anchor).toContainText("Tail hash withheld");
+  await expect(anchor).not.toContainText("empty chain");
+});
+
 test("employees step through guided troubleshooting to a pre-filled request", async ({
   page,
 }) => {
