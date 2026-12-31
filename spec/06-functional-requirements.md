@@ -167,3 +167,6 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.18 Intake that answers with its refusal.** The MCP `create_case` tool and the Slack and Teams
   `create` commands reply with an explanation when a case cannot be opened. They open the whole case, with
   its tasks and audit entry, or nothing.
+- **6.19 Critical hazards.** A case whose hazard likelihood times severity is 16 or more becomes resolved
+  only with a resolution note. Finishing its last task leaves it `in_progress` for an agent to resolve with
+  the note, and a broadcast that resolves linked cases passes over it.

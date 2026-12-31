@@ -926,6 +926,13 @@ struct Change {
     major_incident: Option<bool>,
 }
 
+/// A case with a critical hazard (likelihood x severity of 16 or more) is resolved only by someone
+/// who says in a resolution note what was done.
+fn needs_resolution_note(found: &Value) -> bool {
+    let score = |key: &str| found[key].as_i64().unwrap_or(0);
+    score("hazard_likelihood") * score("hazard_severity") >= 16
+}
+
 /// Refuses a change that could not be right whoever asked for it.
 fn acceptable(change: &Change, current: Status) -> Result<()> {
     // A finished case keeps the targets it was measured against, also when this change finishes it.
@@ -1036,12 +1043,11 @@ async fn change(
         if next == Status::Resolved && open > 0 {
             return invalid("the case has open tasks");
         }
-        if next == Status::Resolved && change.resolution_note.is_none() {
-            let l = found["hazard_likelihood"].as_i64().unwrap_or(0);
-            let s = found["hazard_severity"].as_i64().unwrap_or(0);
-            if l * s >= 16 {
-                return invalid("critical safety hazard requires a resolution note");
-            }
+        if next == Status::Resolved
+            && change.resolution_note.is_none()
+            && needs_resolution_note(&found)
+        {
+            return invalid("critical safety hazard requires a resolution note");
         }
         if next == Status::Cancelled {
             sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
@@ -1416,6 +1422,7 @@ struct LinkedChild {
     id: uuid::Uuid,
     status: String,
     open_tasks: i64,
+    critical: bool,
 }
 
 /// Broadcast a public update from a major incident to linked non-terminal child cases
@@ -1452,6 +1459,7 @@ async fn broadcast(
 
     let children: Vec<LinkedChild> = sqlx::query_as(
         "SELECT DISTINCT c.id, c.status, \
+           coalesce(c.hazard_likelihood * c.hazard_severity >= 16, false) AS critical, \
            (SELECT count(*) FROM tasks t WHERE t.case_id = c.id AND t.state IN ('pending', 'ready')) AS open_tasks \
          FROM case_links l \
          JOIN cases c ON c.id = CASE WHEN l.from_case = $1 THEN l.to_case ELSE l.from_case END \
@@ -1480,7 +1488,7 @@ async fn broadcast(
         )
         .await?;
         children_updated += 1;
-        if input.resolve_children && child.open_tasks == 0 {
+        if input.resolve_children && child.open_tasks == 0 && !child.critical {
             let current: Status = serde_json::from_value(Value::String(child.status))?;
             if current != Status::Resolved && current.may_become(Status::Resolved) {
                 set_status(&mut tx, child.id, Status::Resolved, &caller.sub).await?;
@@ -2121,7 +2129,7 @@ async fn check_quorum_vote(
 async fn finalize_task_transition(
     tx: &mut db::Tx,
     case: uuid::Uuid,
-    found_status: &Value,
+    found: &Value,
     tasks: &[Value],
     task: &Value,
     key: &str,
@@ -2160,9 +2168,11 @@ async fn finalize_task_transition(
         .bind(case)
         .fetch_one(&mut **tx)
         .await?;
-        if open == 0 {
+        // Finishing the tasks is not the resolution note a critical hazard asks for: the case stays
+        // open for an agent to resolve with one.
+        if open == 0 && !needs_resolution_note(found) {
             set_status(tx, case, Status::Resolved, actor).await?;
-        } else if *found_status == "new" {
+        } else if found["status"] == "new" || (open == 0 && found["status"] == "waiting") {
             set_status(tx, case, Status::InProgress, actor).await?;
         }
     }
@@ -2253,7 +2263,7 @@ async fn complete(
     finalize_task_transition(
         &mut tx,
         case,
-        &found["status"],
+        &found,
         &tasks,
         task,
         &key,

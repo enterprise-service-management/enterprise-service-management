@@ -596,6 +596,78 @@ async fn audit_fix_a_failed_mcp_case_creation_leaves_no_half_case() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_finishing_the_last_task_does_not_skip_the_critical_hazard_note() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    w.ok(
+        &admin,
+        "/api/workflows",
+        json!({"key": "fix", "name": "Fix", "steps": [
+        {"key": "work", "title": "Work", "department": "it"}]}),
+    )
+    .await;
+    let case = it_case(
+        &w,
+        "outage",
+        json!({"kind": "incident", "workflow_key": "fix"}),
+    )
+    .await;
+    let path = format!("/api/cases/{case}");
+    let hazard = json!({"likelihood": 5, "severity": 5});
+    assert_eq!(
+        send_json(&w, "PUT", &it, &format!("{path}/hazard"), hazard)
+            .await
+            .0,
+        200
+    );
+
+    let (status, body) = w
+        .post(
+            &it,
+            &format!("{path}/tasks/work"),
+            json!({"decision": "done"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(w.get(&it, &path).await.1["status"], "in_progress");
+    let bare = json!({"status": "resolved"});
+    assert_eq!(send_json(&w, "PATCH", &it, &path, bare).await.0, 422);
+    let noted = json!({"status": "resolved", "resolution_note": "Isolated the supply."});
+    assert_eq!(send_json(&w, "PATCH", &it, &path, noted).await.0, 200);
+
+    // A broadcast may not resolve a critical child without its own note either.
+    let problem = it_case(&w, "cause", json!({"kind": "problem"})).await;
+    let child = it_case(&w, "effect", json!({"kind": "incident"})).await;
+    let hazard = json!({"likelihood": 4, "severity": 4});
+    let child_path = format!("/api/cases/{child}");
+    assert_eq!(
+        send_json(&w, "PUT", &it, &format!("{child_path}/hazard"), hazard)
+            .await
+            .0,
+        200
+    );
+    w.ok(
+        &w.who("ada", "acme", &["access=admin", "dept=it"]),
+        &format!("/api/cases/{problem}/links"),
+        json!({"to": child, "relation": "relates_to"}),
+    )
+    .await;
+    let sent = w
+        .ok(
+            &it,
+            &format!("/api/cases/{problem}/broadcast"),
+            json!({"body": "Fixed.", "resolve_children": true}),
+        )
+        .await;
+    assert_eq!(sent["children_resolved"], 0, "{sent}");
+    assert_eq!(w.get(&it, &child_path).await.1["status"], "new");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
