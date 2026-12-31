@@ -1155,7 +1155,7 @@ http
         return send(200, { id: added.id });
       }
       if (req.method === "POST" && url.pathname === "/api/schedules/run") {
-        return send(200, { triggered: 1 });
+        return send(200, { triggered: 1, failed: 0 });
       }
       if (
         req.method === "DELETE" &&

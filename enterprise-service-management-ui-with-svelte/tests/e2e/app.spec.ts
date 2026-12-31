@@ -1207,6 +1207,65 @@ test("an administrator manages scheduled requests and triggers due runs", async 
   );
 });
 
+test("failed and switched-off schedules are shown as such", async ({
+  page,
+}) => {
+  const schedule = (
+    id: string,
+    subject: string,
+    interval_days: number | null,
+    last_run_at: string | null,
+    active: boolean,
+  ) => ({
+    id,
+    catalogue_key: "starter",
+    subject,
+    description: "",
+    requester: "ada",
+    interval_days,
+    next_run_at: "2027-04-01T09:00:00Z",
+    last_run_at,
+    active,
+  });
+  await page.route("**/api/proxy/api/schedules", (route) =>
+    route.fulfill({
+      json: [
+        schedule("a", "Still running", 30, null, true),
+        schedule("b", "Refused recurring", 30, "2027-01-01T09:00:00Z", false),
+        schedule("c", "Refused one-off", null, null, false),
+        schedule("d", "Ran once", null, "2027-01-01T09:00:00Z", false),
+      ],
+    }),
+  );
+  await page.route("**/api/proxy/api/schedules/run", (route) =>
+    route.fulfill({ json: { triggered: 1, failed: 2 } }),
+  );
+  await signIn(page);
+  await page.goto("/admin/schedules");
+  const row = (name: string) => page.getByRole("row", { name });
+  await expect(
+    row("Still running").getByRole("cell", { name: "Active", exact: true }),
+  ).toBeVisible();
+  for (const name of ["Refused recurring", "Refused one-off"]) {
+    await expect(
+      row(name).getByRole("cell", { name: "Switched off", exact: true }),
+    ).toBeVisible();
+    await expect(
+      row(name).getByRole("cell", { name: "None", exact: true }),
+    ).toBeVisible();
+  }
+  await expect(
+    row("Ran once").getByRole("cell", { name: "Done", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Run due schedules now" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Opened 1 scheduled case(s).",
+  );
+  await expect(
+    page.getByText("2 schedule(s) could not open a case."),
+  ).toBeVisible();
+});
+
 test("an administrator registers a federation peer and sees the secret once", async ({
   page,
 }) => {

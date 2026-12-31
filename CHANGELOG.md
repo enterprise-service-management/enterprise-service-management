@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`/admin/schedules` now reports how many schedules failed to open a case, and shows each schedule as active, done or switched off, with no next run for an inactive one. The reason for a failure is only in the audit log, and a switched-off schedule cannot be switched on again: it has to be deleted and added anew. Tested in the browser against stubbed service answers and by unit tests only.
+
 The case page no longer offers to approve an AI action to the person who proposed it, and says a colleague must approve it; rejecting is still offered. The service refuses such an approval with 403. Tested in the browser against stubbed service answers only.
 
 The attachment note states the upload limit as 1,499,000 bytes instead of "1.5 MiB". The page does not check the size itself; the service refuses a larger file. The documents page states no limit.

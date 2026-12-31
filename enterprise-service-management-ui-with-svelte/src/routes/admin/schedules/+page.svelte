@@ -11,6 +11,7 @@
     type Values,
   } from "#lib/form-view.js";
   import { dateTime } from "#lib/format.js";
+  import { scheduleState } from "#lib/schedules.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -76,10 +77,14 @@
     problem = null;
     notice = "";
     try {
-      const res = await api<{ triggered: number }>("/schedules/run", {
-        method: "POST",
-      });
+      const res = await api<{ triggered: number; failed: number }>(
+        "/schedules/run",
+        { method: "POST" },
+      );
       notice = `Opened ${res.triggered} scheduled case(s).`;
+      if (res.failed > 0) {
+        problem = `${res.failed} schedule(s) could not open a case. One the service refuses is switched off; one that stays active is tried again.`;
+      }
       await invalidateAll();
     } catch (e) {
       problem = messageOf(e);
@@ -128,6 +133,7 @@
         <th scope="col">Requester</th>
         <th scope="col">Cadence</th>
         <th scope="col">Next run</th>
+        <th scope="col">State</th>
         <th scope="col">Actions</th>
       </tr>
     </thead>
@@ -142,7 +148,8 @@
               ? `Every ${item.interval_days} days`
               : "One-off"}
           </td>
-          <td>{dateTime(item.next_run_at)}</td>
+          <td>{item.active ? dateTime(item.next_run_at) : "None"}</td>
+          <td>{scheduleState(item)}</td>
           <td>
             <button
               type="button"
@@ -158,6 +165,13 @@
       {/each}
     </tbody>
   </table>
+  {#if data.schedules.some((item) => scheduleState(item) === "Switched off")}
+    <p>
+      The service switches off a schedule it cannot open a case for, and the
+      audit log records why (<code>schedule.failed</code>). Once the cause is
+      fixed, delete the schedule and add it again.
+    </p>
+  {/if}
 {:else}
   <p>No scheduled requests configured yet.</p>
 {/if}
