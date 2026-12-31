@@ -105,6 +105,10 @@ const call = async (method, path, body) => {
 
 // A new tenant and a stored signing secret: the database role, its grants and ESM_SECRET_KEY.
 expect("GET /api/me", await call("GET", "/api/me"), 200);
+if (env.PROBE_ME) {
+  const me = await (await fetch("http://127.0.0.1:1241/api/me", { headers: { authorization: `Bearer ${token}` } })).json();
+  expect("tenant, departments, admin", JSON.stringify([me.tenant, me.departments, me.admin]), env.PROBE_ME);
+}
 expect("POST /api/departments", await call("POST", "/api/departments", { key: "it", name: "IT" }), 200);
 expect(
   "POST /api/webhooks",

@@ -31,7 +31,8 @@
   service image declares a health check, becomes ready with an OpenID Connect issuer and with a PASETO key URL,
   and is healthy under `compose.yaml`. It starts each kit in `deploy/` with a stand-in OpenID Connect provider and
   checks that a signed request creates a tenant and stores an encrypted signing secret, and that a person can sign in
-  through the web UI and reach the service. The Quadlet units are turned
+  through the web UI and reach the service. It also gives the service the settings in the Entra ID guide, with a token
+  shaped like Entra's. The Quadlet units are turned
   into commands by Quadlet's generator and the Helm chart is rendered and run with Podman; neither systemd nor a
   Kubernetes cluster is exercised.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,

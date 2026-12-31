@@ -6,7 +6,8 @@
 #   scripts/test-deploy image    the service image starts with each sign-on setting
 #   scripts/test-deploy compose  the service in compose.yaml becomes healthy
 #   scripts/test-deploy kits     each kit in deploy/ starts and serves a signed-in request
-#                                (also compose-kit, quadlet and helm, one at a time)
+#                                (also compose-kit, quadlet, helm and entra, one at a time)
+#   scripts/test-deploy entra    the settings in the Entra ID guide accept a token shaped like Entra's
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -95,7 +96,7 @@ beside() {
     # podman-compose puts its containers in a pod, and only a member of it may share a container's network.
     pod=$(podman inspect -f '{{.Pod}}' "$target")
     podman run ${pod:+--pod "$pod"} --network "container:$target" -e PROBE_KEY="$PROBE_KEY" \
-        -e PROBE_AUDIENCE="$AUDIENCE" -e PROBE_CLIENT_ID=esm-ui -e PROBE_ORIGIN=https://esm.example.test "$@"
+        -e PROBE_AUDIENCE="$AUDIENCE" -e PROBE_ME="${PROBE_ME:-}" -e PROBE_CLIENT_ID=esm-ui -e PROBE_ORIGIN=https://esm.example.test "$@"
 }
 
 # probe CONTAINER CLAIMS: scripts/deploy-probe.mjs calls the service.
@@ -368,7 +369,50 @@ EOF
     signin "$P-esm-service" "$P-esm-ui"
 }
 
+# guide_block HEADING: the first fenced block under it in the Entra ID guide, with its placeholders filled in.
+guide_block() {
+    awk -v heading="### $1" '
+        $0 == heading { section = 1; next }
+        section && /^```/ { if (inside) exit; inside = 1; next }
+        inside' deploy/identity/entra-id-oidc-scim.md |
+        sed -e "s/<esm-api-app-id>/$AUDIENCE/g" -e 's/<esm-tenant-id>/demo/g' -e 's/<[a-z-]*>/x/g'
+}
+
+# The Entra ID guide's settings, as written, with a token shaped like an Entra v2 access token: the audience is
+# the API's application id, and there is no email_verified claim.
+test_entra() {
+    AUDIENCE=11111111-2222-3333-4444-555555555555
+    for name in $(guide_block 'UI BFF environment variables' | sed -n 's/^\([A-Z_]*\)=.*/\1/p'); do
+        [ "$name" = ORIGIN ] || grep -q "^ *$name:" enterprise-service-management-ui-with-svelte/src/env.ts ||
+            fail "the guide gives the web UI $name, which it does not read"
+    done
+    guide_block 'Service environment variables' >"$T/entra.env"
+    grep -q '^ESM_OIDC_ISSUER=https://login.microsoftonline.com/x/v2.0$' "$T/entra.env" ||
+        fail "the guide's issuer is not Entra's v2.0 issuer"
+    database
+    (
+        set -a
+        . "$T/entra.env"
+        # The stand-in provider, in place of Microsoft's.
+        ESM_OIDC_ISSUER=http://127.0.0.1:9000
+        ESM_SECRET_KEY=$SECRET_KEY
+        # shellcheck disable=SC2046 # one -e for each name
+        service "$P" -e ESM_SECRET_KEY $(sed -n 's/^\(ESM_[A-Z_]*\)=.*/-e \1/p' "$T/entra.env")
+    )
+    wait_ready "$P-service"
+    for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$T/entra.env"); do
+        case $name in
+            ESM_OIDC_ISSUER | ESM_OIDC_AUDIENCES | ESM_OIDC_ROLES_CLAIM | ESM_OIDC_ROLE_MAP | ESM_OIDC_REQUIRE_VERIFIED_EMAIL) ;;
+            *) fail "the guide gives the service $name, which it does not read" ;;
+        esac
+    done
+    PROBE_ME='["demo",["it"],true]'
+    probe "$P-service" '{"roles":["esm.admin","esm.dept.it"]}'
+}
+
 test_kits() {
+    test_entra
+    cleanup
     test_compose_kit
     cleanup
     test_quadlet
@@ -377,8 +421,8 @@ test_kits() {
 }
 
 case "${1:-}" in
-    image | compose | compose-kit | quadlet | helm | kits) ;;
-    *) fail "Usage: scripts/test-deploy image|compose|kits|compose-kit|quadlet|helm" ;;
+    image | compose | compose-kit | quadlet | helm | entra | kits) ;;
+    *) fail "Usage: scripts/test-deploy image|compose|kits|compose-kit|quadlet|helm|entra" ;;
 esac
 trap 'cleanup; rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
