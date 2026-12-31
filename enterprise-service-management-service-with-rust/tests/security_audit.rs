@@ -941,3 +941,65 @@ async fn a_change_window_counts_the_restricted_overlaps_it_will_not_name() {
     assert!(!got.to_string().contains(&secret), "{got}");
     w.database.close().await;
 }
+
+/// Tests that set `ESM_OCR_URL` take turns.
+static OCR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A stand-in OCR sidecar on loopback that reads every file as the same invoice.
+async fn ocr_sidecar() -> String {
+    let app = axum::Router::new().route(
+        "/ocr",
+        axum::routing::post(|| async {
+            axum::Json(json!({"text": "Invoice No: INV-OCR-1\nTotal due: GBP 9.00"}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/ocr", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+fn upload(content_type: &str, bytes: &[u8]) -> Value {
+    json!({"filename": "scan", "content_type": content_type, "data_base64": b64(bytes)})
+}
+
+fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+    value["fields"]
+        .as_array()?
+        .iter()
+        .find(|f| f["field"] == name)?["value"]
+        .as_str()
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_configured_ocr_sidecar_alone_may_be_private_and_plain_http() {
+    let _turn = OCR.lock().await;
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let sidecar = ocr_sidecar().await;
+    let image = upload("image/png", b"\x89PNG\r\n\x1a\nscan");
+    let path = "/api/documents/extract/upload";
+    unsafe { std::env::set_var("ESM_OCR_URL", &sidecar) };
+    let (status, value) = w.call("POST", &agent, path, image.clone()).await;
+    assert_eq!(status, 200, "{value}");
+    assert_eq!(field(&value, "invoice_number"), Some("INV-OCR-1"));
+
+    // In production, a document does not cross a public network in plain text.
+    let production = context(Environment::Production, &w.database, &[]);
+    let verifier = w.keys.verifier("authentication-service", "main-x-service");
+    let server = TestServer::new(app::router(&production, verifier).unwrap());
+    // Nothing answers at this address.
+    unsafe { std::env::set_var("ESM_OCR_URL", "http://192.0.1.1:9/ocr") };
+    let (status, value) = call(&server, "POST", &agent, path, image.clone()).await;
+    assert_eq!(
+        (status, value["code"].as_str()),
+        (502, Some("ocr_insecure")),
+        "{value}"
+    );
+    // A private sidecar is still reached.
+    unsafe { std::env::set_var("ESM_OCR_URL", &sidecar) };
+    assert_eq!(call(&server, "POST", &agent, path, image).await.0, 200);
+    unsafe { std::env::remove_var("ESM_OCR_URL") };
+    w.database.close().await;
+}

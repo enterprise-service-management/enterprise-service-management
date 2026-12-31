@@ -79,7 +79,9 @@ Delivery state is in [§14](14-implementation-status.md).
   Signed outbound webhooks (Standard Webhooks) for case, task, approval and SLA events, carrying
   ids only. SCIM 2.0 user provisioning.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
-  line. Nothing is stored.
+  line. Nothing is stored. `ESM_OCR_URL` names the operator's OCR sidecar. That one URL may be on a loopback or
+  private address and use plain HTTP; no other host is reached and no redirect followed. In production, plain HTTP
+  to a public address is refused (`502`, `ocr_insecure`).
 - **6.10 Audit.** Every change, and each read of a restricted case by anyone but its requester, appends to a per-tenant
   hash chain that can be verified. Administrators read the log, but who did what on the cases of a restricted
   department, erased cases included, is for its members: to others, an entry about such a case, its files, drafts

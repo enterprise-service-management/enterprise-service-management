@@ -523,17 +523,90 @@ struct DocumentUpload {
     data_base64: String,
 }
 
+/// The operator's OCR sidecar, if one is configured.
+fn ocr_url() -> Option<String> {
+    std::env::var("ESM_OCR_URL")
+        .ok()
+        .map(|url| url.trim().to_owned())
+        .filter(|url| !url.is_empty())
+}
+
+/// Addresses a sidecar beside the service may have. Link-local is left out: it holds the cloud
+/// metadata service.
+const SIDECAR_NETS: [&str; 7] = [
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "::1/128",
+    "fc00::/7",
+];
+
+/// A client for that one URL: its host only, on a public or a sidecar address, no redirects. In
+/// production, plain HTTP must not leave the private network.
+async fn ocr_client(
+    url: &str,
+    production: bool,
+) -> std::result::Result<axa::http_client::Client, &'static str> {
+    use axa::http_client::{Client, Net, is_public, reqwest::Url};
+
+    let parsed = Url::parse(url).map_err(|_| "ocr_failed")?;
+    let host = parsed.host_str().ok_or("ocr_failed")?;
+    if production && parsed.scheme() != "https" {
+        let port = parsed.port_or_known_default().unwrap_or(80);
+        let mut addresses = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
+            .await
+            .map_err(|_| "ocr_failed")?;
+        if addresses.any(|address| is_public(address.ip())) {
+            return Err("ocr_insecure");
+        }
+    }
+    Client::builder()
+        .allow_hosts([host])
+        .allow_nets(
+            SIDECAR_NETS
+                .iter()
+                .filter_map(|net| net.parse::<Net>().ok()),
+        )
+        .max_redirects(0)
+        .build()
+        .map_err(|_| "ocr_failed")
+}
+
+/// The text the sidecar at `url` reads from a document.
+async fn read_with_ocr(
+    url: &str,
+    production: bool,
+    filename: &str,
+    content_type: &str,
+    data_base64: &str,
+) -> Result<String> {
+    let failed = |code: &str, why: &str| {
+        Error::CustomError(
+            axum::http::StatusCode::BAD_GATEWAY,
+            axa::error::ErrorDetail::new(code, why),
+        )
+    };
+    let client = ocr_client(url, production).await.map_err(|code| {
+        tracing::warn!(%code, "OCR sidecar refused");
+        failed(code, "OCR sidecar may not be reached")
+    })?;
+    call_ocr_sidecar(&client, url, filename, content_type, data_base64)
+        .await
+        .map_err(|why| {
+            tracing::warn!(%why, "OCR sidecar failed");
+            failed("ocr_failed", "OCR sidecar failed")
+        })
+}
+
 async fn call_ocr_sidecar(
+    client: &axa::http_client::Client,
     url: &str,
     filename: &str,
     content_type: &str,
     data_base64: &str,
 ) -> std::result::Result<String, String> {
-    let client = axa::http_client::Client::builder()
-        .https_only(false)
-        .max_redirects(0)
-        .build()
-        .map_err(|e| e.to_string())?;
     let response = client
         .post(url)
         .map_err(|e| e.to_string())?
@@ -562,6 +635,7 @@ async fn extract_uploaded_text(
     content_type: &str,
     data_base64: &str,
     bytes: Vec<u8>,
+    production: bool,
 ) -> Result<(&'static str, String)> {
     match content_type {
         "text/plain" | "text/csv" => {
@@ -578,45 +652,22 @@ async fn extract_uploaded_text(
                 return invalid("PDF upload must start with %PDF- header");
             }
             let extracted = extract::extract_pdf_text(&bytes);
-            if extracted.trim().is_empty()
-                && let Ok(ocr_url) = std::env::var("ESM_OCR_URL")
-                && !ocr_url.trim().is_empty()
-            {
-                let ocr_text =
-                    call_ocr_sidecar(ocr_url.trim(), filename, content_type, data_base64)
-                        .await
-                        .map_err(|why| {
-                            tracing::warn!(%why, "OCR sidecar failed");
-                            Error::CustomError(
-                                axum::http::StatusCode::BAD_GATEWAY,
-                                axa::error::ErrorDetail::new("ocr_failed", "OCR sidecar failed"),
-                            )
-                        })?;
-                Ok(("ocr", ocr_text))
-            } else {
-                Ok(("pdf", extracted))
+            match ocr_url() {
+                Some(url) if extracted.trim().is_empty() => {
+                    let text = read_with_ocr(&url, production, filename, content_type, data_base64);
+                    Ok(("ocr", text.await?))
+                }
+                _ => Ok(("pdf", extracted)),
             }
         }
         "image/png" | "image/jpeg" | "image/webp" => {
-            let Some(ocr_url) = std::env::var("ESM_OCR_URL")
-                .ok()
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty())
-            else {
+            let Some(url) = ocr_url() else {
                 return invalid(
                     "image OCR requires ESM_OCR_URL to be configured; upload a text, CSV, or text-based PDF",
                 );
             };
-            let ocr_text = call_ocr_sidecar(&ocr_url, filename, content_type, data_base64)
-                .await
-                .map_err(|why| {
-                    tracing::warn!(%why, "OCR sidecar failed");
-                    Error::CustomError(
-                        axum::http::StatusCode::BAD_GATEWAY,
-                        axa::error::ErrorDetail::new("ocr_failed", "OCR sidecar failed"),
-                    )
-                })?;
-            Ok(("ocr", ocr_text))
+            let text = read_with_ocr(&url, production, filename, content_type, data_base64);
+            Ok(("ocr", text.await?))
         }
         _ => invalid(
             "unsupported content_type; allowed: text/plain, text/csv, application/pdf, or images with ESM_OCR_URL",
@@ -626,7 +677,11 @@ async fn extract_uploaded_text(
 
 /// Extracts fields from an uploaded text, CSV, or PDF document (with optional `ESM_OCR_URL`
 /// sidecar fallback for scanned PDFs/images). Bytes are discarded immediately and never stored.
-async fn documents_upload(caller: Caller, Json(doc): Json<DocumentUpload>) -> Result<Response> {
+async fn documents_upload(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Json(doc): Json<DocumentUpload>,
+) -> Result<Response> {
     use base64::Engine as _;
 
     staff(&caller)?;
@@ -646,8 +701,9 @@ async fn documents_upload(caller: Caller, Json(doc): Json<DocumentUpload>) -> Re
     if bytes.is_empty() || bytes.len() > 1_500_000 {
         return invalid("document upload must be between 1 byte and 1.5 MiB");
     }
+    let production = ctx.environment.is_production_like();
     let (source, mut text) =
-        extract_uploaded_text(filename, &content_type, &doc.data_base64, bytes).await?;
+        extract_uploaded_text(filename, &content_type, &doc.data_base64, bytes, production).await?;
     if text.len() > extract::MAX_TEXT {
         text.truncate(text.floor_char_boundary(extract::MAX_TEXT));
     }
