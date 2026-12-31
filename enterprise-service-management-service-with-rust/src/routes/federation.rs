@@ -11,6 +11,7 @@ use axum::{
     body::Bytes,
     http::{HeaderMap, StatusCode},
 };
+use enterprise_service_management_domain::case::Status;
 use hmac::{Hmac, KeyInit, Mac};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -375,16 +376,6 @@ async fn record_outbound_link(
     envelope: &FederationEnvelope,
     payload_raw: &str,
 ) -> Result<uuid::Uuid> {
-    if envelope.mode == "warm_transfer" && matches!(envelope.status.as_str(), "new" | "in_progress")
-    {
-        sqlx::query(
-            "UPDATE cases SET status = 'waiting', waiting_since = coalesce(waiting_since, now()) \
-             WHERE id = $1",
-        )
-        .bind(case_id)
-        .execute(&mut **tx)
-        .await?;
-    }
     let link_id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO federated_links (case_id, peer_id, direction, mode, remote_tenant, remote_case_id, remote_status) \
          VALUES ($1, $2, 'outbound', $3, $4, $5, $6) \
@@ -402,8 +393,9 @@ async fn record_outbound_link(
     .await?;
     if let Some(url) = endpoint_url.map(str::trim).filter(|u| !u.is_empty()) {
         sqlx::query(
-            "INSERT INTO federation_outbox (link_id, peer_id, endpoint_url, remote_tenant, payload_raw) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO federation_outbox \
+               (link_id, peer_id, endpoint_url, remote_tenant, payload_raw, created_at) \
+             VALUES ($1, $2, $3, $4, $5, clock_timestamp())",
         )
         .bind(link_id)
         .bind(peer_id)
@@ -496,6 +488,12 @@ async fn federate_case(
     let secret = crate::secrets::open(&secret, &format!("{}:federation", caller.tenant))?;
     let payload_raw = serde_json::to_string(&envelope)?;
     let signature = sign_envelope(&secret, now, payload_raw.as_bytes())?;
+
+    // Handing a case over leaves it waiting on the partner: a status change like any other. It is
+    // made first, so that a partner already linked hears of the status before the handover itself.
+    if input.mode == "warm_transfer" && matches!(envelope.status.as_str(), "new" | "in_progress") {
+        cases::set_status(&mut tx, case_id, Status::Waiting, &caller.sub).await?;
+    }
 
     let link_id = record_outbound_link(
         &mut tx,

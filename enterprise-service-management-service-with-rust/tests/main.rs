@@ -370,6 +370,73 @@ async fn set_up_mail(w: &World) {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_warm_transfer_publishes_the_change_to_waiting() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    w.ok(
+        &admin,
+        "/api/webhooks",
+        json!({"url": "https://hooks.example.org/x", "events": ["case.status_changed"]}),
+    )
+    .await;
+    add_peer(&w, "partner").await;
+    let case = it_case(&w, "shared", json!({})).await;
+    let federate = format!("/api/cases/{case}/federate");
+    // Already shared with the same partner, then handed over to it.
+    for mode in ["co_own", "warm_transfer"] {
+        let (status, body) = w
+            .post(&it, &federate, json!({"peer_key": "partner", "mode": mode}))
+            .await;
+        assert_eq!(status, 201, "{body}");
+    }
+
+    let published = column(
+        &w,
+        "SELECT payload FROM outbox WHERE kind = 'case.status_changed'",
+    )
+    .await;
+    assert_eq!(published, [json!({"case_id": case, "status": "waiting"})]);
+    let history = column(
+        &w,
+        "SELECT to_jsonb(status) FROM case_events WHERE status = 'waiting'",
+    )
+    .await;
+    assert_eq!(history.len(), 1);
+
+    // The partner hears of the handover last, so it is not undone by the status update.
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    for _ in 0..4 {
+        let seen = bodies.clone();
+        jobs::deliver_federation_events_with(&w.database.pool, "acme", move |item| {
+            seen.lock()
+                .unwrap()
+                .push(serde_json::from_str(&item.body).unwrap());
+            async { Ok(jobs::FederationAck::default()) }
+        })
+        .await
+        .unwrap();
+    }
+    let sent: Vec<(Value, Value)> = bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|b| (b["mode"].clone(), b["status"].clone()))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (json!("co_own"), json!("new")),
+            (json!("co_own"), json!("waiting")),
+            (json!("warm_transfer"), json!("new")),
+        ]
+    );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn audit_fix_an_approved_ai_comment_is_an_ordinary_comment() {
     let w = world().await;
     w.set_up("acme").await;

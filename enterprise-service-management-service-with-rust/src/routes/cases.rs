@@ -384,7 +384,12 @@ async fn event(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &str) -
     Ok(())
 }
 
-async fn set_status(tx: &mut db::Tx, case: uuid::Uuid, status: Status, actor: &str) -> Result<()> {
+pub(super) async fn set_status(
+    tx: &mut db::Tx,
+    case: uuid::Uuid,
+    status: Status,
+    actor: &str,
+) -> Result<()> {
     sqlx::query(
         "UPDATE cases SET status = $2, resolved_at = CASE \
            WHEN $2 IN ('resolved', 'rejected', 'cancelled') THEN now() WHEN $2 = 'closed' THEN resolved_at ELSE NULL END \

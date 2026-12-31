@@ -6,6 +6,8 @@
 
 The case page no longer offers to approve an AI action to the person who proposed it, and says a colleague must approve it; rejecting is still offered. The service refuses such an approval with 403. Tested in the browser against stubbed service answers only.
 
+Fixed a warm transfer setting a case `waiting` without telling anyone. The change is now in the case history and published as `case.status_changed`, and partners already linked to the case are sent it before the handover (the earlier entry that says this is missing is superseded). Transfers made before this are not replayed. Tested against stand-ins, not a live partner.
+
 Fixed an approved AI comment draft skipping what an ordinary comment does. It is now audited as `case.commented`, delivers its `@` mentions and, if public, counts as the first response. It is still not emailed to an email requester, and drafts approved before this are not revisited.
 
 The attachment note states the upload limit as 1,499,000 bytes instead of "1.5 MiB". The page does not check the size itself; the service refuses a larger file. The documents page states no limit.

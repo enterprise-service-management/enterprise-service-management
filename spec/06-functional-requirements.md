@@ -189,8 +189,10 @@ Delivery state is in [§14](14-implementation-status.md).
   the note, and a broadcast that resolves linked cases passes over it.
 - **6.20 Merged and finished cases.** Merging skips the duplicate's unfinished tasks. Finishing a step on a
   case that is closed, cancelled or rejected never changes its status.
-- **6.21 Status changes.** A merge and a reopening by email change status like any other change: each is
-  recorded in the case's history and published as `case.status_changed`.
+- **6.21 Status changes.** A merge, a reopening by email and a warm transfer to a partner (which leaves
+  the case `waiting`) change status like any other change: each is recorded in the case's history and
+  published as `case.status_changed`. A partner already linked to the case is told of the status before it
+  receives the handover.
 - **6.22 Federated status.** When the status of a case pushed to a partner changes, the partner is sent the
   new status, with no note or comment. Envelopes for one case arrive in the order they were made: a later one
   waits until the earlier one is delivered or given up after five attempts. A partner whose signing secret
