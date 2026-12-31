@@ -10,8 +10,10 @@ with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_
 `POST /api/compliance/rotate-secrets`) for webhook, federation peer, connector, and tenant AI API secrets, optional
 CIDR IP allow-list (`ESM_ADMIN_IP_ALLOWLIST`, judging the peer or a `TRUSTED_PROXIES` client address) for
 `/scim/*`, sensitive machine routes and every administrator operation, opt-in case retention
-(§6.15), audited subject-access export (`GET /api/compliance/dsar/{subject}`, omitting unseen restricted cases with an
-explicit count and including attachment metadata only), statutory dual-language parity reporting (`k >= 5` suppression),
+(§6.15), audited subject-access export (`GET /api/compliance/dsar/{subject}`, omitting unseen restricted cases and
+including attachment metadata only; it names, in `restricted_departments_omitted`, every restricted department the
+caller is not a member of, so that each can run its own export, and never says how many cases a person has there
+or whether they have any, also in its count of their audit events), statutory dual-language parity reporting (`k >= 5` suppression),
 default-off tenant AI policy strictly excluding restricted cases unless opted in and never transmitting internal notes,
 FOI 20-working-day starter pack, and in-repo procurement assurance packs (`docs/assurance/`).
 

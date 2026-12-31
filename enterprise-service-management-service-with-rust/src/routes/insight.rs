@@ -390,8 +390,8 @@ async fn anchor(State(ctx): State<AppContext>, caller: Caller) -> Result<Respons
 }
 
 /// Subject-access (DSAR) export for one data subject. Strictly omits restricted-department
-/// cases unless the administrator also belongs to that department, reporting their count
-/// explicitly so the restricted department can run its local export. Never includes internal notes.
+/// cases unless the administrator also belongs to that department, and names every such department
+/// so that each can run its own export. Never includes internal notes.
 async fn dsar_export(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -431,28 +431,29 @@ async fn dsar_export(
     .bind(caller.departments_json())
     .fetch_all(&mut *tx)
     .await?;
-    let omitted_restricted_cases: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM cases c JOIN departments d ON d.id = c.department_id \
-         WHERE c.requester = $1 AND d.restricted AND NOT ($2::jsonb ? d.key)",
+    // Which departments were not searched says nothing about this person. How many of their cases
+    // are there, or that there are any, would.
+    let not_searched: Vec<String> = sqlx::query_scalar(
+        "SELECT key FROM departments WHERE restricted AND NOT ($1::jsonb ? key) ORDER BY key",
+    )
+    .bind(caller.departments_json())
+    .fetch_all(&mut *tx)
+    .await?;
+    let audit_events_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE actor = $1 \
+         AND seq NOT IN (SELECT seq FROM audit_hidden($2::jsonb, $3))",
     )
     .bind(subject)
     .bind(caller.departments_json())
+    .bind(&caller.sub)
     .fetch_one(&mut *tx)
     .await?;
-    let audit_events_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE actor = $1")
-            .bind(subject)
-            .fetch_one(&mut *tx)
-            .await?;
     audit::record(
         &mut tx,
         &caller.sub,
         "compliance.dsar_exported",
         subject,
-        json!({
-            "cases": cases.len(),
-            "omitted_restricted_cases": omitted_restricted_cases,
-        }),
+        json!({"cases": cases.len()}),
     )
     .await?;
     tx.commit().await?;
@@ -461,7 +462,7 @@ async fn dsar_export(
         "exported_at": jiff::Timestamp::now().to_string(),
         "profile": profile,
         "cases": cases,
-        "omitted_restricted_cases": omitted_restricted_cases,
+        "restricted_departments_omitted": not_searched,
         "audit_events_count": audit_events_count,
     }))
 }

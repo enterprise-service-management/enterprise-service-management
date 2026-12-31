@@ -701,3 +701,51 @@ async fn the_audit_log_does_not_name_who_worked_a_restricted_case() {
     check().await;
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_subject_export_does_not_count_the_cases_it_may_not_show() {
+    let w = world().await;
+    let (boss, agent) = w.base().await;
+    let (hr_admin, _) = w.restricted_hr().await;
+    let rita = w.who("rita", "acme", &[]);
+    let ravi = w.who("ravi", "acme", &[]);
+    for _ in 0..3 {
+        w.raise(&rita, "query").await;
+    }
+    w.raise(&rita, "fault").await;
+    w.raise(&ravi, "fault").await;
+    let _ = agent;
+    let export = async |who: &str, subject: &str| {
+        w.ok(
+            "GET",
+            who,
+            &format!("/api/compliance/dsar/{subject}"),
+            Value::Null,
+        )
+        .await
+    };
+    let hers = export(&boss, "rita").await;
+    let his = export(&boss, "ravi").await;
+    // What differs between a person with restricted cases and one without is nothing.
+    for got in [&hers, &his] {
+        assert_eq!(got["cases"].as_array().unwrap().len(), 1, "{got}");
+        assert_eq!(got["audit_events_count"], 1, "{got}");
+        assert_eq!(
+            got["restricted_departments_omitted"],
+            json!(["hr"]),
+            "{got}"
+        );
+        assert!(got.get("omitted_restricted_cases").is_none(), "{got}");
+    }
+    let full = export(&hr_admin, "rita").await;
+    assert_eq!(full["cases"].as_array().unwrap().len(), 4);
+    assert_eq!(full["audit_events_count"], 4);
+    assert_eq!(full["restricted_departments_omitted"], json!([]));
+    let log = w
+        .ok("GET", &boss, "/api/audit", Value::Null)
+        .await
+        .to_string();
+    assert!(!log.contains("omitted_restricted_cases"), "{log}");
+    w.database.close().await;
+}

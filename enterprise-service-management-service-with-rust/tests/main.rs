@@ -4430,14 +4430,15 @@ async fn audit_anchor_and_dsar_export_respect_restricted_departments() {
         dsar["cases"][0]["public_comments"][0]["body"],
         "Ordered for you"
     );
-    assert_eq!(dsar["omitted_restricted_cases"], 1);
+    assert_eq!(dsar["restricted_departments_omitted"], json!(["hr"]));
+    assert!(dsar.get("omitted_restricted_cases").is_none());
     assert!(!dsar.to_string().contains("Internal staff note"));
     assert!(!dsar.to_string().contains("Private HR case"));
 
     // HR administrator DSAR export includes both cases (0 omitted).
     let (_, hr_dsar) = w.get(&hr_admin, "/api/compliance/dsar/bob").await;
     assert_eq!(hr_dsar["cases"].as_array().unwrap().len(), 2);
-    assert_eq!(hr_dsar["omitted_restricted_cases"], 0);
+    assert_eq!(hr_dsar["restricted_departments_omitted"], json!([]));
     assert_eq!(w.get(&admin, "/api/audit/verify").await.1["intact"], true);
     w.database.close().await;
 }
@@ -7202,7 +7203,7 @@ async fn attachments_enforce_visibility_malware_checks_erasure_and_dsar() {
 
     // 4. DSAR export includes attachment metadata for visible IT case, omits restricted HR case.
     let (_, dsar) = w.get(&admin, "/api/compliance/dsar/bob").await;
-    assert_eq!(dsar["omitted_restricted_cases"], 1);
+    assert_eq!(dsar["restricted_departments_omitted"], json!(["hr"]));
     assert_eq!(
         dsar["cases"][0]["attachments"][0]["filename"],
         "invoice.pdf"

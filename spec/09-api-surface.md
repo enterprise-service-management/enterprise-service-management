@@ -71,7 +71,7 @@ or empty means no exclusions. Saving a policy replaces its calendar.
 | POST /api/documents/extract | staff |
 | GET /api/analytics/summary, /process, /trends, /export, /language-parity | staff, own and (admin) unrestricted departments (`trends` accepts `days`/`bucket`; `export` outputs `csv` or `json`; `language-parity` suppresses groups with `< 5` cases) |
 | GET /api/audit (`after`), /api/audit/verify, /api/audit/anchor | admin (`anchor` returns the current hash-chain tail checkpoint for external WORM anchoring; entries about restricted departments' cases are redacted for non-members, §6.10) |
-| GET /api/compliance/dsar/{subject} | admin (exports subject's visible cases and public comments only; omits restricted cases outside the caller's departments with an explicit count; audited) |
+| GET /api/compliance/dsar/{subject} | admin (exports subject's visible cases and public comments only; omits restricted cases outside the caller's departments without counting them, and lists those departments in `restricted_departments_omitted`; audited) |
 | POST /api/compliance/rotate-secrets | admin (re-encrypts tenant webhook, federation peer, and connector signing secrets under `ESM_SECRET_KEY`, reading legacy plaintext or `ESM_SECRET_KEY_PREVIOUS`; audited) |
 | POST /api/channels/email | machine peer (`svc`), parsed JSON |
 | POST /api/channels/email/raw?catalogue_key=… | mail gateway (`svc`), MIME bytes and `X-ESM-Sender` |

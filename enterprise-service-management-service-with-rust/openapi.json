@@ -2877,7 +2877,7 @@
         "tags": ["Audit"],
         "operationId": "exportSubjectAccess",
         "summary": "Export visible personal data for one data subject (DSAR)",
-        "description": "Administrator access required. Omits restricted-department cases unless the caller belongs to that department, and never exports internal staff notes.",
+        "description": "Administrator access required. Omits restricted-department cases unless the caller belongs to that department, lists those departments in restricted_departments_omitted without counting cases, and never exports internal staff notes.",
         "parameters": [
           {
             "name": "subject",
