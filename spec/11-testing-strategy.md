@@ -30,7 +30,8 @@
 - Deployment: `scripts/test-deploy` (`make test-deploy`) starts the built images with Podman. It checks that the
   service image declares a health check, becomes ready with an OpenID Connect issuer and with a PASETO key URL,
   and is healthy under `compose.yaml`. It starts each kit in `deploy/` with a stand-in OpenID Connect provider and
-  checks that a signed request creates a tenant and stores an encrypted signing secret. The Quadlet units are turned
+  checks that a signed request creates a tenant and stores an encrypted signing secret, and that a person can sign in
+  through the web UI and reach the service. The Quadlet units are turned
   into commands by Quadlet's generator and the Helm chart is rendered and run with Podman; neither systemd nor a
   Kubernetes cluster is exercised.
 - Not tested: load, failover, production recovery, a real Slack workspace or mail gateway,

@@ -42,12 +42,13 @@ kit_compose() {
         ESM_PUBLIC_ORIGIN=https://esm.example.test ESM_UI_PORT="${ESM_UI_PORT:-13000}" \
         ESM_SUBNET=10.231.57.0/24 ESM_UI_ADDRESS=10.231.57.10 \
         ESM_OIDC_ISSUER=http://127.0.0.1:9000 ESM_OIDC_AUDIENCES="$AUDIENCE" ESM_OIDC_ROLE_MAP="$ROLE_MAP" \
-        ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false \
+        ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false ESM_OIDC_CLIENT_ID=esm-ui ESM_OIDC_DIRECT_ENABLED=true \
         podman compose -p "$P-kit" -f deploy/podman/compose.sovereign.yaml "$@"
 }
 
 cleanup() {
     root_compose down -v >/dev/null 2>&1 || true
+    podman rm -f "$P-idp" >/dev/null 2>&1 || true
     kit_compose down -v >/dev/null 2>&1 || true
     podman rm -f -v "$P-service" "$P-provider" "$P-postgres" "$P-ui" \
         "$P-esm-postgres" "$P-esm-migrate" "$P-esm-service" "$P-esm-ui" >/dev/null 2>&1 || true
@@ -87,13 +88,48 @@ wait_http() {
     }
 }
 
-# probe CONTAINER CLAIMS: scripts/deploy-probe.mjs in the container's network.
-probe() {
+# beside CONTAINER [podman run options] COMMAND: runs a container in CONTAINER's network.
+beside() {
     target=$1
+    shift
     # podman-compose puts its containers in a pod, and only a member of it may share a container's network.
     pod=$(podman inspect -f '{{.Pod}}' "$target")
-    podman run --rm -i ${pod:+--pod "$pod"} --network "container:$target" -e PROBE_KEY="$PROBE_KEY" -e PROBE_AUDIENCE="$AUDIENCE" \
-        -e PROBE_CLAIMS="$2" "$NODE_IMAGE" node --input-type=module - <scripts/deploy-probe.mjs
+    podman run ${pod:+--pod "$pod"} --network "container:$target" -e PROBE_KEY="$PROBE_KEY" \
+        -e PROBE_AUDIENCE="$AUDIENCE" -e PROBE_CLIENT_ID=esm-ui -e PROBE_ORIGIN=https://esm.example.test "$@"
+}
+
+# probe CONTAINER CLAIMS: scripts/deploy-probe.mjs calls the service.
+probe() {
+    beside "$1" --rm -i -e PROBE_CLAIMS="$2" "$NODE_IMAGE" node --input-type=module - <scripts/deploy-probe.mjs
+}
+
+# ui_settings UI_CONTAINER: every setting the kit gives the web UI is one that it reads: those in src/env.ts,
+# and those of its Node server.
+ui_settings() {
+    given=$(podman inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | cut -d= -f1 | sort -u)
+    builtin=$(podman image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$UI_IMAGE" | cut -d= -f1)
+    for name in $given; do
+        case " $(echo $builtin) HOSTNAME HOME container ORIGIN ADDRESS_HEADER XFF_DEPTH " in
+            *" $name "*) continue ;;
+        esac
+        grep -q "^ *$name:" enterprise-service-management-ui-with-svelte/src/env.ts ||
+            fail "the web UI is given $name, which it does not read"
+    done
+}
+
+# signin SERVICE_CONTAINER UI_CONTAINER: a person signs in through the web UI, and their request reaches the service.
+signin() {
+    ui_settings "$2"
+    podman rm -f "$P-idp" >/dev/null 2>&1 || true
+    script=$(cat scripts/deploy-probe.mjs)
+    beside "$1" -d --name "$P-idp" -e PROBE_MODE=provider "$NODE_IMAGE" node --input-type=module -e "$script" >/dev/null
+    until podman logs "$P-idp" 2>&1 | grep -q 'provider listening'; do sleep 1; done
+    beside "$2" --rm -i -e PROBE_MODE=signin -e PROBE_CLAIMS='{"roles":["esm.admin"]}' "$NODE_IMAGE" \
+        node --input-type=module - <scripts/deploy-probe.mjs || {
+        podman logs --tail 20 "$2" >&2
+        fail "nobody can sign in through the web UI"
+    }
+    podman rm -f "$P-idp" >/dev/null
 }
 
 # wait_ready CONTAINER: it answers /_health/ready, or its log is shown.
@@ -173,6 +209,8 @@ test_compose_kit() {
     kit_compose up -d --no-build
     wait_http "$P-kit_esm" http://service:1241/_health/ready
     probe "$(compose_container "$P-kit" service)" '{"roles":["esm.admin"]}'
+    wait_http "$P-kit_esm" http://ui:3000/signin
+    signin "$(compose_container "$P-kit" service)" "$(compose_container "$P-kit" ui)"
 }
 
 # rendered DEPLOYMENT: the environment the chart gives it, with secret values from SECRET_<key>.
@@ -183,7 +221,8 @@ rendered() {
         --set ui.publicOrigin=https://esm.example.test \
         --set service.oidc.issuer=http://127.0.0.1:9000 --set service.oidc.audiences="$AUDIENCE" \
         --set-json "service.oidc.roleMapJson=$(ruby -rjson -e 'print ARGV[0].to_json' "$ROLE_MAP")" \
-        --set service.oidc.requireVerifiedEmail=false >"$T/chart.yaml"
+        --set service.oidc.requireVerifiedEmail=false \
+        --set ui.oidc.issuer=http://127.0.0.1:9000 --set ui.oidc.clientId=esm-ui >"$T/chart.yaml"
     user=$(podman image inspect -f '{{.Config.User}}' "$2")
     ruby -ryaml -e '
         deployment = YAML.load_stream(File.read(ARGV[0])).compact.find do |d|
@@ -244,6 +283,14 @@ test_helm() {
     port=$(ruby -ryaml -e 'puts YAML.load_file("deploy/helm/esm/values.yaml")["service"]["port"]')
     wait_http "$P" "http://$P-service:$port/_health/ready"
     probe "$P-service" '{"roles":["esm.admin"]}'
+    (
+        export SECRET_OIDC_CLIENT_SECRET=unused
+        rendered -ui "$UI_IMAGE" >"$T/ui.env"
+    )
+    podman run -d --name "$P-ui" --network "$P" --network-alias "$P-ui" --read-only --cap-drop ALL \
+        --env-file "$T/ui.env" "$UI_IMAGE" >/dev/null
+    wait_http "$P" "http://$P-ui:3000/signin"
+    signin "$P-service" "$P-ui"
 }
 
 # Quadlet's own generator says what systemd would run. Those commands are then run here, in the order
@@ -289,6 +336,9 @@ ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false
 EOF
     cat >"$T/config/ui.env" <<EOF
 ORIGIN=https://esm.example.test
+PUBLIC_OIDC_DIRECT_ENABLED=true
+OIDC_ISSUER=http://127.0.0.1:9000
+OIDC_CLIENT_ID=esm-ui
 EOF
     database_url='@esm-postgres:5432/esm?sslmode=verify-full&sslrootcert=/run/secrets/db_tls_cert'
     secret() { printf '%s' "$2" | podman secret create "${P}_esm_$1" - >/dev/null; }
@@ -313,6 +363,9 @@ EOF
     wait_http "$P-kit" http://esm-service:1241/_health/ready
     wait_healthy "$P-esm-service"
     probe "$P-esm-service" '{"roles":["esm.admin"]}'
+    start_unit esm-ui
+    wait_http "$P-kit" "http://$P-esm-ui:3000/signin"
+    signin "$P-esm-service" "$P-esm-ui"
 }
 
 test_kits() {

@@ -30,9 +30,10 @@ Unmapped Entra roles grant **zero** permissions (fail-closed by design).
 
 ```bash
 ORIGIN=https://<esm-host>
-ESM_OIDC_ISSUER=https://login.microsoftonline.com/<entra-tenant-guid>/v2.0
-ESM_OIDC_CLIENT_ID=<entra-client-id>
-ESM_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
+PUBLIC_OIDC_DIRECT_ENABLED=true
+OIDC_ISSUER=https://login.microsoftonline.com/<entra-tenant-guid>/v2.0
+OIDC_CLIENT_ID=<entra-client-id>
+OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
 ```
 
 ## 2. SCIM 2.0 Provisioning & Active Offer Language Flags

@@ -84,11 +84,19 @@ services:
     # No depends_on: podman-compose would make the exited `migrate` container a requirement of this one, and
     # starting it then fails now and then. The UI serves its sign-in page without the API.
     environment:
-      ESM_API_BASE_URL: http://service:8080
+      ESM_API_URL: http://service:1241
       ORIGIN: ${ESM_PUBLIC_ORIGIN:?set ESM_PUBLIC_ORIGIN e.g. https://esm.example.gov.uk}
-      ESM_OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
-      ESM_OIDC_CLIENT_ID: ${ESM_OIDC_CLIENT_ID:-}
-      ESM_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      # The browser's address, from the TLS proxy in front, for the service's admin IP allow-list.
+      ADDRESS_HEADER: ${ESM_ADDRESS_HEADER:-x-forwarded-for}
+      XFF_DEPTH: ${ESM_XFF_DEPTH:-1}
+      PUBLIC_OIDC_DIRECT_ENABLED: ${ESM_OIDC_DIRECT_ENABLED:-false}
+      PUBLIC_OIDC_DIRECT_PROVIDER: ${ESM_OIDC_PROVIDER_NAME:-}
+      OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${ESM_OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${ESM_OIDC_CLIENT_SECRET:-}
+      OIDC_SCOPES: ${ESM_OIDC_SCOPES:-}
+      OIDC_TENANT_ID: ${ESM_OIDC_TENANT_ID:-}
+      AUTH_API_URL: ${AUTH_API_URL:-}
     networks:
       esm:
         ipv4_address: ${ESM_UI_ADDRESS:-10.231.57.10}

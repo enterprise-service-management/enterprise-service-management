@@ -2,7 +2,7 @@
 #
 #   podman build -t enterprise-service-management-ui:local .
 #
-# Run with ESM_API_URL set to the service.
+# Run with ESM_API_URL set to the service. Behind a reverse proxy also set ADDRESS_HEADER and XFF_DEPTH.
 
 FROM docker.io/library/node:26-trixie-slim AS builder
 WORKDIR /ui
@@ -18,6 +18,7 @@ WORKDIR /app
 COPY --from=builder /ui/build ./build
 COPY --from=builder /ui/node_modules ./node_modules
 COPY --from=builder /ui/package.json /ui/container-server.mjs ./
-USER node
+# By number, so that Kubernetes can tell it is not root.
+USER 1000:1000
 EXPOSE 3000
 CMD ["node", "container-server.mjs"]

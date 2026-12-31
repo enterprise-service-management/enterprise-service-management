@@ -28,20 +28,39 @@ spec:
             - containerPort: {{ .Values.ui.port }}
               name: http
           env:
-            - name: ESM_API_BASE_URL
+            - name: ESM_API_URL
               value: "http://{{ .Release.Name }}-service:{{ .Values.service.port }}"
             - name: ORIGIN
               value: {{ .Values.ui.publicOrigin | quote }}
-            - name: ESM_OIDC_ISSUER
+            # The browser's address, from the ingress in front, for the service's admin IP allow-list.
+            - name: ADDRESS_HEADER
+              value: {{ .Values.ui.addressHeader | quote }}
+            - name: XFF_DEPTH
+              value: {{ .Values.ui.xffDepth | quote }}
+            {{- if .Values.ui.oidc.issuer }}
+            - name: PUBLIC_OIDC_DIRECT_ENABLED
+              value: "true"
+            - name: PUBLIC_OIDC_DIRECT_PROVIDER
+              value: {{ .Values.ui.oidc.providerName | quote }}
+            - name: OIDC_ISSUER
               value: {{ .Values.ui.oidc.issuer | quote }}
-            - name: ESM_OIDC_CLIENT_ID
+            - name: OIDC_CLIENT_ID
               value: {{ .Values.ui.oidc.clientId | quote }}
-            - name: ESM_OIDC_CLIENT_SECRET
+            - name: OIDC_SCOPES
+              value: {{ .Values.ui.oidc.scopes | quote }}
+            - name: OIDC_TENANT_ID
+              value: {{ .Values.ui.oidc.tenantId | quote }}
+            - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.ui.existingSecret }}
-                  key: ESM_OIDC_CLIENT_SECRET
+                  key: OIDC_CLIENT_SECRET
                   optional: true
+            {{- end }}
+            {{- with .Values.ui.authApiUrl }}
+            - name: AUTH_API_URL
+              value: {{ . | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

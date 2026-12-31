@@ -24,13 +24,21 @@ service:
 
 ui:
   image: registry.example.internal/esm/ui:0.1.0
-  replicas: 2
+  # Direct OpenID Connect sessions live in the UI process: one replica, or add session affinity.
+  replicas: 1
   port: 3000
   publicOrigin: "https://esm.example.gov.uk"
-  existingSecret: esm-ui-secrets # expects key: ESM_OIDC_CLIENT_SECRET
+  existingSecret: esm-ui-secrets # key OIDC_CLIENT_SECRET, for a client that has one
+  # Where the server reads the browser's address: the header the ingress writes, and the proxies in front.
+  addressHeader: "x-forwarded-for"
+  xffDepth: 1
+  authApiUrl: "" # the shared authentication service, instead of oidc
   oidc:
     issuer: ""
     clientId: ""
+    providerName: "" # on the sign-in button
+    scopes: "" # default "openid profile email offline_access"
+    tenantId: "" # Microsoft Entra ID: refuse other directories' tokens
 
 networkPolicy:
   enabled: true

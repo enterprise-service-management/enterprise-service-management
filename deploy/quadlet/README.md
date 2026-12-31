@@ -39,10 +39,13 @@ Rootless systemd Quadlet units for running Enterprise Service Management on a si
    `~/.config/esm/ui.env`, then reload systemd. `service.env` holds the sign-on settings, for example
    `ESM_OIDC_ISSUER`, `ESM_OIDC_AUDIENCES` and `ESM_OIDC_ROLE_MAP` (without a role map a token names no tenant
    and every request is refused: see [the compose kit](../podman/README.md)), or `ESM_PASETO_KEYS_URL`.
-   `ui.env` holds `ORIGIN=https://esm.example.gov.uk`, `ESM_OIDC_ISSUER` and `ESM_OIDC_CLIENT_ID`.
+   `ui.env` holds `ORIGIN=https://esm.example.gov.uk`, `PUBLIC_OIDC_DIRECT_ENABLED=true`, `OIDC_ISSUER` and
+   `OIDC_CLIENT_ID`, or `AUTH_API_URL` for the shared authentication service.
    ```bash
    systemctl --user daemon-reload
    systemctl --user start esm-ui.service
    ```
    That starts the database, the migrations (`esm-migrate.service`, with the owner) and the API first.
-5. Place Caddy, Nginx, or HAProxy in front of `127.0.0.1:3000` with TLS.
+5. Place Caddy, Nginx, or HAProxy in front of `127.0.0.1:3000` with TLS. It must write `X-Forwarded-For` and
+   `X-Forwarded-Proto`: without the first, the UI's API calls answer 500 (`ADDRESS_HEADER` in
+   `esm-ui.container`).

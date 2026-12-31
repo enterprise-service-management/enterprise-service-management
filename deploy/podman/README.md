@@ -7,7 +7,9 @@ inside the BFF.
 ## Prerequisites
 
 - Rootless Podman and `podman compose`
-- A TLS-terminating reverse proxy (Caddy, Nginx, or HAProxy) forwarding HTTPS to `127.0.0.1:3000`
+- A TLS-terminating reverse proxy (Caddy, Nginx, or HAProxy) forwarding HTTPS to `127.0.0.1:3000`. It must write
+  `X-Forwarded-For` (Caddy does; Nginx `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`; HAProxy
+  `option forwardfor`) and `X-Forwarded-Proto`. Without the first, the UI's API calls answer 500
 - An OpenID Connect provider (e.g. Keycloak or Microsoft Entra ID) or the shared PASETO
   authentication service
 
@@ -35,9 +37,12 @@ inside the BFF.
    # Required: without it a token names no tenant and every request is refused.
    export ESM_OIDC_ROLE_MAP='{"esm.admin":{"tenant":["your-tenant"],"access":["admin"]},"esm.dept.it":{"tenant":["your-tenant"],"access":["write"],"dept":["it"]},"esm.user":{"tenant":["your-tenant"],"access":["write"]}}'
    export ESM_OIDC_CLIENT_ID="esm-ui"
+   export ESM_OIDC_CLIENT_SECRET="..."     # leave unset for a public client
+   export ESM_OIDC_DIRECT_ENABLED="true"   # shows the sign-in button
    ```
    For Microsoft Entra ID, follow [its guide](../identity/entra-id-oidc-scim.md), which needs more settings. To
-   use the shared authentication service instead of OpenID Connect, set `ESM_PASETO_KEYS_URL`.
+   use the shared authentication service instead of OpenID Connect, set `ESM_PASETO_KEYS_URL` and
+   `AUTH_API_URL`.
 3. Build and start the stack. PostgreSQL starts with TLS, the `migrate` service migrates with the owner and
    exits, and the API runs as `esm_runtime`, a login subject to row-level security:
    ```bash
