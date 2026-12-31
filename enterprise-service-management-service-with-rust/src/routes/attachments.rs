@@ -414,7 +414,6 @@ struct StoredAttachment {
     content_type: String,
     scan_status: String,
     content: Vec<u8>,
-    uploaded_by: String,
     sha256: String,
 }
 
@@ -426,7 +425,7 @@ async fn download(
     let id = parse_id(&id)?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let row: Option<StoredAttachment> = sqlx::query_as(
-        "SELECT case_id, article_id, filename, content_type, scan_status, content, uploaded_by, sha256 \
+        "SELECT case_id, article_id, filename, content_type, scan_status, content, sha256 \
          FROM attachments WHERE id = $1",
     )
     .bind(id)
@@ -467,7 +466,7 @@ async fn remove(
     // The retention lock: a hold cannot be placed while the file is being removed.
     let mut tx = db::begin_retention(&ctx.db, &caller.tenant).await?;
     let row: Option<StoredAttachment> = sqlx::query_as(
-        "SELECT case_id, article_id, filename, content_type, scan_status, content, uploaded_by, sha256 \
+        "SELECT case_id, article_id, filename, content_type, scan_status, content, sha256 \
          FROM attachments WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -478,11 +477,9 @@ async fn remove(
     };
     if let Some(case_id) = row.case_id {
         let (found, access) = cases::load(&mut tx, &caller, case_id, false).await?;
-        let can_delete = (access == Access::Agent && caller.admin) || row.uploaded_by == caller.sub;
-        if !can_delete {
-            return forbidden(
-                "only the uploader or an owning-department administrator may delete attachments",
-            );
+        caller.require_admin()?;
+        if access != Access::Agent {
+            return forbidden("only an owning-department administrator may delete attachments");
         }
         if found["legal_hold"] == true {
             return invalid("the case is under legal hold, so its files are kept");

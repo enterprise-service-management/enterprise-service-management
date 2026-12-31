@@ -23,6 +23,8 @@ Delivery state is in [§14](14-implementation-status.md).
   does not count as a response, reset a target or create an audit entry.
   Ready tasks are paged by due time (undated last), case number and step position. Assets are paged
   by tag and published knowledge by title then id. Changes between requests can shift page boundaries.
+  A file on a case is deleted only by an administrator who works in the owning department; uploading it gives no
+  right to delete it (see also legal holds, §6.15).
 - **6.3a Email conversations.** A gateway authenticates the sender before submitting raw mail. The single
   From address must match that sender and exactly one active provisioned user. Decode the subject and first
   text body, converting HTML to text. Ignore attachments. Ignore automatic responses, bounces and list mail.

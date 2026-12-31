@@ -2449,6 +2449,7 @@
         "tags": ["Cases"],
         "operationId": "deleteAttachment",
         "summary": "Delete an attachment",
+        "description": "A file on a case: an administrator in the owning department only, and not while the case is under legal hold.",
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "responses": {
           "204": { "description": "Deleted" },

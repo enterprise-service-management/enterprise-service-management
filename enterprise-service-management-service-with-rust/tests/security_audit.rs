@@ -785,3 +785,28 @@ async fn a_legal_hold_keeps_the_files_of_a_case() {
     assert_eq!(w.call("DELETE", &admin, &file, Value::Null).await.0, 204);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn only_an_owning_department_administrator_deletes_a_case_file() {
+    let w = world().await;
+    let (admin, agent) = w.base().await;
+    let id = w.raise(&agent, "fault").await;
+    // An administrator of no department, uploading to their own request.
+    let outsider = w.who("olive", "acme", &["access=admin"]);
+    let own = w.raise(&outsider, "fault").await;
+    for (who, case) in [(&agent, &id), (&outsider, &own)] {
+        let file = w
+            .ok(
+                "POST",
+                who,
+                &format!("/api/cases/{case}/attachments"),
+                text_file(b"mine"),
+            )
+            .await;
+        let file = format!("/api/attachments/{}", file["id"].as_str().unwrap());
+        assert_eq!(w.call("DELETE", who, &file, Value::Null).await.0, 403);
+        assert_eq!(w.call("DELETE", &admin, &file, Value::Null).await.0, 204);
+    }
+    w.database.close().await;
+}

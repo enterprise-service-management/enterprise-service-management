@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**Only an administrator in the owning department can delete a file from a case.** The person who uploaded it no longer can. The web UI still shows its delete button to uploaders.
+
 **A legal hold now keeps a case's files.** Deleting an attachment of a held case is `422` for everyone until the hold is released. The web UI still offers the button and shows the refusal.
 
 **The subject-access export no longer tells an outside administrator how many restricted cases a person has.** `omitted_restricted_cases` is gone; `restricted_departments_omitted` lists every restricted department the caller is not a member of, whoever the subject is, and `audit_events_count` leaves out entries on those departments' cases. Existing tests that asserted the count were changed. **The web UI still shows the old field** and needs to show the department list instead. Older export entries in the audit log that recorded the count are hidden from non-members by a migration that no test covers.
