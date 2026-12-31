@@ -3026,28 +3026,27 @@ async fn knowledge_articles_can_be_edited_unpublished_and_republished_by_departm
     assert_eq!(w.get(&employee, "/api/knowledge?all=true").await.0, 403);
     // IT does not own the unpublished HR draft, so ?all=true does not show it to IT.
     assert_eq!(w.get(&it, "/api/knowledge?all=true").await.1, json!([]));
-    // HR and admins see the unpublished draft with ?all=true.
+    // HR sees the unpublished draft with ?all=true; an administrator outside this restricted
+    // department does not.
     assert_eq!(
         w.get(&hr, "/api/knowledge?all=true").await.1[0]["title"],
         "Updated leave policy"
     );
-    assert_eq!(
-        w.get(&admin, "/api/knowledge?all=true").await.1[0]["published"],
-        false
-    );
+    assert_eq!(w.get(&admin, "/api/knowledge?all=true").await.1, json!([]));
     let assist = w
         .ok(&employee, "/api/assist", json!({"message": "leave policy"}))
         .await;
     assert_eq!(assist["articles"], json!([]));
 
-    // Republish via admin and verify it appears again.
+    // Republish as HR (the draft is not there for an outside administrator) and verify it appears again.
     let republished = json!({
         "department": "hr",
         "title": "Updated leave policy",
         "body": "Request at least two weeks ahead.",
         "published": true
     });
-    assert_eq!(edit(&admin, republished).await, (200, json!({})));
+    assert_eq!(edit(&admin, republished.clone()).await.0, 404);
+    assert_eq!(edit(&hr, republished).await, (200, json!({})));
     assert_eq!(
         w.get(&employee, "/api/knowledge").await.1[0]["title"],
         "Updated leave policy"
