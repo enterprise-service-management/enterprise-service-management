@@ -163,11 +163,39 @@ struct ArticleUpdate {
     department: String,
     published: Option<bool>,
     #[serde(default)]
-    review_due_at: Option<String>,
+    review_due_at: Sent,
     #[serde(default)]
-    secondary_title: Option<String>,
+    secondary_title: Sent,
     #[serde(default)]
-    secondary_body: Option<String>,
+    secondary_body: Sent,
+}
+
+/// An optional field of an edit, which may be left out or sent, even as `null`.
+#[derive(Default)]
+enum Sent {
+    /// Left out: keep what is stored.
+    #[default]
+    Absent,
+    /// Sent: blank or `null` clears it.
+    Value(Option<String>),
+}
+
+impl<'de> Deserialize<'de> for Sent {
+    fn deserialize<D: serde::Deserializer<'de>>(value: D) -> std::result::Result<Self, D::Error> {
+        Option::deserialize(value).map(Self::Value)
+    }
+}
+
+/// The translation after an edit.
+fn next_secondary(sent: &Sent, stored: Option<&String>) -> Option<String> {
+    match sent {
+        Sent::Value(value) => value
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        Sent::Absent => stored.cloned(),
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -223,7 +251,10 @@ async fn edit(
     if title.is_empty() || body.is_empty() {
         return invalid("title and body are required");
     }
-    let review_due = parse_review_date(a.review_due_at.as_deref())?;
+    let review_due = match &a.review_due_at {
+        Sent::Value(date) => Some(parse_review_date(date.as_deref())?),
+        Sent::Absent => None,
+    };
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let existing = editable_article(&mut tx, &caller, id).await?;
     let can_edit_old = caller.admin
@@ -237,25 +268,9 @@ async fn edit(
     }
     let department = department_id(&mut tx, &a.department).await?;
     let published = a.published.unwrap_or(existing.published);
-    let next_review = if a.review_due_at.is_some() {
-        review_due
-    } else {
-        existing.review_due_at.clone()
-    };
-    let next_sec_title = match &a.secondary_title {
-        Some(v) => {
-            let t = v.trim();
-            (!t.is_empty()).then(|| t.to_owned())
-        }
-        None => existing.secondary_title.clone(),
-    };
-    let next_sec_body = match &a.secondary_body {
-        Some(v) => {
-            let t = v.trim();
-            (!t.is_empty()).then(|| t.to_owned())
-        }
-        None => existing.secondary_body.clone(),
-    };
+    let next_review = review_due.unwrap_or_else(|| existing.review_due_at.clone());
+    let next_sec_title = next_secondary(&a.secondary_title, existing.secondary_title.as_ref());
+    let next_sec_body = next_secondary(&a.secondary_body, existing.secondary_body.as_ref());
     let primary_changed = existing.title != title || existing.body != body;
     let secondary_changed =
         existing.secondary_title != next_sec_title || existing.secondary_body != next_sec_body;

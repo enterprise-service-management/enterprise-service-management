@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**An article's review date and translation can be cleared.** In `PUT /api/knowledge/{id}`, `null` or blank clears `review_due_at`, `secondary_title` or `secondary_body`; a field left out is kept. **A client that sent `null` to mean "unchanged" now clears the value.** The web UI change that sends these fields is not part of this entry.
+
 **Starter packs work on a new tenant, and every pack item has a service target.** Added targets (working minutes, response/resolve): IT high 30/360, HR high 120/1200, Legal high 480/4800, Facilities normal 240/2400. The figures are starting points, not policy. Re-applying a pack adds the missing targets to a tenant that has it.
 
 **The signed public endpoints are now rate limited.** Slack and Teams commands and federation inbound allow `ESM_SIGNED_REQUESTS_PER_MINUTE` (600) per client address, then `429`. The count is in memory on each replica, so replicas multiply it, and behind a proxy without `TRUSTED_PROXIES` all callers share one allowance.

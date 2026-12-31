@@ -1183,3 +1183,38 @@ async fn a_starter_pack_sets_up_a_new_tenant_with_a_target_for_every_item() {
     assert_eq!(untargeted, 0);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_null_clears_a_review_date_and_a_translation() {
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let made = w
+        .ok(
+            "POST",
+            &agent,
+            "/api/knowledge",
+            json!({"title": "T", "body": "B", "department": "it", "review_due_at": "2027-01-01",
+                "secondary_title": "Teitl", "secondary_body": "Corff"}),
+        )
+        .await;
+    let path = format!("/api/knowledge/{}", made["id"].as_str().unwrap());
+    let base = json!({"title": "T", "body": "B", "department": "it"});
+    let read = async || w.ok("GET", &agent, "/api/knowledge", Value::Null).await[0].clone();
+
+    // Leaving a field out keeps it.
+    w.ok("PUT", &agent, &path, base.clone()).await;
+    assert_eq!(read().await["review_due_at"], "2027-01-01");
+    assert_eq!(read().await["secondary_title"], "Teitl");
+
+    let mut clear = base;
+    for key in ["review_due_at", "secondary_title", "secondary_body"] {
+        clear[key] = Value::Null;
+    }
+    w.ok("PUT", &agent, &path, clear).await;
+    let after = read().await;
+    for key in ["review_due_at", "secondary_title", "secondary_body"] {
+        assert!(after[key].is_null(), "{key}: {after}");
+    }
+    w.database.close().await;
+}

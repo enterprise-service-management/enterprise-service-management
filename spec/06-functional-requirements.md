@@ -102,6 +102,7 @@ Delivery state is in [§14](14-implementation-status.md).
   or changed only by members of that department; to anyone else, administrators included, it does
   not exist. A draft made from a case records that case. Erasing the case (§6.15) erases the draft;
   an article already published was reviewed by a person and is kept.
+  In an edit, a review date or translation left out is kept; `null` or blank clears it.
 - **6.13 Analytics.** Per department: totals, open, breaches, median and 90th percentile resolution time,
   and requester satisfaction averages (1–5 rating submitted once by the requester on a resolved or closed case,
   suppressed as null whenever a department has fewer than 5 responses, and never exposed individually);

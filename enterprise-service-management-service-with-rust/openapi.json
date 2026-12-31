@@ -5314,7 +5314,10 @@
           "department": { "type": "string" },
           "title": { "type": "string" },
           "body": { "type": "string" },
-          "published": { "type": "boolean" }
+          "published": { "type": "boolean" },
+          "review_due_at": { "type": ["string", "null"], "format": "date" },
+          "secondary_title": { "type": ["string", "null"] },
+          "secondary_body": { "type": ["string", "null"] }
         },
         "additionalProperties": false
       },
