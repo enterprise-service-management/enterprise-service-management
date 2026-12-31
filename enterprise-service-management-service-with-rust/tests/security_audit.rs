@@ -561,3 +561,143 @@ async fn chat_callers_are_matched_by_platform_id_and_never_by_name() {
     }
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_department_restricted_later_hides_its_past_audit_entries_and_their_hashes() {
+    let w = world().await;
+    let (boss, agent) = w.base().await;
+    w.ok(
+        "POST",
+        &boss,
+        "/api/departments",
+        json!({"key": "law", "name": "Law"}),
+    )
+    .await;
+    w.ok(
+        "POST",
+        &boss,
+        "/api/catalogue",
+        json!({"key": "claim", "name": "Claim", "department": "law"}),
+    )
+    .await;
+    let rita = w.who("rita", "acme", &[]);
+    let secret = w.raise(&rita, "claim").await;
+    w.raise(&agent, "fault").await;
+    let olive = w.who("olive", "acme", &["access=admin"]);
+    // Done in the database: what matters here is that the entries were written before.
+    let mut tx = enterprise_service_management::db::begin(&w.database.pool, "acme")
+        .await
+        .unwrap();
+    sqlx::query("UPDATE departments SET restricted = true WHERE key = 'law'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let log = w.ok("GET", &olive, "/api/audit", Value::Null).await;
+    let entries = log.as_array().unwrap();
+    let at = entries
+        .iter()
+        .position(|e| e["subject"] == secret.as_str())
+        .unwrap();
+    assert_eq!(entries[at]["actor"], "[restricted]", "{log}");
+    // Its hash, and any computed from it, would let the name be guessed and checked.
+    for entry in &entries[at..] {
+        assert!(entry["hash"].is_null(), "{entry}");
+    }
+    assert!(entries[at - 1]["hash"].is_string());
+    assert!(entries[at + 1]["prev_hash"].is_null());
+    let anchor = w.ok("GET", &olive, "/api/audit/anchor", Value::Null).await;
+    assert!(anchor["tail_hash"].is_null(), "{anchor}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_audit_log_does_not_name_who_worked_a_restricted_case() {
+    let w = world().await;
+    let (boss, agent) = w.base().await;
+    let (hr_admin, hr) = w.restricted_hr().await;
+    let rita = w.who("rita", "acme", &[]);
+    let secret = w.raise(&rita, "query").await;
+    let open = w.raise(&agent, "fault").await;
+    let case = format!("/api/cases/{secret}");
+    w.ok("PATCH", &hr, &case, json!({"status": "in_progress"}))
+        .await;
+    let file = w
+        .ok(
+            "POST",
+            &hr,
+            &format!("{case}/attachments"),
+            text_file(b"file"),
+        )
+        .await;
+    let file = file["id"].as_str().unwrap().to_owned();
+    w.ok(
+        "DELETE",
+        &hr_admin,
+        &format!("/api/attachments/{file}"),
+        Value::Null,
+    )
+    .await;
+    w.ok("PATCH", &hr, &case, json!({"status": "resolved"}))
+        .await;
+    let draft = w
+        .ok(
+            "POST",
+            &hr,
+            &format!("{case}/draft-article"),
+            json!({"body": "How"}),
+        )
+        .await;
+    let draft = draft["id"].as_str().unwrap().to_owned();
+    w.ok("PATCH", &hr, &case, json!({"status": "closed"})).await;
+
+    let about = |log: &Value, id: &str| -> Vec<Value> {
+        log.as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["subject"] == id || e["detail"]["case_id"] == id)
+            .cloned()
+            .collect()
+    };
+    let check = async || {
+        let log = w.ok("GET", &boss, "/api/audit", Value::Null).await;
+        for id in [&secret, &file, &draft] {
+            let entries = about(&log, id);
+            assert!(!entries.is_empty(), "{id}: {log}");
+            for entry in entries {
+                assert_eq!(entry["actor"], "[restricted]", "{entry}");
+                assert_eq!(entry["detail"], json!({"redacted": true}), "{entry}");
+            }
+        }
+        let text = log.to_string();
+        for name in ["rita", "henry"] {
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+        // Everything else is as it was, and the chain still verifies.
+        assert_eq!(about(&log, &open)[0]["actor"], "ian");
+        let verified = w.ok("GET", &boss, "/api/audit/verify", Value::Null).await;
+        assert_eq!(verified["intact"], true);
+    };
+    check().await;
+    // A member of the department reads it all.
+    let full = w.ok("GET", &hr_admin, "/api/audit", Value::Null).await;
+    assert_eq!(about(&full, &secret)[0]["actor"], "rita", "{full}");
+    assert!(full.to_string().contains("henry"));
+
+    // Erasure removes the case, not the secret of who worked it.
+    let number = w
+        .read::<i64>("acme", "SELECT max(number) - 1 FROM cases")
+        .await;
+    w.ok(
+        "POST",
+        &hr_admin,
+        &format!("{case}/erase"),
+        json!({"number": number}),
+    )
+    .await;
+    check().await;
+    w.database.close().await;
+}

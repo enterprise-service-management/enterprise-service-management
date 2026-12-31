@@ -2861,7 +2861,7 @@
         "tags": ["Audit"],
         "operationId": "anchorAuditChain",
         "summary": "Read the latest hash-chain tail checkpoint for external WORM anchoring",
-        "description": "Administrator access required.",
+        "description": "Administrator access required. tail_hash is null when it would let a redacted, unsalted entry be guessed.",
         "responses": {
           "200": {
             "description": "Success",
@@ -3115,7 +3115,7 @@
         "tags": ["Audit"],
         "operationId": "listAudit",
         "summary": "Read up to 200 audit entries",
-        "description": "Administrators only.",
+        "description": "Administrators only. Entries about the cases of a restricted department the caller is not a member of have the actor [restricted] and the detail {\"redacted\": true}; unsalted ones also withhold hashes.",
         "parameters": [
           {
             "name": "after",
@@ -5433,8 +5433,9 @@
           "action": { "type": "string" },
           "subject": { "type": "string" },
           "detail": { "type": "object" },
-          "prev_hash": { "type": "string" },
-          "hash": { "type": "string" }
+          "salt": { "type": "string", "description": "Hashed as the detail key salt." },
+          "prev_hash": { "type": ["string", "null"] },
+          "hash": { "type": ["string", "null"] }
         }
       },
       "Verification": {

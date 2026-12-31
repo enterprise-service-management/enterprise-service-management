@@ -79,7 +79,14 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
   line. Nothing is stored.
 - **6.10 Audit.** Every change, and each read of a restricted case by anyone but its requester, appends to a per-tenant
-  hash chain that can be verified.
+  hash chain that can be verified. Administrators read the log, but who did what on the cases of a restricted
+  department, erased cases included, is for its members: to others, an entry about such a case, its files, drafts
+  or other records has the actor `[restricted]` and the detail `{"redacted": true}` (their own actions excepted).
+  The departments an entry is about are recorded beside the log; the stored log and its chain are not changed, and
+  verification covers all of it. An entry about a restricted case carries a random `salt`, hashed as part of its
+  detail and returned beside it, so a hidden entry cannot be recovered by trying values against its hash. An entry without one (written before this rule, or
+  before the department was restricted) also has no `hash` or `prev_hash` shown to non-members, nor do the entries
+  after it up to the next salted hidden entry, and `anchor` then gives no `tail_hash`.
 - **6.11 Access.** See §7.2. Owning department agents, and administrators for unrestricted cases,
   can inspect the visibility rules in effect on a case (owning department, requester, restricted
   status, task departments and their scope, and active approval cover for named approvals).

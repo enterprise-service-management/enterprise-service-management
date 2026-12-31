@@ -119,6 +119,12 @@ fn answer(response: &axum_test::TestResponse) -> (u16, Value) {
     )
 }
 
+/// An administrator who is also in HR: only a member of a restricted department reads who did what
+/// on its cases in the audit log.
+fn hr_member(w: &World) -> String {
+    w.who("root", "acme", &["access=admin", "dept=hr"])
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
@@ -247,7 +253,7 @@ async fn onboarding_crosses_departments_and_stays_private() {
     assert!(done["resolve_due"].is_string() && done["first_response_at"].is_string());
 
     // The chain holds, the reads of a restricted case are in it, and it cannot be rewritten.
-    let (_, log) = w.get(&admin, "/api/audit").await;
+    let (_, log) = w.get(&hr_member(&w), "/api/audit").await;
     assert!(
         log.as_array()
             .unwrap()
@@ -1231,7 +1237,7 @@ async fn inbox_follows_current_roles_and_keeps_personal_receipts() {
     ] {
         assert!(!rows.contains(content));
     }
-    let log = w.get(&admin, "/api/audit").await.1;
+    let log = w.get(&hr_member(&w), "/api/audit").await.1;
     let log = log.as_array().unwrap();
     assert_eq!(
         log.iter()
@@ -1357,7 +1363,7 @@ async fn named_approval_uses_current_direct_cover_only() {
     let detail = w.get(&lead, &case).await.1;
     assert_eq!(detail["status"], "resolved");
     assert_eq!(detail["tasks"][0]["completed_by"], "deputy");
-    let log = w.get(&admin, "/api/audit").await.1;
+    let log = w.get(&hr_member(&w), "/api/audit").await.1;
     assert!(
         log.as_array()
             .unwrap()
@@ -2784,7 +2790,7 @@ async fn case_access_inspector_explains_visibility_without_leaking_restricted_ca
     assert_eq!(open_report["restricted"], false);
     assert_eq!(open_report["administrators_see"], true);
 
-    let log = w.get(&admin, "/api/audit").await.1;
+    let log = w.get(&hr_member(&w), "/api/audit").await.1;
     assert!(log.as_array().unwrap().iter().any(|e| {
         e["action"] == "case.read"
             && e["actor"] == "hana"
@@ -5897,7 +5903,7 @@ async fn mcp_endpoint_enforces_caller_rls_restricted_visibility_and_audited_tool
     );
     assert!(!triage.to_string().contains("Confidential HR matter"));
 
-    let log = w.get(&admin, "/api/audit").await.1;
+    let log = w.get(&hr_member(&w), "/api/audit").await.1;
     assert!(log.as_array().unwrap().iter().any(|e| {
         e["action"] == "case.read_restricted"
             && e["subject"] == hr_case_id

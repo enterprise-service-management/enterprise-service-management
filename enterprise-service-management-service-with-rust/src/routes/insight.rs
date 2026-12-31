@@ -314,7 +314,11 @@ struct Page {
     after: i64,
 }
 
-/// The log holds ids and states, never case content, so an administrator may read all of it.
+/// The log holds ids and states, never case content, so an administrator may read it. Who did what
+/// on the cases of a restricted department is for its members: to others such an entry has no actor
+/// or detail. An entry hidden without a salt also loses its hash, as does every entry after it up to
+/// the next salted one, from which the hidden words could otherwise be guessed and checked. The
+/// stored log is untouched.
 async fn log(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -323,9 +327,22 @@ async fn log(
     caller.require_admin()?;
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
     let entries: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(a) - 'tenant' FROM audit_log a WHERE seq > $1 ORDER BY seq LIMIT 200",
+        "WITH hidden AS MATERIALIZED (SELECT * FROM audit_hidden($2::jsonb, $3)) \
+         SELECT to_jsonb(a) - 'tenant' \
+           || CASE WHEN EXISTS (SELECT 1 FROM hidden h WHERE h.seq = a.seq) \
+              THEN '{\"actor\": \"[restricted]\", \"detail\": {\"redacted\": true}}'::jsonb \
+              WHEN a.detail ? 'salt' \
+              THEN jsonb_build_object('detail', a.detail - 'salt', 'salt', a.detail -> 'salt') \
+              ELSE '{}' END \
+           || CASE WHEN (SELECT NOT h.salted FROM hidden h WHERE h.seq <= a.seq ORDER BY h.seq DESC LIMIT 1) \
+              THEN '{\"hash\": null}'::jsonb ELSE '{}' END \
+           || CASE WHEN (SELECT NOT h.salted FROM hidden h WHERE h.seq < a.seq ORDER BY h.seq DESC LIMIT 1) \
+              THEN '{\"prev_hash\": null}'::jsonb ELSE '{}' END \
+         FROM audit_log a WHERE a.seq > $1 ORDER BY a.seq LIMIT 200",
     )
     .bind(page.after)
+    .bind(caller.departments_json())
+    .bind(&caller.sub)
     .fetch_all(&mut *tx)
     .await?;
     format::json(entries)
@@ -353,6 +370,15 @@ async fn anchor(State(ctx): State<AppContext>, caller: Caller) -> Result<Respons
             .fetch_optional(&mut *tx)
             .await?;
     let (last_seq, tail_hash, last_at_micros) = tail.unwrap_or((0, String::new(), 0));
+    // As in the log itself: a tail hash that would let a hidden entry be guessed is withheld.
+    let guessable: Option<bool> = sqlx::query_scalar(
+        "SELECT NOT salted FROM audit_hidden($1::jsonb, $2) ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(caller.departments_json())
+    .bind(&caller.sub)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let tail_hash = (guessable != Some(true)).then_some(tail_hash);
     format::json(json!({
         "tenant": caller.tenant,
         "entries": count,

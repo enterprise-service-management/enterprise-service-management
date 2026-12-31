@@ -3,7 +3,8 @@
 Aimed at UK GDPR and the Data Protection Act 2018 for internal employee data. Nothing here is certified or assessed.
 
 In place: tenant isolation (forced PostgreSQL RLS), restricted departments, logged reads of restricted cases, a
-tamper-evident hash-chained audit log with tail-anchor checkpoint export (`GET /api/audit/anchor`), no storage of
+tamper-evident hash-chained audit log with tail-anchor checkpoint export (`GET /api/audit/anchor`), redaction of restricted
+departments' case activity from administrators who are not their members (§6.10), no storage of
 assistant questions or uploaded document-extraction bytes, ids-only webhooks, opt-in AES-256-GCM at-rest encryption
 with zero-downtime key rotation (`ESM_SECRET_KEY` / `ESM_SECRET_KEY_FILE`, `ESM_SECRET_KEY_PREVIOUS`,
 `POST /api/compliance/rotate-secrets`) for webhook, federation peer, connector, and tenant AI API secrets, optional

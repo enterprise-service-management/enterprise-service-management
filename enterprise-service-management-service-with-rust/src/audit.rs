@@ -8,6 +8,10 @@ use crate::db::Tx;
 
 /// Appends one entry. Writers of one tenant take turns, so the chain never forks.
 ///
+/// The departments whose cases the entry is about are recorded beside it, for readers. When one of
+/// them is restricted, `detail` gains a random `salt`: a reader shown the entry without its actor
+/// and detail cannot then find them again by trying values against the hash.
+///
 /// # Errors
 ///
 /// When the database refuses.
@@ -26,6 +30,19 @@ pub async fn record(
             .fetch_optional(&mut **tx)
             .await?;
     let (seq, previous) = last.map_or((1, String::new()), |(s, h)| (s + 1, h));
+    let (departments, restricted, salt): (Vec<uuid::Uuid>, bool, String) = sqlx::query_as(
+        "SELECT coalesce(array_agg(a.id), '{}'), coalesce(bool_or(d.restricted), false), \
+           gen_random_uuid()::text \
+         FROM audit_departments($1, $2) AS a(id) LEFT JOIN departments d ON d.id = a.id",
+    )
+    .bind(subject)
+    .bind(&detail)
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut detail = detail;
+    if restricted && let Some(fields) = detail.as_object_mut() {
+        fields.insert("salt".to_owned(), Value::String(salt));
+    }
     let at_micros = jiff::Timestamp::now().as_microsecond();
     let entry = Entry {
         seq,
@@ -50,6 +67,11 @@ pub async fn record(
     .bind(digest)
     .execute(&mut **tx)
     .await?;
+    sqlx::query("INSERT INTO audit_scopes (seq, department_id) SELECT $1, unnest($2::uuid[])")
+        .bind(seq)
+        .bind(departments)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
