@@ -1124,6 +1124,43 @@ async fn audit_fix_an_abandoned_webhook_event_is_audited() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_secret_that_cannot_be_opened_does_not_abort_the_batch() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let case = it_case(&w, "shared", json!({})).await;
+    for peer in ["broken", "sound"] {
+        add_peer(&w, peer).await;
+        let (status, body) = w
+            .post(
+                &it,
+                &format!("/api/cases/{case}/federate"),
+                json!({"peer_key": peer, "mode": "co_own"}),
+            )
+            .await;
+        assert_eq!(status, 201, "{body}");
+    }
+    execute(
+        &w,
+        "UPDATE federation_peers SET secret = 'enc:v1:AAAA' WHERE peer_key = 'broken'",
+    )
+    .await;
+    execute(
+        &w,
+        "UPDATE federation_outbox SET next_attempt_at = now() - interval '1 hour' \
+        WHERE peer_id = (SELECT id FROM federation_peers WHERE peer_key = 'broken')",
+    )
+    .await;
+    let sent = jobs::deliver_federation_events_with(&w.database.pool, "acme", |_| async {
+        Ok(jobs::FederationAck::default())
+    })
+    .await;
+    assert_eq!(sent.ok(), Some(1));
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;

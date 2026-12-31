@@ -588,24 +588,31 @@ where
     let mut delivered = 0_usize;
     for row in due {
         let now = Timestamp::now().as_second();
-        let secret = crate::secrets::open(&row.secret, &format!("{tenant}:federation"))?;
-        let signature =
-            crate::routes::federation::sign_envelope(&secret, now, row.payload_raw.as_bytes())?;
+        // A peer whose secret cannot be opened fails its own delivery, not everyone's.
+        let signed =
+            crate::secrets::open(&row.secret, &format!("{tenant}:federation")).and_then(|secret| {
+                crate::routes::federation::sign_envelope(&secret, now, row.payload_raw.as_bytes())
+            });
         let (id, link_id, peer_key, attempts) =
             (row.id, row.link_id, row.peer_key.clone(), row.attempts);
-        let outcome = send(FederationDelivery {
-            id,
-            link_id,
-            peer_key: row.peer_key,
-            remote_tenant: row.remote_tenant,
-            source_tenant: tenant.to_owned(),
-            endpoint_url: row.endpoint_url,
-            timestamp_secs: now,
-            signature,
-            body: row.payload_raw,
-            attempts,
-        })
-        .await;
+        let outcome = match signed {
+            Ok(signature) => {
+                send(FederationDelivery {
+                    id,
+                    link_id,
+                    peer_key: row.peer_key,
+                    remote_tenant: row.remote_tenant,
+                    source_tenant: tenant.to_owned(),
+                    endpoint_url: row.endpoint_url,
+                    timestamp_secs: now,
+                    signature,
+                    body: row.payload_raw,
+                    attempts,
+                })
+                .await
+            }
+            Err(error) => Err(error.into()),
+        };
         if record_federation_outcome(pool, tenant, id, link_id, &peer_key, attempts, outcome)
             .await?
         {

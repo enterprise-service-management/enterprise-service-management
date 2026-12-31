@@ -190,5 +190,6 @@ Delivery state is in [§14](14-implementation-status.md).
   recorded in the case's history and published as `case.status_changed`.
 - **6.22 Federated status.** When the status of a case pushed to a partner changes, the partner is sent the
   new status, with no note or comment. Envelopes for one case arrive in the order they were made: a later one
-  waits until the earlier one is delivered or given up after five attempts. Updates flow from the side that
+  waits until the earlier one is delivered or given up after five attempts. A partner whose signing secret
+  cannot be opened fails only its own deliveries, which are counted and given up like any other failure. Updates flow from the side that
   federated the case only; a partner's own changes are not sent back.
