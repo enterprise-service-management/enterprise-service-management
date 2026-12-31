@@ -94,6 +94,8 @@ Fixed "Open chat case" on the portal, which the service always refused (422): th
 
 **The administrator IP allow-list can no longer be passed by a header.** `ESM_ADMIN_IP_ALLOWLIST` now judges the connecting peer, or the address a `TRUSTED_PROXIES` peer vouches for in `X-Forwarded-For`; `X-Real-IP` is no longer read. It now also covers every operation that needs an administrator, including configuration export and import, AI policy, settings and retention, and an administrator writing another department's flows, runbooks or macros. **Deployments behind a proxy must set `TRUSTED_PROXIES`**, and the web UI's server must send the browser's address, or administrators are refused. The deployment kits do not set it, and no live proxy was tested.
 
+Fixed a merged case staying alive (audit P1-5). Merging now skips the duplicate's unfinished tasks, and finishing a step on a closed, cancelled or rejected case no longer changes its status. Duplicates merged before this keep their open tasks in the work list until they are completed.
+
 Fixed finishing the last task skipping the critical-hazard resolution note (audit P1-4). Such a case now stays `in_progress` until an agent resolves it with a note, and `resolve_children` on a broadcast no longer resolves it. Cases already resolved without a note are not reopened. The web UI gives no extra prompt after the last task.
 
 Fixed a failed MCP case creation leaving half a case (audit P1-7). The MCP `create_case` tool and the Slack and Teams `create` commands now run case creation in a savepoint. The MCP path is tested; the Slack and Teams paths share the function but their refusal was not tested. Half cases already created are not removed.

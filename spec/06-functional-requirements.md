@@ -170,3 +170,5 @@ Delivery state is in [§14](14-implementation-status.md).
 - **6.19 Critical hazards.** A case whose hazard likelihood times severity is 16 or more becomes resolved
   only with a resolution note. Finishing its last task leaves it `in_progress` for an agent to resolve with
   the note, and a broadcast that resolves linked cases passes over it.
+- **6.20 Merged and finished cases.** Merging skips the duplicate's unfinished tasks. Finishing a step on a
+  case that is closed, cancelled or rejected never changes its status.

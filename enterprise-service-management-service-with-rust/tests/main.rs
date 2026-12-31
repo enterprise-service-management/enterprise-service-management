@@ -668,6 +668,56 @@ async fn audit_fix_finishing_the_last_task_does_not_skip_the_critical_hazard_not
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_a_merged_case_stays_closed() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    w.ok(
+        &admin,
+        "/api/workflows",
+        json!({"key": "fix", "name": "Fix", "steps": [
+        {"key": "work", "title": "Work", "department": "it"}]}),
+    )
+    .await;
+    let source = it_case(&w, "first", json!({"workflow_key": "fix"})).await;
+    let target = it_case(&w, "second", json!({"workflow_key": "fix"})).await;
+    let path = format!("/api/cases/{source}");
+    w.ok(
+        &it,
+        &format!("{path}/merge"),
+        json!({"target_case_id": target}),
+    )
+    .await;
+    let (status, body) = w
+        .post(
+            &it,
+            &format!("{path}/tasks/work"),
+            json!({"decision": "done"}),
+        )
+        .await;
+    assert_eq!(status, 422, "{body}");
+    let seen = w.get(&it, &path).await.1;
+    assert_eq!(seen["status"], "closed");
+    assert_eq!(seen["tasks"][0]["state"], "skipped");
+
+    // A duplicate merged before tasks were skipped still stays closed when one is finished.
+    execute(
+        &w,
+        "UPDATE tasks SET state = 'ready' WHERE state = 'skipped'",
+    )
+    .await;
+    let done = json!({"decision": "done"});
+    assert_eq!(
+        w.post(&it, &format!("{path}/tasks/work"), done).await.0,
+        200
+    );
+    assert_eq!(w.get(&it, &path).await.1["status"], "closed");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;

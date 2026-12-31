@@ -460,6 +460,17 @@ async fn resume(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Skips every step still waiting or ready, when nothing more will be done on a case.
+async fn skip_open_tasks(tx: &mut db::Tx, case: uuid::Uuid) -> Result<()> {
+    sqlx::query(
+        "UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')",
+    )
+    .bind(case)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// End the pause for a task being completed or all remaining ready tasks on resume.
 /// Subtracting the allowance recovers the time the task became ready.
 async fn resume_tasks(tx: &mut db::Tx, case: uuid::Uuid, key: Option<&str>) -> Result<()> {
@@ -1050,10 +1061,7 @@ async fn change(
             return invalid("critical safety hazard requires a resolution note");
         }
         if next == Status::Cancelled {
-            sqlx::query("UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')")
-                .bind(case)
-                .execute(&mut *tx)
-                .await?;
+            skip_open_tasks(&mut tx, case).await?;
         }
         set_status(&mut tx, case, next, &caller.sub).await?;
         audit::record(
@@ -1292,6 +1300,8 @@ async fn merge_case(
         .execute(&mut *tx)
         .await?;
 
+    // The work carries on in the target: nothing is left to do, or to decide, on the duplicate.
+    skip_open_tasks(&mut tx, source_id).await?;
     sqlx::query(
         "UPDATE cases SET status = 'closed', resolved_at = coalesce(resolved_at, now()), \
          waiting_since = NULL WHERE id = $1",
@@ -2152,14 +2162,16 @@ async fn finalize_task_transition(
     audit::record(tx, actor, action, &case.to_string(), record).await?;
     jobs::publish(tx, action, &detail).await?;
     responded(tx, case).await?;
+    // A step finished on a case that is already over never brings the case back.
+    let over = matches!(
+        found["status"].as_str(),
+        Some("closed" | "cancelled" | "rejected")
+    );
     if state == StepState::Rejected {
-        sqlx::query(
-            "UPDATE tasks SET state = 'skipped' WHERE case_id = $1 AND state IN ('pending', 'ready')",
-        )
-        .bind(case)
-        .execute(&mut **tx)
-        .await?;
-        set_status(tx, case, Status::Rejected, actor).await?;
+        skip_open_tasks(tx, case).await?;
+        if !over {
+            set_status(tx, case, Status::Rejected, actor).await?;
+        }
     } else {
         advance(tx, case, tasks, key).await?;
         let open: i64 = sqlx::query_scalar(
@@ -2170,6 +2182,9 @@ async fn finalize_task_transition(
         .await?;
         // Finishing the tasks is not the resolution note a critical hazard asks for: the case stays
         // open for an agent to resolve with one.
+        if over {
+            return Ok(());
+        }
         if open == 0 && !needs_resolution_note(found) {
             set_status(tx, case, Status::Resolved, actor).await?;
         } else if found["status"] == "new" || (open == 0 && found["status"] == "waiting") {
