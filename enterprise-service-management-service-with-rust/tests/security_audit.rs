@@ -1527,3 +1527,52 @@ async fn the_upload_limit_is_stated_as_it_is() {
     }
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn configuration_promotion_carries_the_retention_period() {
+    let w = world().await;
+    let (boss, _) = w.base().await;
+    w.ok(
+        "PUT",
+        &boss,
+        "/api/retention",
+        json!({"department": "it", "retention_days": 90}),
+    )
+    .await;
+    let exported = w.ok("GET", &boss, "/api/config/export", Value::Null).await;
+    assert_eq!(
+        exported["departments"][0]["retention_days"], 90,
+        "{exported}"
+    );
+
+    let import = |days: i64| {
+        json!({"bundle": {"schema_version": 1,
+            "departments": [{"key": "it", "name": "IT", "retention_days": days}]}})
+    };
+    let path = "/api/config/import";
+    // As on the retention route, only a member of the department changes what is erased.
+    let olive = w.who("olive", "acme", &["access=admin"]);
+    w.ok("POST", &olive, path, import(90)).await;
+    assert_eq!(w.call("POST", &olive, path, import(1)).await.0, 422);
+    assert_eq!(w.call("POST", &boss, path, import(99_999)).await.0, 422);
+    let done = w.ok("POST", &boss, path, import(30)).await;
+    assert_eq!(done["summary"]["departments"], 1);
+    let days: i32 = w
+        .read("acme", "SELECT retention_days FROM departments")
+        .await;
+    assert_eq!(days, 30);
+    // A bundle that does not say leaves the period alone.
+    w.ok(
+        "POST",
+        &boss,
+        path,
+        json!({"bundle": {"schema_version": 1, "departments": [{"key": "it", "name": "IT"}]}}),
+    )
+    .await;
+    let days: i32 = w
+        .read("acme", "SELECT retention_days FROM departments")
+        .await;
+    assert_eq!(days, 30);
+    w.database.close().await;
+}

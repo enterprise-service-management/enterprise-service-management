@@ -47,6 +47,9 @@ struct DepartmentBundle {
     /// Left out, an existing department keeps what it has; a new one is open.
     #[serde(default)]
     restricted: Option<bool>,
+    /// Days a finished case is kept, 0 for no erasure. Left out, it is not changed.
+    #[serde(default)]
+    retention_days: Option<i32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -244,8 +247,8 @@ async fn export_config(State(ctx): State<AppContext>, caller: Caller) -> Result<
     .await?;
 
     let departments: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('key', key, 'name', name, 'restricted', restricted) \
-         FROM departments ORDER BY key",
+        "SELECT jsonb_build_object('key', key, 'name', name, 'restricted', restricted, \
+         'retention_days', retention_days) FROM departments ORDER BY key",
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -393,6 +396,12 @@ fn validate_bundle(bundle: &ConfigBundle) -> Result<()> {
     {
         return invalid("a department needs a key and a name");
     }
+    if bundle.departments.iter().any(|d| {
+        d.retention_days
+            .is_some_and(|days| !(0..=36500).contains(&days))
+    }) {
+        return invalid("retention must be 1 to 36500 days, or 0 to disable");
+    }
     for w in &bundle.workflows {
         let problems = workflow::check(&w.steps);
         if !problems.is_empty() {
@@ -532,6 +541,40 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
     Ok(())
 }
 
+/// Sets a department's retention period, which decides what is erased, under the rule of the
+/// retention route: only a member of the department changes it.
+async fn apply_retention(tx: &mut db::Tx, caller: &Caller, d: &DepartmentBundle) -> Result<bool> {
+    let Some(days) = d.retention_days else {
+        return Ok(false);
+    };
+    let id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "UPDATE departments SET retention_days = $2 WHERE key = $1 AND retention_days <> $2 \
+         RETURNING id",
+    )
+    .bind(&d.key)
+    .bind(days)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(id) = id else {
+        return Ok(false);
+    };
+    if !caller.works_in(&d.key) {
+        return invalid(format!(
+            "department '{}': only a member of it can change its retention period",
+            d.key
+        ));
+    }
+    audit::record(
+        tx,
+        &caller.sub,
+        "retention.changed",
+        &id.to_string(),
+        json!({ "retention_days": days }),
+    )
+    .await?;
+    Ok(true)
+}
+
 /// Creates or changes the bundle's departments and says how many that was. Lifting a restriction
 /// would show the department's cases to the importer, so only a member of it may.
 async fn apply_departments(
@@ -564,7 +607,8 @@ async fn apply_departments(
         .bind(d.restricted)
         .execute(&mut **tx)
         .await?;
-        changed += usize::from(done.rows_affected() > 0);
+        let retention = apply_retention(tx, caller, d).await?;
+        changed += usize::from(done.rows_affected() > 0 || retention);
     }
     Ok(changed)
 }
@@ -660,7 +704,8 @@ async fn import_config(
     let b = &input.bundle;
     validate_bundle(b)?;
 
-    let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // Retention periods are changed in turn with holds and erasure.
+    let mut tx = db::begin_retention(&ctx.db, &caller.tenant).await?;
     // Inside the transaction, so a preview or a refused bundle leaves no new tenant behind.
     sqlx::query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING")
         .bind(&caller.tenant)

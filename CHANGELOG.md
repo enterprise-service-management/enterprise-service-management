@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**Configuration export and import carry each department's retention period.** Importing a different period erases or keeps cases differently, so only a member of that department may do it (`422` otherwise, and nothing in the bundle is applied). An export therefore cannot be imported into another tenant by an administrator who is not in every department whose period differs.
+
 **The upload limit is now 1,499,000 bytes and is said so**, for attachments and document extraction. The old text said 1.5 MiB, the check allowed 1,500,000 bytes, and the 2,000,000-byte request body refused files near that. The web UI's own wording is not changed by this entry.
 
 **Trends count resolutions and breaches on the day they happened**, not the day the case was opened, including for cases opened before the window. A period's `resolved` can now exceed its `opened`. The summary totals are unchanged.
