@@ -1189,6 +1189,20 @@ async fn audit_fix_the_case_list_filters_by_assignee() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_no_full_text_index_is_kept_that_row_security_keeps_the_service_from_using() {
+    let w = world().await;
+    let indexes = column(
+        &w,
+        "SELECT to_jsonb(indexname) FROM pg_indexes WHERE schemaname = 'public' \
+         AND indexdef LIKE '%to_tsvector%'",
+    )
+    .await;
+    assert!(indexes.is_empty(), "{indexes:?}");
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
