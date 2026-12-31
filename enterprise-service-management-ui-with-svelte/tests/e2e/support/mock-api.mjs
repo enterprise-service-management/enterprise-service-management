@@ -1,5 +1,6 @@
 // A stand-in for the Rust service: fixed answers, and a record of what arrived.
 import http from "node:http";
+import { refusal } from "./contract.mjs";
 import { identity } from "./mock-identity.mjs";
 
 const port = Number(process.env.MOCK_PORT ?? 4194);
@@ -579,6 +580,16 @@ let seen = [];
 const covers = new Map();
 const readBy = new Set();
 const acceptedRequests = new Set();
+/** Writes the stand-in accepts and has nothing to remember about. */
+const acknowledged = [
+  /^POST \/api\/assist\/[^/]+\/feedback$/,
+  /^POST \/api\/assets$/,
+  /^POST \/api\/catalogue$/,
+  /^POST \/api\/cases\/[^/]+\/(comments|links|assets|erase)$/,
+  /^DELETE \/api\/webhooks\/[^/]+$/,
+];
+/** Writes the service would not have taken, or that nothing here answers. */
+const refused = [];
 
 http
   .createServer((req, res) => {
@@ -592,6 +603,8 @@ http
       };
       if (url.pathname === "/__health") return send(200, {});
       if (url.pathname === "/__seen") return send(200, seen);
+      // Read and forget.
+      if (url.pathname === "/__refused") return send(200, refused.splice(0));
       const sent = Buffer.concat(chunks).toString();
       if (auth.handle(req, res, url, sent, send)) return;
       const token = (req.headers.authorization ?? "").replace("Bearer ", "");
@@ -599,8 +612,15 @@ http
       if (!me) return send(401, { status: 401, detail: "bad token" });
       const text = Buffer.concat(chunks).toString();
       const body = text ? JSON.parse(text) : null;
-      if (req.method !== "GET")
+      const refuse = ({ status, detail }) => {
+        refused.push(detail);
+        return send(status, { status, detail });
+      };
+      if (req.method !== "GET") {
         seen.push({ method: req.method, path: url.pathname, body });
+        const wrong = refusal(req.method, url.pathname, body);
+        if (wrong) return refuse(wrong);
+      }
       if (
         req.method === "DELETE" &&
         url.pathname === `/api/cases/${id}/assets/${laptop.id}`
@@ -1261,7 +1281,13 @@ http
           fields: [{ field: "invoice_number", value: "INV-UPLOAD-9", line: 1 }],
         });
       }
-      return send(200, {});
+      const write = `${req.method} ${url.pathname}`;
+      if (acknowledged.some((known) => known.test(write))) return send(200, {});
+      // Never a quiet success: an unanswered write is a hole in the tests.
+      return refuse({
+        status: 501,
+        detail: `mock: no handler for ${req.method} ${url.pathname}`,
+      });
     });
   })
   .listen(port);

@@ -71,7 +71,9 @@ Case list filters follow the URL when moving through browser history.
 
 Unit (`tests/unit/`): conditions, form payload, editor request bodies, case actions, proxy guard, and the OpenID Connect client, sessions, cookie names and authentication-service calls.
 Browser
-(`tests/e2e/`): against stand-ins only, with axe (WCAG 2.2 AA rules) on every page in light and dark, and a
+(`tests/e2e/`): against stand-ins only. The stand-in service refuses (501) a write it has no handler for, and (422)
+one that the service's `openapi.json` does not describe or whose body does not fit it; any such refusal fails the test
+that caused it. Its answers are not checked against the contract. The browser tests run with axe (WCAG 2.2 AA rules) on every page in light and dark, and a
 check for CSP violations. The container image builds and serves `/signin` with its security headers (checked by
 hand, 2026-12-28). By hand: sign-on against the real authentication
 service and Keycloak. Not tested: other browsers, narrow screens.

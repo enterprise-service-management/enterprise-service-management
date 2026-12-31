@@ -13,7 +13,12 @@ test.beforeEach(({ page }) => {
     if (m.text().includes("Content Security Policy")) violations.push(m.text());
   });
 });
-test.afterEach(() => expect(violations).toEqual([]));
+test.afterEach(async ({ request }) => {
+  expect(violations).toEqual([]);
+  // A write the service would refuse fails the test, even if the page hides it.
+  const refused = await (await request.get(`${API}/__refused`)).json();
+  expect(refused).toEqual([]);
+});
 
 /** Asks for a link, then opens what the email would have held. */
 async function signIn(page: Page, email = "ada@example.org") {
@@ -103,6 +108,29 @@ test("a callback nobody started is refused", async ({ page }) => {
   await page.goto("/signin/oidc/callback?code=x&state=y");
   await expect(page).toHaveURL(/\/signin\?error=oidc$/);
   await expect(page.getByRole("alert")).toContainText("did not succeed");
+});
+
+test("the stand-in service refuses unknown writes and bodies off contract", async ({
+  request,
+}) => {
+  const post = (path: string, data: unknown) =>
+    request.post(`${API}${path}`, {
+      headers: { authorization: "Bearer admin-token" },
+      data: data as object,
+    });
+  // Not in the contract at all.
+  expect((await post("/api/nothing-here", {})).status()).toBe(501);
+  // In the contract, but nothing in the stand-in answers it.
+  expect((await post("/api/compliance/rotate-secrets", {})).status()).toBe(501);
+  const handoff = await post("/api/channels/chat/handoff", {
+    catalogue_key: "starter",
+    transcript: [{ role: "user", text: "x" }],
+  });
+  expect(handoff.status()).toBe(422);
+  expect((await handoff.json()).detail).toContain('unknown field "transcript"');
+  expect((await post(`/api/cases/${CASE}/presence`, {})).status()).toBe(422);
+  const refused = await (await request.get(`${API}/__refused`)).json();
+  expect(refused).toHaveLength(4);
 });
 
 test("the proxy refuses cross-site writes and paths outside the API", async ({

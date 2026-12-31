@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The browser tests' stand-in service no longer answers 200 to writes it does not know: an unhandled write is 501, and a write outside the service's `openapi.json`, or whose body does not fit it, is 422; either fails the test. `openapi.json` omits some fields the service takes (knowledge review date and translation, catalogue translation, the `case.satisfaction.low` event), so the stand-in lists them itself until the contract does. The stand-in's answers are still not checked against the contract, and pages no test exercises are not covered.
+
 Paging the asset register no longer drops its kind, site and maintenance filters.
 
 The webhooks page now offers `case.satisfaction.low`, which the service accepted but the page left out. A unit test compares the list with the service source. `openapi.json` still leaves that event out of its enum.
