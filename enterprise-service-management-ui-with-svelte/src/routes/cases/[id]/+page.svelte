@@ -412,12 +412,18 @@
     if (internal) emailReply = false;
   }
 
+  // Derived, so that the effect below runs again only when one of them changes:
+  // never for each character of the draft.
+  const presenceCase = $derived(found.can_work ? found.id : null);
+  const presenceActivity = $derived(body.trim() ? "replying" : "viewing");
+
   $effect(() => {
-    if (!found.can_work) {
+    const id = presenceCase;
+    if (!id) {
       peers = [];
       return;
     }
-    const id = found.id;
+    const activity = presenceActivity;
     let active = true;
     const ping = async () => {
       try {
@@ -425,7 +431,7 @@
           others: { actor: string; activity: string }[];
         }>(`/cases/${id}/presence`, {
           method: "POST",
-          body: { activity: body.trim() ? "replying" : "viewing" },
+          body: { activity },
         });
         if (active) peers = res.others;
       } catch {

@@ -259,6 +259,38 @@ test("email delivery is explicit and unavailable for internal notes", async ({
   await expect(email).not.toBeChecked();
 });
 
+/** The presence posts the service has been sent. */
+async function presencePosts(page: Page): Promise<{ activity: string }[]> {
+  const seen = (await (await page.request.get(`${API}/__seen`)).json()) as {
+    path: string;
+    body: { activity: string };
+  }[];
+  return seen
+    .filter((s) => s.path === `/api/cases/${CASE}/presence`)
+    .map((s) => s.body);
+}
+
+test("typing a comment does not send a presence post for each key", async ({
+  page,
+}) => {
+  await signIn(page);
+  const before = (await presencePosts(page)).length;
+  await page.goto(`/cases/${CASE}`);
+  await expect
+    .poll(async () => (await presencePosts(page)).length)
+    .toBe(before + 1);
+  const comment = page.getByLabel("Add a comment");
+  await comment.pressSequentially("Forty characters of an ordinary comment.");
+  await expect
+    .poll(async () => (await presencePosts(page)).at(-1)?.activity)
+    .toBe("replying");
+  await page.waitForLoadState("networkidle");
+  expect((await presencePosts(page)).slice(before)).toEqual([
+    { activity: "viewing" },
+    { activity: "replying" },
+  ]);
+});
+
 test("an agent triages a case inline from the case list", async ({
   page,
   request,

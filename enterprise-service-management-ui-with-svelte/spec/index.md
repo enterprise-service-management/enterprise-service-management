@@ -32,6 +32,8 @@ command palette (using Lily's `Command` component) from the top bar.
 | `/audit` | Entries (200 at a time) and chain verification (administrators) |
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.
+While an owning agent has a case open, the page posts its presence on opening, when the activity changes between
+viewing and replying, and every 20 seconds: never for each keystroke.
 The case page suggests the first 500 active assets and active provisioned users, and accepts any
 registered tag or subject id.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fixed the case page sending one presence post (a write) for each character typed in a comment, which used up the per-person write allowance so that saving the comment was refused. It now posts on opening, when viewing changes to replying or back, and every 20 seconds. Tested in the browser against the mock service; the rate limit itself was not exercised.
+
 Fixed both Insight export links (CSV and JSON), which left out `api/` and returned 404. Tested in the browser against the mock service; the download itself from the running Rust service was not tried.
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
