@@ -148,4 +148,5 @@ Delivery state is in [§14](14-implementation-status.md).
   The answer is never passed off as finished when it is not: a reply the provider cut off at its length
   limit is returned with `truncated` true, and an empty reply is an error (502). The request is audited
   once the provider has answered, whatever it answered, because it then has the case text. The length
-  asked for is `ESM_AI_MAX_TOKENS` (1 to 100000, default 500).
+  asked for is `ESM_AI_MAX_TOKENS` (1 to 100000, default 500). In production the provider URL must be
+  `https`: an `http` one is refused when saved and, if already stored, when used.

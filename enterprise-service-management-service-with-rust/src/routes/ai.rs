@@ -135,6 +135,13 @@ async fn put_policy(
     {
         return invalid("provider_url must start with https:// or http://");
     }
+    if ctx.environment.is_production_like()
+        && provider_url
+            .as_deref()
+            .is_some_and(|url| !url.starts_with("https://"))
+    {
+        return invalid("provider_url must be https: case text is sent to it");
+    }
     let model = input.model.trim().to_owned();
     if input.enabled && (provider_url.is_none() || model.is_empty()) {
         return invalid("enabling AI policy requires both provider_url and model");
@@ -360,6 +367,13 @@ pub async fn assist(
         .post(&provider_url)
         .map_err(|why| {
             tracing::warn!(%why, "AI provider URL refused");
+            if matches!(why, axa::http_client::Refused::Scheme) {
+                let refused = "the AI provider URL must be https";
+                return Error::CustomError(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    axa::error::ErrorDetail::new("invalid", refused),
+                );
+            }
             provider_failed("AI provider URL refused")
         })?
         .header("content-type", "application/json");
@@ -400,7 +414,7 @@ async fn assist_case(
 ) -> Result<Response> {
     let case_id = parse_id(&case)?;
     let client = axa::http_client::Client::builder()
-        .https_only(false)
+        .https_only(ctx.environment.is_production_like())
         .max_redirects(0)
         .build()
         .map_err(Error::wrap)?;

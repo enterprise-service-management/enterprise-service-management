@@ -20,13 +20,17 @@ struct World {
 }
 
 async fn world() -> World {
+    world_in(Environment::Test).await
+}
+
+async fn world_in(environment: Environment) -> World {
     let database = TestDatabase::new(&MIGRATOR).await.unwrap();
     let defaults = Defaults {
         database: "esm",
         ..Defaults::default()
     };
     let config = Config::from_lookup(&Environment::Test, &defaults, |_| None).unwrap();
-    let ctx = AppContext::new(Environment::Test, database.pool.clone(), config);
+    let ctx = AppContext::new(environment, database.pool.clone(), config);
     let keys = TestKeys::new();
     let verifier = keys.verifier("authentication-service", "main-x-service");
     let server = TestServer::new(app::router(&ctx, verifier).unwrap());
@@ -330,6 +334,33 @@ async fn audit_fix_cut_off_and_empty_ai_replies_are_not_passed_off_as_finished()
         let empty = ask(content, finish).await;
         assert!(empty.is_err(), "an empty reply is an error: {empty:?}");
     }
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_production_sends_case_text_to_an_ai_provider_over_https_only() {
+    let w = world_in(Environment::Production).await;
+    w.set_up("acme").await;
+    let case = it_case(&w, "it-help", json!({})).await;
+    let (status, body) = enable_ai(&w, "http://llm.example.org/v1").await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(enable_ai(&w, "https://llm.example.org/v1").await.0, 200);
+    // A policy stored before this rule is refused when it is used.
+    execute(
+        &w,
+        "UPDATE ai_policies SET provider_url = 'http://llm.example.org/v1'",
+    )
+    .await;
+    let (status, body) = w
+        .post(
+            &w.who("ian", "acme", &["dept=it"]),
+            &format!("/api/cases/{case}/ai/assist"),
+            json!({"mode": "summary"}),
+        )
+        .await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("https"), "{body}");
     w.database.close().await;
 }
 
