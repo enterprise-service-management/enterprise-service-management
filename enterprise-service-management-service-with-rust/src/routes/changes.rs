@@ -132,6 +132,51 @@ struct ScheduleInput {
     planned_end: String,
 }
 
+/// Other open changes on this case's assets in the window: those the caller could see in the
+/// calendar, and how many more there are. An unseen case is as if absent, so it is not described.
+async fn asset_overlaps(
+    tx: &mut db::Tx,
+    caller: &Caller,
+    case_id: uuid::Uuid,
+    starts: &str,
+    ends: &str,
+) -> Result<(Vec<Value>, usize)> {
+    let overlaps: Vec<(Value, bool)> = sqlx::query_as(
+        "SELECT jsonb_build_object( \
+           'case_id', s.id, 'case_number', s.number, 'asset_tag', s.tag, \
+           'planned_start', s.planned_start, 'planned_end', s.planned_end, 'subject', s.subject), \
+           s.visible \
+         FROM ( \
+           SELECT DISTINCT c.id, c.number, a.tag, c.planned_start, c.planned_end, c.subject, \
+             (c.requester = $4 OR $5::jsonb ? d.key OR ($6 AND NOT d.restricted)) AS visible \
+           FROM case_assets mine \
+           JOIN case_assets other ON other.asset_id = mine.asset_id AND other.case_id <> mine.case_id \
+           JOIN assets a ON a.id = mine.asset_id \
+           JOIN cases c ON c.id = other.case_id \
+           JOIN departments d ON d.id = c.department_id \
+           WHERE mine.case_id = $1 AND c.kind = 'change' \
+             AND c.status NOT IN ('resolved', 'closed', 'rejected', 'cancelled') \
+             AND c.planned_start IS NOT NULL AND c.planned_end IS NOT NULL \
+             AND c.planned_start < $3::timestamptz AND c.planned_end > $2::timestamptz \
+         ) s ORDER BY s.number, s.tag",
+    )
+    .bind(case_id)
+    .bind(starts)
+    .bind(ends)
+    .bind(&caller.sub)
+    .bind(caller.departments_json())
+    .bind(caller.admin)
+    .fetch_all(&mut **tx)
+    .await?;
+    let all = overlaps.len();
+    let shown: Vec<Value> = overlaps
+        .into_iter()
+        .filter_map(|(overlap, visible)| visible.then_some(overlap))
+        .collect();
+    let hidden = all - shown.len();
+    Ok((shown, hidden))
+}
+
 async fn schedule_change(
     State(ctx): State<AppContext>,
     caller: Caller,
@@ -181,33 +226,8 @@ async fn schedule_change(
     .fetch_all(&mut *tx)
     .await?;
 
-    let asset_overlaps: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object( \
-           'case_id', s.id, 'case_number', s.number, 'asset_tag', s.tag, \
-           'planned_start', s.planned_start, 'planned_end', s.planned_end, 'subject', s.subject) \
-         FROM ( \
-           SELECT DISTINCT c.id, c.number, a.tag, c.planned_start, c.planned_end, \
-             CASE WHEN c.requester = $4 OR $5::jsonb ? d.key OR ($6 AND NOT d.restricted) \
-               THEN c.subject ELSE 'Restricted change' END AS subject \
-           FROM case_assets mine \
-           JOIN case_assets other ON other.asset_id = mine.asset_id AND other.case_id <> mine.case_id \
-           JOIN assets a ON a.id = mine.asset_id \
-           JOIN cases c ON c.id = other.case_id \
-           JOIN departments d ON d.id = c.department_id \
-           WHERE mine.case_id = $1 AND c.kind = 'change' \
-             AND c.status NOT IN ('resolved', 'closed', 'rejected', 'cancelled') \
-             AND c.planned_start IS NOT NULL AND c.planned_end IS NOT NULL \
-             AND c.planned_start < $3::timestamptz AND c.planned_end > $2::timestamptz \
-         ) s ORDER BY s.number, s.tag",
-    )
-    .bind(case_id)
-    .bind(&starts_s)
-    .bind(&ends_s)
-    .bind(&caller.sub)
-    .bind(caller.departments_json())
-    .bind(caller.admin)
-    .fetch_all(&mut *tx)
-    .await?;
+    let (asset_overlaps, hidden_asset_overlaps) =
+        asset_overlaps(&mut tx, &caller, case_id, &starts_s, &ends_s).await?;
 
     audit::record(
         &mut tx,
@@ -219,7 +239,7 @@ async fn schedule_change(
             "planned_start": starts_s,
             "planned_end": ends_s,
             "freeze_conflicts": freezes.len(),
-            "asset_conflicts": asset_overlaps.len(),
+            "asset_conflicts": asset_overlaps.len() + hidden_asset_overlaps,
         }),
     )
     .await?;
@@ -231,6 +251,7 @@ async fn schedule_change(
         "conflicts": {
             "freezes": freezes,
             "asset_overlaps": asset_overlaps,
+            "hidden_asset_overlaps": hidden_asset_overlaps,
         },
     }))
 }

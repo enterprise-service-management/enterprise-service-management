@@ -875,3 +875,69 @@ Gc/gtIhTyl+CZJRNvIA6LLb3PfKHFbXDtr3foVOqWsbuncgcMXm+/vd7
     assert_eq!(status, 403, "{value}");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_change_window_counts_the_restricted_overlaps_it_will_not_name() {
+    let w = world().await;
+    let (admin, agent) = w.base().await;
+    let (hr_admin, hr) = w.restricted_hr().await;
+    w.ok(
+        "POST",
+        &hr_admin,
+        "/api/catalogue",
+        json!({"key": "hr-change", "name": "HR change", "department": "hr", "kind": "change"}),
+    )
+    .await;
+    w.ok(
+        "POST",
+        &admin,
+        "/api/catalogue",
+        json!({"key": "it-change", "name": "IT change", "department": "it", "kind": "change"}),
+    )
+    .await;
+    w.ok(
+        "POST",
+        &admin,
+        "/api/assets",
+        json!({"tag": "DB-1", "name": "Db", "kind": "db"}),
+    )
+    .await;
+    let window = json!({"change_type": "normal",
+        "planned_start": "2027-06-11T02:00:00Z", "planned_end": "2027-06-11T04:00:00Z"});
+    let secret = w.raise(&hr, "hr-change").await;
+    let open = w.raise(&agent, "it-change").await;
+    let mine = w.raise(&agent, "it-change").await;
+    for (who, case) in [(&hr, &secret), (&agent, &open), (&agent, &mine)] {
+        w.ok(
+            "POST",
+            who,
+            &format!("/api/cases/{case}/assets"),
+            json!({"tag": "DB-1"}),
+        )
+        .await;
+    }
+    for (who, case) in [(&hr, &secret), (&agent, &open)] {
+        w.ok(
+            "PUT",
+            who,
+            &format!("/api/cases/{case}/schedule"),
+            window.clone(),
+        )
+        .await;
+    }
+    let got = w
+        .ok(
+            "PUT",
+            &agent,
+            &format!("/api/cases/{mine}/schedule"),
+            window,
+        )
+        .await;
+    let shown = &got["conflicts"]["asset_overlaps"];
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{got}");
+    assert_eq!(shown[0]["case_id"], open);
+    assert_eq!(got["conflicts"]["hidden_asset_overlaps"], 1, "{got}");
+    assert!(!got.to_string().contains(&secret), "{got}");
+    w.database.close().await;
+}

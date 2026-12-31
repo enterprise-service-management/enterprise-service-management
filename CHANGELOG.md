@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**Scheduling a change no longer describes other changes you cannot see.** They are left out of `conflicts.asset_overlaps` and counted in `conflicts.hidden_asset_overlaps`. The web UI does not show the new count yet, so it can report no overlap when there is a hidden one.
+
 **Deactivating someone through SCIM now also stops a token that names them only by object id.** A provider token's `oid` claim (or the claim named by `ESM_OIDC_USER_CLAIM`) is compared with the SCIM `externalId`, and the service warns when a provider sign-in matches no provisioned user. Tested with a locally signed token shaped like Microsoft Entra ID's, not against Entra; the warning is not covered by a test; the deployment guides do not mention the setting.
 
 **Only an administrator in the owning department can delete a file from a case.** The person who uploaded it no longer can. The web UI still shows its delete button to uploaders.
