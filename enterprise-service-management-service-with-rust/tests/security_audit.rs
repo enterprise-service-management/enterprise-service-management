@@ -378,3 +378,31 @@ async fn a_draft_from_a_restricted_case_stays_inside_its_department() {
     assert!(!left.contains("SECRET"), "{left}");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_very_long_guided_flow_is_refused_and_does_not_stop_the_service() {
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let chain = |n: usize| {
+        let mut nodes: Vec<Value> = (0..n - 1)
+            .map(|i| {
+                json!({"id": format!("n{i:05}"), "prompt": "p",
+                    "options": [{"label": "a", "next": format!("n{:05}", i + 1)}]})
+            })
+            .collect();
+        nodes.push(json!({"id": format!("n{:05}", n - 1), "prompt": "p", "resolution": "r"}));
+        json!({"key": "long", "title": "Long", "department": "it", "start_node": "n00000", "nodes": nodes})
+    };
+    let (status, value) = w.call("POST", &agent, "/api/flows", chain(20_000)).await;
+    assert_eq!(status, 422, "{value}");
+    assert_eq!(
+        w.call("POST", &agent, "/api/flows", chain(201)).await.0,
+        422
+    );
+    assert_eq!(
+        w.call("POST", &agent, "/api/flows", chain(200)).await.0,
+        201
+    );
+    w.database.close().await;
+}

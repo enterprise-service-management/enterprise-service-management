@@ -1,6 +1,6 @@
 //! Guided troubleshooting / interactive decision-tree self-service flows (spec §6.8, §9).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use axa::prelude::*;
 use axum::http::StatusCode;
@@ -70,11 +70,17 @@ fn valid_slug(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-/// Validates that the decision tree has unique non-empty node ids, a valid `start_node`,
+/// A guided flow is read and walked whole, so it stays small.
+const MAX_NODES: usize = 200;
+
+/// Validates that the decision tree has at most [`MAX_NODES`] nodes, unique non-empty node ids, a valid `start_node`,
 /// valid target links, no cycles, and a resolution or catalogue link on every leaf.
 fn validate_tree(start_node: &str, nodes: &[FlowNode]) -> std::result::Result<(), String> {
     if nodes.is_empty() {
         return Err("nodes must not be empty".to_owned());
+    }
+    if nodes.len() > MAX_NODES {
+        return Err(format!("a guided flow has at most {MAX_NODES} nodes"));
     }
     let mut index: BTreeMap<&str, &FlowNode> = BTreeMap::new();
     for node in nodes {
@@ -116,39 +122,37 @@ fn validate_tree(start_node: &str, nodes: &[FlowNode]) -> std::result::Result<()
             }
         }
     }
-    // DFS cycle check across all nodes so flows always terminate.
-    let mut visiting = BTreeSet::new();
-    let mut visited = BTreeSet::new();
-    for &id in index.keys() {
-        if has_cycle(id, &index, &mut visiting, &mut visited) {
-            return Err("guided flow must be acyclic".to_owned());
-        }
+    if has_cycle(&index) {
+        return Err("guided flow must be acyclic".to_owned());
     }
     Ok(())
 }
 
-fn has_cycle<'a>(
-    node_id: &'a str,
-    index: &BTreeMap<&'a str, &'a FlowNode>,
-    visiting: &mut BTreeSet<&'a str>,
-    visited: &mut BTreeSet<&'a str>,
-) -> bool {
-    if visited.contains(node_id) {
-        return false;
+/// Whether some path returns to a node. Without recursion: the nodes are taken off one by one once
+/// nothing left points to them, and what remains is on a cycle.
+fn has_cycle(index: &BTreeMap<&str, &FlowNode>) -> bool {
+    let mut incoming: BTreeMap<&str, usize> = index.keys().map(|id| (*id, 0)).collect();
+    for next in index.values().flat_map(|node| &node.options) {
+        *incoming.entry(next.next.as_str()).or_default() += 1;
     }
-    if !visiting.insert(node_id) {
-        return true;
-    }
-    if let Some(node) = index.get(node_id) {
-        for opt in &node.options {
-            if has_cycle(opt.next.as_str(), index, visiting, visited) {
-                return true;
+    let mut free: Vec<&str> = incoming
+        .iter()
+        .filter(|(_, n)| **n == 0)
+        .map(|(id, _)| *id)
+        .collect();
+    let mut taken = 0;
+    while let Some(id) = free.pop() {
+        taken += 1;
+        for option in index.get(id).into_iter().flat_map(|node| &node.options) {
+            if let Some(n) = incoming.get_mut(option.next.as_str()) {
+                *n -= 1;
+                if *n == 0 {
+                    free.push(option.next.as_str());
+                }
             }
         }
     }
-    visiting.remove(node_id);
-    visited.insert(node_id);
-    false
+    taken < incoming.len()
 }
 
 async fn list(
