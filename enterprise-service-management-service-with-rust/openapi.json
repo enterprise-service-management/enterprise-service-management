@@ -2853,7 +2853,7 @@
       "get": {
         "tags": ["Administration"],
         "operationId": "getSemanticSetting",
-        "summary": "Check whether opt-in local semantic duplicate-ticket detection is enabled",
+        "summary": "Check whether opt-in similar-wording duplicate-ticket detection is enabled",
         "description": "Administrator access required.",
         "responses": {
           "200": {
@@ -2867,8 +2867,8 @@
       "put": {
         "tags": ["Administration"],
         "operationId": "putSemanticSetting",
-        "summary": "Enable or disable opt-in local semantic duplicate-ticket detection",
-        "description": "Administrator access required. Uses local feature-hashed cosine vectors with zero external API calls.",
+        "summary": "Enable or disable opt-in similar-wording duplicate-ticket detection",
+        "description": "Administrator access required. Compares words and parts of words, not meaning, with local feature-hashed cosine vectors and no external API call.",
         "requestBody": {
           "required": true,
           "content": {

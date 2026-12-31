@@ -193,3 +193,7 @@ Delivery state is in [§14](14-implementation-status.md).
   waits until the earlier one is delivered or given up after five attempts. A partner whose signing secret
   cannot be opened fails only its own deliveries, which are counted and given up like any other failure. Updates flow from the side that
   federated the case only; a partner's own changes are not sent back.
+- **6.24 Similar wording.** When an administrator turns on `/api/settings/semantic` (off by default),
+  `POST /api/cases/triage` also lists, as `semantic_duplicates`, visible cases whose wording is close to the
+  text. It compares words and parts of words, not meaning: a paraphrase that shares none can score nothing,
+  and unrelated requests that share a stock phrase can be listed. No page of the web UI shows the list yet.

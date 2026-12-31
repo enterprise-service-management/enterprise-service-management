@@ -1,8 +1,11 @@
-//! Deterministic local-first semantic text embedding and cosine similarity.
+//! Similar wording: a deterministic local vector for a text, and cosine similarity between two.
 //!
 //! Uses signed FNV-1a feature hashing over normalized words and character trigrams into a
-//! fixed-size L2-normalized vector (`DIMS = 128`) so typos, inflections and paraphrased
-//! tickets score highly without any external API call or model download.
+//! fixed-size L2-normalized vector (`DIMS = 128`), with no external API call or model download.
+//! It compares spelling, not meaning. Texts that share words, or parts of words, score higher, so
+//! it forgives typos and inflections. The same thing said in other words can score nothing, and
+//! common phrases can make unrelated requests score high. The "semantic" in the name says more
+//! than it does.
 
 /// Fixed embedding dimension stored per case when local semantic deduplication is enabled.
 pub const DIMS: usize = 128;
@@ -70,7 +73,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn similar_paraphrased_tickets_score_far_higher_than_unrelated_ones() {
+    fn it_compares_wording_not_meaning() {
+        let score = |a: &str, b: &str| cosine(&embed(a), &embed(b));
+        let same_fault = score(
+            "Wi-Fi keeps dropping",
+            "Wireless network disconnects constantly",
+        );
+        assert!(same_fault < 0.25, "no shared words: {same_fault}");
+        let same_phrasing = score(
+            "Please can you help me with my leave request",
+            "Please can you help me with the meeting room projector",
+        );
+        assert!(same_phrasing > 0.25, "shared phrasing: {same_phrasing}");
+    }
+
+    #[test]
+    fn tickets_with_shared_wording_score_far_higher_than_unrelated_ones() {
         let a = embed("Laptop display keeps flickering after docking");
         let b = embed("My laptop screen flickers whenever docked");
         let c = embed("Payroll holiday allowance question for HR");
