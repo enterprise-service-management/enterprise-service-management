@@ -810,3 +810,68 @@ async fn only_an_owning_department_administrator_deletes_a_case_file() {
     }
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn a_deactivated_person_is_refused_by_the_provider_object_id() {
+    use enterprise_service_management::{auth::Auth, oidc};
+    const ISSUER: &str = "https://id.example.org/realm";
+    // A throwaway key, published in this file.
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgm6upgKprEdospMx5
+FUMtF2vxdlsV3cFGfnn+fNvCoP2hRANCAARifB4LKgA87OiIXxmUbZhJz7YuCcCm
+Gc/gtIhTyl+CZJRNvIA6LLb3PfKHFbXDtr3foVOqWsbuncgcMXm+/vd7
+-----END PRIVATE KEY-----
+";
+    let w = world().await;
+    let (admin, _) = w.base().await;
+    let settings = oidc::OidcSettings::from_lookup("ESM", |name| match name {
+        "ESM_OIDC_ISSUER" => Some(ISSUER.into()),
+        "ESM_OIDC_AUDIENCES" => Some("esm".into()),
+        "ESM_OIDC_ROLE_MAP" => {
+            Some(r#"{"staff": {"tenant": ["acme"], "access": ["write"]}}"#.into())
+        }
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    let keys = serde_json::from_value(json!({ "keys": [{
+        "kty": "EC", "crv": "P-256", "kid": "k1", "use": "sig", "alg": "ES256",
+        "x": "YnweCyoAPOzoiF8ZlG2YSc-2LgnAphnP4LSIU8pfgmQ",
+        "y": "lE28gDostvc98ocVtcO2vd-hU6paxu6dyBwxeb7-93s",
+    }]}))
+    .unwrap();
+    let auth = Auth::from(w.keys.verifier("authentication-service", "main-x-service"))
+        .with_oidc(oidc::OidcVerifier::with_keys(settings, keys).unwrap());
+    let ctx = context(Environment::Test, &w.database, &[]);
+    let server = TestServer::new(app::router(&ctx, auth).unwrap());
+    // As Microsoft Entra ID sends them: the subject is particular to this application, and
+    // only the object id is what SCIM knows as `externalId`.
+    let token = {
+        let now = jiff::Timestamp::now().as_second();
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
+        header.kid = Some("k1".into());
+        let claims = json!({"iss": ISSUER, "aud": "esm", "iat": now, "exp": now + 300,
+            "sub": "pairwise-7", "oid": "object-7", "email": "alias@example.org",
+            "email_verified": true, "roles": ["staff"]});
+        let key = jsonwebtoken::EncodingKey::from_ec_pem(KEY.as_bytes()).unwrap();
+        format!(
+            "Bearer {}",
+            jsonwebtoken::encode(&header, &claims, &key).unwrap()
+        )
+    };
+    assert_eq!(
+        call(&server, "GET", &token, "/api/me", Value::Null).await.0,
+        200
+    );
+    w.ok(
+        "POST",
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "sam@corp.example", "externalId": "object-7", "active": false}),
+    )
+    .await;
+    let (status, value) = call(&server, "GET", &token, "/api/me", Value::Null).await;
+    assert_eq!(status, 403, "{value}");
+    w.database.close().await;
+}

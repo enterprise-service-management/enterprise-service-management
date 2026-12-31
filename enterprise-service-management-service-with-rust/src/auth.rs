@@ -18,10 +18,12 @@ use axa::{
 };
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{StatusCode, request::Parts},
+    http::{HeaderMap, StatusCode, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
+
+use base64::Engine as _;
 
 use crate::ip_allowlist::AllowList;
 
@@ -41,7 +43,13 @@ pub struct Auth {
     key_source: Option<KeySetSource>,
     oidc: Option<Arc<OidcVerifier>>,
     allowlist: Option<Arc<AllowList>>,
+    /// The provider claim that SCIM knows people by, beside the subject.
+    user_claim: String,
 }
+
+/// Microsoft Entra ID's object id: its `sub` differs for every application, so SCIM's
+/// `externalId` cannot be it.
+const DEFAULT_USER_CLAIM: &str = "oid";
 
 impl std::fmt::Debug for Auth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +68,7 @@ impl From<Verifier> for Auth {
             key_source: None,
             oidc: None,
             allowlist: None,
+            user_claim: DEFAULT_USER_CLAIM.to_owned(),
         }
     }
 }
@@ -69,6 +78,13 @@ impl Auth {
     #[must_use]
     pub fn with_oidc(mut self, oidc: OidcVerifier) -> Self {
         self.oidc = Some(Arc::new(oidc));
+        self
+    }
+
+    /// Names the provider claim compared with SCIM's `externalId` (`oid` otherwise).
+    #[must_use]
+    pub fn with_user_claim(mut self, claim: &str) -> Self {
+        claim.clone_into(&mut self.user_claim);
         self
     }
 
@@ -106,7 +122,13 @@ impl Auth {
             key_source: source.keys_url.is_some().then_some(source),
             oidc: None,
             allowlist: None,
+            user_claim: DEFAULT_USER_CLAIM.to_owned(),
         };
+        if let Ok(claim) = std::env::var("ESM_OIDC_USER_CLAIM")
+            && !claim.trim().is_empty()
+        {
+            auth = auth.with_user_claim(claim.trim());
+        }
         if let Some(settings) = oidc_settings {
             let verifier =
                 OidcVerifier::new(settings).map_err(|e| Error::string(&e.to_string()))?;
@@ -139,6 +161,51 @@ impl Auth {
 pub struct Gate {
     guard: Guard,
     allowlist: Option<Arc<AllowList>>,
+    /// Set when a provider is accepted.
+    user_claim: Option<String>,
+}
+
+/// What a provider's verified token says beyond [`Claims`].
+#[derive(Debug, Clone)]
+struct ProviderToken {
+    user_id: Option<String>,
+}
+
+/// Reads `claim` from the bearer token. Only for a request whose token has already been verified:
+/// nothing is checked here. A PASETO token is not a provider's.
+fn provider_token(headers: &HeaderMap, claim: &str) -> Option<ProviderToken> {
+    let token = headers.get("authorization")?.to_str().ok()?;
+    let token = token.split_once(' ')?.1.trim();
+    let mut parts = token.split('.');
+    let (_, payload, _, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
+    if token.starts_with("v4.") {
+        return None;
+    }
+    let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&payload).ok()?;
+    Some(ProviderToken {
+        user_id: claims[claim].as_str().map(str::to_owned),
+    })
+}
+
+/// Says, once for each person while the service runs, that SCIM cannot reach them.
+fn warn_unprovisioned(tenant: &str, sub: &str) {
+    static WARNED: std::sync::Mutex<BTreeSet<(String, String)>> =
+        std::sync::Mutex::new(BTreeSet::new());
+    let Ok(mut warned) = WARNED.lock() else {
+        return;
+    };
+    if warned.len() < 10_000 && warned.insert((tenant.to_owned(), sub.to_owned())) {
+        tracing::warn!(
+            %tenant,
+            subject = %sub,
+            "scim_no_match: no provisioned user matches this sign-in, so deactivation cannot refuse it"
+        );
+    }
 }
 
 /// Builds the guard over every route, registering OIDC via `axa::paseto::Guard::with_verifier`.
@@ -156,12 +223,14 @@ pub fn gate(auth: Auth) -> Arc<Gate> {
         auth.paseto,
         Arc::new(ReloadablePolicy::new(Policy::default_policy())),
     );
+    let user_claim = auth.oidc.is_some().then_some(auth.user_claim);
     if let Some(oidc) = auth.oidc {
         guard = guard.with_verifier(oidc);
     }
     Arc::new(Gate {
         guard,
         allowlist: auth.allowlist,
+        user_claim,
     })
 }
 
@@ -194,6 +263,11 @@ pub async fn middleware(
     if !decision.allowed || !decision.obligations.is_empty() {
         tracing::warn!(subject = %claims.sub, reason = %decision.reason, "auth_refused");
         return Rejection(StatusCode::FORBIDDEN, "forbidden".into()).into_response();
+    }
+    if let Some(claim) = &gate.user_claim
+        && let Some(token) = provider_token(request.headers(), claim)
+    {
+        request.extensions_mut().insert(token);
     }
     request.extensions_mut().insert(claims);
     OUTSIDE_ALLOWLIST.scope(outside, next.run(request)).await
@@ -294,17 +368,24 @@ impl FromRequestParts<AppContext> for Caller {
         let mut tx = crate::db::begin(&ctx.db, &caller.tenant)
             .await
             .map_err(IntoResponse::into_response)?;
-        let inactive: Option<bool> = sqlx::query_scalar(
-            "SELECT true FROM users WHERE NOT active AND (user_name = $1 OR external_id = $1
-                 OR lower(user_name) = lower(NULLIF($2, ''))) LIMIT 1",
+        let provider = parts.extensions.get::<ProviderToken>();
+        let (all_active, provisioning): (Option<bool>, bool) = sqlx::query_as(
+            "SELECT bool_and(active), EXISTS(SELECT 1 FROM users) FROM users \
+             WHERE user_name = $1 OR external_id = $1 OR external_id = NULLIF($3, '') \
+                OR lower(user_name) = lower(NULLIF($2, ''))",
         )
         .bind(&caller.sub)
         .bind(&claims.email)
-        .fetch_optional(&mut *tx)
+        .bind(provider.and_then(|token| token.user_id.as_deref()))
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| Error::from(e).into_response())?;
-        if inactive.is_some() {
-            return Err(refuse("this account is deactivated"));
+        match all_active {
+            Some(false) => return Err(refuse("this account is deactivated")),
+            None if provisioning && provider.is_some() && !caller.service => {
+                warn_unprovisioned(&caller.tenant, &caller.sub);
+            }
+            _ => {}
         }
         let limits = parts
             .extensions

@@ -34,8 +34,11 @@
   | Agent of a task's department | If restricted: heading and own tasks. Otherwise everything, read only |
   | Anyone else | `404`: the case does not exist |
 
-- **7.3 Provisioning.** A user deactivated through SCIM is refused although their token is still valid, matched on
-  the token's subject or email.
+- **7.3 Provisioning.** A user deactivated through SCIM is refused although their token is still valid. The token's
+  subject is compared with `userName` and `externalId`, its email with `userName`, and, for a provider's token, the
+  claim named by `ESM_OIDC_USER_CLAIM` (default `oid`, Microsoft Entra ID's object id) with `externalId`. When a
+  tenant has provisioned users and a provider's sign-in matches none of them, the service logs a warning, once per
+  person for each run.
 - **7.4 Availability.** The service keeps no state outside PostgreSQL, so replicas may be added. Jobs are safe to run
   on every replica. Delivery of events is at least once.
 - **7.4a Recovery.** Back up a whole service database, including every tenant, the migration
