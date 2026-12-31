@@ -212,6 +212,29 @@ struct AssistInput {
     mode: String,
 }
 
+/// The longest answer asked for when `ESM_AI_MAX_TOKENS` is unset.
+const DEFAULT_MAX_TOKENS: u32 = 500;
+
+fn max_tokens(configured: Option<&str>) -> u32 {
+    let Some(raw) = configured.map(str::trim).filter(|v| !v.is_empty()) else {
+        return DEFAULT_MAX_TOKENS;
+    };
+    match raw.parse() {
+        Ok(n) if (1..=100_000).contains(&n) => n,
+        _ => {
+            tracing::warn!("ESM_AI_MAX_TOKENS is not a number from 1 to 100000; using the default");
+            DEFAULT_MAX_TOKENS
+        }
+    }
+}
+
+fn provider_failed(message: &'static str) -> Error {
+    Error::CustomError(
+        StatusCode::BAD_GATEWAY,
+        axa::error::ErrorDetail::new("ai_provider_failed", message),
+    )
+}
+
 fn build_completion_body(
     model: &str,
     mode: &str,
@@ -238,7 +261,7 @@ fn build_completion_body(
     json!({
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 500,
+        "max_tokens": max_tokens(std::env::var("ESM_AI_MAX_TOKENS").ok().as_deref()),
         "messages": [
             {
                 "role": "system",
@@ -337,10 +360,7 @@ pub async fn assist(
         .post(&provider_url)
         .map_err(|why| {
             tracing::warn!(%why, "AI provider URL refused");
-            Error::CustomError(
-                StatusCode::BAD_GATEWAY,
-                axa::error::ErrorDetail::new("ai_provider_failed", "AI provider URL refused"),
-            )
+            provider_failed("AI provider URL refused")
         })?
         .header("content-type", "application/json");
     if let Some(ref key) = api_key {
@@ -352,28 +372,23 @@ pub async fn assist(
         .await
         .map_err(|why| {
             tracing::warn!(%why, "AI provider request failed");
-            Error::CustomError(
-                StatusCode::BAD_GATEWAY,
-                axa::error::ErrorDetail::new("ai_provider_failed", "AI provider request failed"),
-            )
+            provider_failed("AI provider request failed")
         })?
         .error_for_status()
-        .map_err(|_| {
-            Error::CustomError(
-                StatusCode::BAD_GATEWAY,
-                axa::error::ErrorDetail::new("ai_provider_failed", "AI provider returned an error"),
-            )
-        })?;
+        .map_err(|_| provider_failed("AI provider returned an error"))?;
     let parsed: Value = resp.json().await.map_err(Error::wrap)?;
-    let content = parsed["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
+    let choice = &parsed["choices"][0];
+    let content = choice["message"]["content"].as_str().unwrap_or_default();
+    // The provider has the case text whatever it answered, so the request is audited either way.
     record_assist_audit(pool, caller, case_id, mode, &model).await?;
+    if content.trim().is_empty() {
+        return Err(provider_failed("AI provider returned an empty reply"));
+    }
     Ok(json!({
         "mode": mode,
         "model": model,
         "output": content,
+        "truncated": choice["finish_reason"] == "length",
     }))
 }
 
@@ -634,4 +649,18 @@ async fn decide_action(
     .await?;
     tx.commit().await?;
     format::json(json!({"id": action_id, "status": next_status, "tool": tool}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_limit_is_configurable_and_falls_back_when_unusable() {
+        assert_eq!(max_tokens(None), 500);
+        assert_eq!(max_tokens(Some(" 2000 ")), 2000);
+        for unusable in ["", "0", "-1", "many", "100001"] {
+            assert_eq!(max_tokens(Some(unusable)), 500, "{unusable}");
+        }
+    }
 }

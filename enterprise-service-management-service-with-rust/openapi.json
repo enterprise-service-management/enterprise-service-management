@@ -2718,7 +2718,23 @@
         "responses": {
           "200": {
             "description": "Generated draft or summary",
-            "content": { "application/json": { "schema": { "type": "object" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["mode", "model", "output", "truncated"],
+                  "properties": {
+                    "mode": { "type": "string" },
+                    "model": { "type": "string" },
+                    "output": { "type": "string", "minLength": 1 },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "The provider stopped at its length limit, so the output is incomplete."
+                    }
+                  }
+                }
+              }
+            }
           },
           "422": { "$ref": "#/components/responses/Problem" },
           "429": { "$ref": "#/components/responses/RateLimited" },

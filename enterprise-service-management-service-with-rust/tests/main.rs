@@ -135,6 +135,15 @@ fn loopback_client() -> axa::http_client::Client {
         .unwrap()
 }
 
+/// Sends a JSON `PATCH` or `PUT` and gives the answer.
+async fn send_json(w: &World, method: &str, who: &str, path: &str, body: Value) -> (u16, Value) {
+    let request = match method {
+        "PUT" => w.server.put(path),
+        _ => w.server.patch(path),
+    };
+    answer(&request.add_header("authorization", who).json(&body).await)
+}
+
 /// The first column of every row of `query`, run as tenant `acme`.
 async fn column(w: &World, query: &'static str) -> Vec<Value> {
     let mut tx = db::begin(&w.database.pool, "acme").await.unwrap();
@@ -174,6 +183,44 @@ async fn it_case(w: &World, key: &str, extra: Value) -> String {
         )
         .await;
     made["id"].as_str().unwrap().to_owned()
+}
+
+/// A stand-in AI provider that answers every request with `reply`.
+async fn provider(reply: std::sync::Arc<std::sync::Mutex<Value>>) -> String {
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let reply = reply.lock().unwrap().clone();
+            async move { axum::Json(reply) }
+        }),
+    );
+    format!("{}/v1/chat/completions", serve(app).await)
+}
+
+/// Turns the tenant's AI policy on.
+async fn enable_ai(w: &World, provider_url: &str) -> (u16, Value) {
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    send_json(
+        w,
+        "PUT",
+        &admin,
+        "/api/ai/policy",
+        json!({
+            "enabled": true, "provider_url": provider_url, "model": "m",
+            "allowed_tools": ["set_priority", "assign_case"]
+        }),
+    )
+    .await
+}
+
+fn agent(department: &str) -> enterprise_service_management::auth::Caller {
+    enterprise_service_management::auth::Caller {
+        sub: "ian".to_owned(),
+        tenant: "acme".to_owned(),
+        departments: [department.to_owned()].into_iter().collect(),
+        admin: false,
+        service: false,
+    }
 }
 
 #[tokio::test]
@@ -244,6 +291,45 @@ async fn audit_fix_a_webhook_is_delivered_signed_and_never_to_a_private_address(
     assert!(body.contains("case.created"), "{body}");
     let delivered = column(&w, "SELECT to_jsonb(delivered_at IS NOT NULL) FROM outbox").await;
     assert_eq!(delivered, [json!(true)]);
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_cut_off_and_empty_ai_replies_are_not_passed_off_as_finished() {
+    use enterprise_service_management::routes::ai::assist;
+
+    let w = world().await;
+    w.set_up("acme").await;
+    let case: uuid::Uuid = it_case(&w, "it-help", json!({})).await.parse().unwrap();
+    let reply = std::sync::Arc::new(std::sync::Mutex::new(Value::Null));
+    assert_eq!(enable_ai(&w, &provider(reply.clone()).await).await.0, 200);
+
+    let ask = async |content: Value, finish: &str| {
+        *reply.lock().unwrap() =
+            json!({"choices": [{"message": {"content": content}, "finish_reason": finish}]});
+        assist(
+            &w.database.pool,
+            &agent("it"),
+            case,
+            "summary",
+            &loopback_client(),
+        )
+        .await
+    };
+    let whole = ask(json!("All of it."), "stop").await.unwrap();
+    assert_eq!(whole["truncated"], false, "{whole}");
+    let cut = ask(json!("Only the"), "length").await.unwrap();
+    assert_eq!(cut["truncated"], true, "{cut}");
+    assert_eq!(cut["output"], "Only the");
+    for (content, finish) in [
+        (json!(""), "length"),
+        (Value::Null, "stop"),
+        (json!("  \n"), "stop"),
+    ] {
+        let empty = ask(content, finish).await;
+        assert!(empty.is_err(), "an empty reply is an error: {empty:?}");
+    }
     w.database.close().await;
 }
 
