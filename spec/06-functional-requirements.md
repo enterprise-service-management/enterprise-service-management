@@ -130,4 +130,5 @@ Delivery state is in [§14](14-implementation-status.md).
   or secrets) and imports it elsewhere, with a `dry_run` preview. Import creates what is missing and changes what
   differs, departments' names and restrictions included; a field a department leaves out keeps its value, and the
   summary counts the departments created or changed. Only a member of a department can lift its restriction
-  (`422` otherwise).
+  (`422` otherwise). A bundle is checked as the ordinary routes check what it holds, references included; one fault
+  refuses the whole bundle (`422`). A preview on a new tenant works and leaves nothing behind.

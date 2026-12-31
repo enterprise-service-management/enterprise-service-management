@@ -56,7 +56,7 @@ async fn me(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
     }))
 }
 
-fn valid_lang(code: &str) -> bool {
+pub(super) fn valid_lang(code: &str) -> bool {
     let len = code.len();
     (2..=5).contains(&len)
         && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')

@@ -1045,3 +1045,65 @@ async fn import_applies_changes_to_an_existing_department() {
     assert_eq!(name, "IT:false");
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn import_checks_what_the_ordinary_routes_check_and_previews_a_new_tenant() {
+    let w = world().await;
+    let fresh = w.who("nia", "fresh", &["access=admin"]);
+    let path = "/api/config/import";
+    let it = json!({"key": "it", "name": "IT"});
+    let preview = w
+        .ok(
+            "POST",
+            &fresh,
+            path,
+            json!({"dry_run": true, "bundle": {"schema_version": 1, "departments": [it]}}),
+        )
+        .await;
+    assert_eq!(preview["summary"]["departments"], 1);
+    let tenants: i64 = sqlx::query_scalar("SELECT count(*) FROM tenants WHERE id = 'fresh'")
+        .fetch_one(&w.database.pool)
+        .await
+        .unwrap();
+    assert_eq!(tenants, 0, "a preview keeps nothing");
+
+    let step = json!({"key": "do", "title": "Do", "department": "nobody"});
+    for bad in [
+        json!({"catalogue": [{"key": "c", "name": "C", "department": "it", "workflow_key": "missing"}]}),
+        json!({"catalogue": [{"key": "c", "name": "C", "department": "it", "priority": "enormous"}]}),
+        json!({"catalogue": [{"key": "c", "name": "C", "department": "it", "kind": "wish"}]}),
+        json!({"catalogue": [{"key": "c", "name": "C", "department": "it", "routing": {"a": 1}}]}),
+        json!({"flows": [{"key": "f", "title": "F", "department": "it", "start_node": "nowhere",
+            "nodes": [{"id": "a", "prompt": "p", "resolution": "r"}]}]}),
+        json!({"flows": [{"key": "f", "title": "F", "department": "it", "start_node": "a",
+            "nodes": {"a": "garbage"}}]}),
+        json!({"runbooks": [{"key": "r", "title": "R", "department": "it", "steps": [step]}]}),
+        json!({"workflows": [{"key": "w", "name": "W", "steps": [step]}]}),
+        json!({"default_sla_policies": [{"priority": "normal", "response_minutes": 1, "resolve_minutes": 1,
+            "calendar": {"time_zone": "Mars/Base", "start_hour": 9, "end_hour": 17}}]}),
+        json!({"languages": {"primary_language": "English please"}}),
+    ] {
+        let mut bundle = bad.clone();
+        bundle["schema_version"] = json!(1);
+        bundle["departments"] = json!([it]);
+        let (status, value) = w
+            .call("POST", &fresh, path, json!({"bundle": bundle}))
+            .await;
+        assert_eq!(status, 422, "{bad}: {value}");
+    }
+    let departments = w.ok("GET", &fresh, "/api/departments", Value::Null).await;
+    assert_eq!(departments, json!([]), "a refused bundle applies nothing");
+
+    // A workflow in the same bundle satisfies the catalogue item that names it.
+    w.ok(
+        "POST",
+        &fresh,
+        path,
+        json!({"bundle": {"schema_version": 1, "departments": [it],
+            "workflows": [{"key": "w", "name": "W", "steps": [{"key": "do", "title": "Do", "department": "it"}]}],
+            "catalogue": [{"key": "c", "name": "C", "department": "it", "workflow_key": "w"}]}}),
+    )
+    .await;
+    w.database.close().await;
+}

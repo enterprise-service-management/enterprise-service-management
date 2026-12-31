@@ -6,12 +6,22 @@
 //! and all signing secrets or API keys.
 
 use axa::prelude::*;
-use enterprise_service_management_domain::{form, workflow};
+use enterprise_service_management_domain::{
+    case::Priority,
+    form,
+    rules::RoutingRule,
+    sla::{self, Calendar},
+    workflow,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::invalid;
+use super::{
+    admin::valid_lang,
+    flows::{FlowNode, valid_slug, validate_tree},
+    invalid,
+};
 use crate::{audit, auth::Caller, db};
 
 pub(super) fn routes() -> Routes {
@@ -64,20 +74,17 @@ struct CatalogueBundle {
     #[serde(default)]
     form: Vec<form::Field>,
     #[serde(default)]
-    routing: Value,
+    routing: Option<Vec<RoutingRule>>,
     #[serde(default)]
     workflow_key: Option<String>,
-    #[serde(default = "default_priority")]
-    priority: String,
+    #[serde(default)]
+    priority: Priority,
     #[serde(default = "yes")]
     active: bool,
 }
 
 fn default_kind() -> String {
     "request".to_owned()
-}
-fn default_priority() -> String {
-    "normal".to_owned()
 }
 fn yes() -> bool {
     true
@@ -87,39 +94,39 @@ fn yes() -> bool {
 #[serde(deny_unknown_fields)]
 struct SlaBundle {
     department: String,
-    priority: String,
-    response_minutes: i32,
-    resolve_minutes: i32,
+    priority: Priority,
+    response_minutes: u32,
+    resolve_minutes: u32,
     #[serde(default = "default_warn")]
-    warn_percent: i32,
+    warn_percent: u8,
     #[serde(default)]
-    calendar: Option<Value>,
+    calendar: Option<Calendar>,
 }
 
-fn default_warn() -> i32 {
+fn default_warn() -> u8 {
     80
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DefaultSlaBundle {
-    priority: String,
-    response_minutes: i32,
-    resolve_minutes: i32,
+    priority: Priority,
+    response_minutes: u32,
+    resolve_minutes: u32,
     #[serde(default = "default_warn")]
-    warn_percent: i32,
+    warn_percent: u8,
     #[serde(default)]
-    calendar: Option<Value>,
+    calendar: Option<Calendar>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OlaBundle {
     department: String,
-    priority: String,
-    target_minutes: i32,
+    priority: Priority,
+    target_minutes: u32,
     #[serde(default)]
-    calendar: Option<Value>,
+    calendar: Option<Calendar>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,7 +137,7 @@ struct RunbookBundle {
     #[serde(default)]
     description: String,
     department: String,
-    steps: Value,
+    steps: Vec<workflow::Step>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -144,7 +151,7 @@ struct FlowBundle {
     #[serde(default)]
     fallback_catalogue_key: Option<String>,
     start_node: String,
-    nodes: Value,
+    nodes: Vec<FlowNode>,
     #[serde(default = "yes")]
     published: bool,
 }
@@ -304,9 +311,87 @@ struct ImportRequest {
     bundle: ConfigBundle,
 }
 
+/// A service or working-time target, as the policy routes take it.
+fn check_target(minutes: u32, calendar: Option<&Calendar>) -> Result<()> {
+    if minutes == 0 {
+        return invalid("a target must be at least one minute");
+    }
+    if let Err(why) = sla::due(jiff::Timestamp::now(), minutes, calendar) {
+        return invalid(why);
+    }
+    Ok(())
+}
+
+fn check_policies(bundle: &ConfigBundle) -> Result<()> {
+    for p in &bundle.sla_policies {
+        check_target(p.response_minutes, p.calendar.as_ref())?;
+        check_target(p.resolve_minutes, p.calendar.as_ref())?;
+        if !(1..=100).contains(&p.warn_percent) {
+            return invalid("warn_percent must be between 1 and 100");
+        }
+    }
+    for p in &bundle.default_sla_policies {
+        check_target(p.response_minutes, p.calendar.as_ref())?;
+        check_target(p.resolve_minutes, p.calendar.as_ref())?;
+        if !(1..=99).contains(&p.warn_percent) {
+            return invalid("warn_percent of a default policy must be between 1 and 99");
+        }
+    }
+    for p in &bundle.ola_policies {
+        check_target(p.target_minutes, p.calendar.as_ref())?;
+    }
+    Ok(())
+}
+
+fn check_templates(bundle: &ConfigBundle) -> Result<()> {
+    for r in &bundle.runbooks {
+        let problems = workflow::check(&r.steps);
+        if !valid_slug(&r.key) || r.title.trim().is_empty() || !problems.is_empty() {
+            return invalid(format!(
+                "runbook '{}': a lowercase key, a title and valid steps are required. {}",
+                r.key,
+                problems.join("; ")
+            ));
+        }
+    }
+    for f in &bundle.flows {
+        if !valid_slug(&f.key) || f.title.trim().is_empty() {
+            return invalid(format!(
+                "guided flow '{}': a lowercase key and a title are required",
+                f.key
+            ));
+        }
+        if let Err(why) = validate_tree(&f.start_node, &f.nodes) {
+            return invalid(format!("guided flow '{}': {why}", f.key));
+        }
+    }
+    Ok(())
+}
+
+fn check_languages(languages: &LanguagesBundle) -> Result<()> {
+    let primary = languages.primary_language.as_str();
+    let secondary = languages.secondary_language.as_deref();
+    if !valid_lang(primary) || secondary.is_some_and(|s| !valid_lang(s) || s == primary) {
+        return invalid("languages must be two different lowercase language codes");
+    }
+    Ok(())
+}
+
+/// Everything that can be judged from the bundle alone. What it refers to is checked as it is
+/// applied, inside the same transaction.
 fn validate_bundle(bundle: &ConfigBundle) -> Result<()> {
     if bundle.schema_version != 1 {
         return invalid("unsupported bundle schema_version (expected 1)");
+    }
+    if let Some(languages) = &bundle.languages {
+        check_languages(languages)?;
+    }
+    if bundle
+        .departments
+        .iter()
+        .any(|d| d.key.trim().is_empty() || d.name.trim().is_empty())
+    {
+        return invalid("a department needs a key and a name");
     }
     for w in &bundle.workflows {
         let problems = workflow::check(&w.steps);
@@ -315,6 +400,12 @@ fn validate_bundle(bundle: &ConfigBundle) -> Result<()> {
         }
     }
     for c in &bundle.catalogue {
+        if c.key.trim().is_empty() || c.name.trim().is_empty() {
+            return invalid("a catalogue item needs a key and a name");
+        }
+        if !["request", "incident", "problem", "change"].contains(&c.kind.as_str()) {
+            return invalid(format!("catalogue '{}': unknown kind '{}'", c.key, c.kind));
+        }
         let problems = form::check_definition(&c.form);
         if !problems.is_empty() {
             return invalid(format!(
@@ -328,7 +419,8 @@ fn validate_bundle(bundle: &ConfigBundle) -> Result<()> {
             ));
         }
     }
-    Ok(())
+    check_policies(bundle)?;
+    check_templates(bundle)
 }
 
 async fn dept_id_of(tx: &mut db::Tx, key: &str) -> Result<Uuid> {
@@ -355,11 +447,11 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
                warn_percent = EXCLUDED.warn_percent, calendar = EXCLUDED.calendar",
         )
         .bind(dept)
-        .bind(&sla.priority)
-        .bind(sla.response_minutes)
-        .bind(sla.resolve_minutes)
-        .bind(sla.warn_percent)
-        .bind(&sla.calendar)
+        .bind(sla.priority.as_str())
+        .bind(i32::try_from(sla.response_minutes).unwrap_or(i32::MAX))
+        .bind(i32::try_from(sla.resolve_minutes).unwrap_or(i32::MAX))
+        .bind(i32::from(sla.warn_percent))
+        .bind(sla.calendar.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await?;
     }
@@ -371,11 +463,11 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
                response_minutes = EXCLUDED.response_minutes, resolve_minutes = EXCLUDED.resolve_minutes, \
                warn_percent = EXCLUDED.warn_percent, calendar = EXCLUDED.calendar",
         )
-        .bind(&def.priority)
-        .bind(def.response_minutes)
-        .bind(def.resolve_minutes)
-        .bind(def.warn_percent)
-        .bind(&def.calendar)
+        .bind(def.priority.as_str())
+        .bind(i32::try_from(def.response_minutes).unwrap_or(i32::MAX))
+        .bind(i32::try_from(def.resolve_minutes).unwrap_or(i32::MAX))
+        .bind(i32::from(def.warn_percent))
+        .bind(def.calendar.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await?;
     }
@@ -388,14 +480,17 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
                target_minutes = EXCLUDED.target_minutes, calendar = EXCLUDED.calendar",
         )
         .bind(dept)
-        .bind(&ola.priority)
-        .bind(ola.target_minutes)
-        .bind(&ola.calendar)
+        .bind(ola.priority.as_str())
+        .bind(i32::try_from(ola.target_minutes).unwrap_or(i32::MAX))
+        .bind(ola.calendar.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await?;
     }
     for rb in &bundle.runbooks {
         let dept = dept_id_of(tx, &rb.department).await?;
+        for step in &rb.steps {
+            dept_id_of(tx, &step.department).await?;
+        }
         sqlx::query(
             "INSERT INTO runbooks (key, title, description, department_id, steps) \
              VALUES ($1, $2, $3, $4, $5) \
@@ -407,7 +502,7 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
         .bind(&rb.title)
         .bind(&rb.description)
         .bind(dept)
-        .bind(&rb.steps)
+        .bind(sqlx::types::Json(&rb.steps))
         .execute(&mut **tx)
         .await?;
     }
@@ -429,7 +524,7 @@ async fn apply_policies_and_templates(tx: &mut db::Tx, bundle: &ConfigBundle) ->
         .bind(dept)
         .bind(&fl.fallback_catalogue_key)
         .bind(&fl.start_node)
-        .bind(&fl.nodes)
+        .bind(sqlx::types::Json(&fl.nodes))
         .bind(fl.published)
         .execute(&mut **tx)
         .await?;
@@ -487,6 +582,9 @@ async fn apply_core_entities(tx: &mut db::Tx, b: &ConfigBundle) -> Result<usize>
     }
     let mut workflows_published = 0_usize;
     for w in &b.workflows {
+        for step in &w.steps {
+            dept_id_of(tx, &step.department).await?;
+        }
         let steps_json = serde_json::to_value(&w.steps)?;
         let latest: Option<(String, Value)> = sqlx::query_as(
             "SELECT name, steps FROM workflows WHERE key = $1 ORDER BY version DESC LIMIT 1",
@@ -512,6 +610,17 @@ async fn apply_core_entities(tx: &mut db::Tx, b: &ConfigBundle) -> Result<usize>
     }
     for c in &b.catalogue {
         let dept = dept_id_of(tx, &c.department).await?;
+        if let Some(key) = &c.workflow_key {
+            // The bundle's own workflows are published by now.
+            let known: Option<i32> =
+                sqlx::query_scalar("SELECT 1 FROM workflows WHERE key = $1 LIMIT 1")
+                    .bind(key)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            if known.is_none() {
+                return invalid(format!("catalogue '{}': no workflow '{key}'", c.key));
+            }
+        }
         sqlx::query(
             "INSERT INTO catalogue_items \
                (department_id, key, name, description, secondary_name, secondary_description, \
@@ -532,9 +641,9 @@ async fn apply_core_entities(tx: &mut db::Tx, b: &ConfigBundle) -> Result<usize>
         .bind(&c.secondary_description)
         .bind(&c.kind)
         .bind(sqlx::types::Json(&c.form))
-        .bind(&c.routing)
+        .bind(sqlx::types::Json(c.routing.as_deref().unwrap_or_default()))
         .bind(&c.workflow_key)
-        .bind(&c.priority)
+        .bind(c.priority.as_str())
         .bind(c.active)
         .execute(&mut **tx)
         .await?;
@@ -551,13 +660,12 @@ async fn import_config(
     let b = &input.bundle;
     validate_bundle(b)?;
 
-    if !input.dry_run {
-        sqlx::query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING")
-            .bind(&caller.tenant)
-            .execute(&ctx.db)
-            .await?;
-    }
     let mut tx = db::begin(&ctx.db, &caller.tenant).await?;
+    // Inside the transaction, so a preview or a refused bundle leaves no new tenant behind.
+    sqlx::query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(&caller.tenant)
+        .execute(&mut *tx)
+        .await?;
     let departments = apply_departments(&mut tx, &caller, &b.departments).await?;
     let workflows_published = apply_core_entities(&mut tx, b).await?;
     apply_policies_and_templates(&mut tx, b).await?;

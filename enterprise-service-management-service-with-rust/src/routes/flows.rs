@@ -36,7 +36,7 @@ struct FlowOption {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FlowNode {
+pub(super) struct FlowNode {
     id: String,
     prompt: String,
     #[serde(default)]
@@ -67,7 +67,7 @@ fn yes() -> bool {
     true
 }
 
-fn valid_slug(s: &str) -> bool {
+pub(super) fn valid_slug(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s.bytes()
@@ -79,7 +79,10 @@ const MAX_NODES: usize = 200;
 
 /// Validates that the decision tree has at most [`MAX_NODES`] nodes, unique non-empty node ids, a valid `start_node`,
 /// valid target links, no cycles, and a resolution or catalogue link on every leaf.
-fn validate_tree(start_node: &str, nodes: &[FlowNode]) -> std::result::Result<(), String> {
+pub(super) fn validate_tree(
+    start_node: &str,
+    nodes: &[FlowNode],
+) -> std::result::Result<(), String> {
     if nodes.is_empty() {
         return Err("nodes must not be empty".to_owned());
     }
