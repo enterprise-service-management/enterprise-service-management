@@ -155,3 +155,6 @@ Delivery state is in [§14](14-implementation-status.md).
   Nobody approves an AI action they proposed themselves (403); they may reject it. So a department needs
   a second agent to act on a proposal. The policy audit entry records the provider URL, without any user
   name, password, query or fragment, and whether this change moved it.
+  Action proposals are not connected to the model: a person, or a client of the API, writes each one, and
+  nothing turns a provider's answer into a proposal. `max_actions_per_day` limits proposals in any 24
+  hours. It does not limit, or count, calls to the provider.
