@@ -1070,7 +1070,7 @@ test("cases, audit and documents show the service's answers, under a theme", asy
   await page.getByRole("button", { name: "Run DSAR export" }).click();
   await expect(
     page.getByText(
-      "Exported 1 visible case(s) for bob (1 restricted case(s) omitted",
+      "Exported 1 visible case(s) for bob (3 audit events). Restricted departments not searched: hr, legal.",
     ),
   ).toBeVisible();
   await page.goto("/documents");

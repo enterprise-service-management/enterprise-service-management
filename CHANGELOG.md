@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The audit page's subject access export names the restricted departments it did not search (`restricted_departments_omitted`) instead of counting omitted cases. Needs the service change that returns that list; against a service that still returns `omitted_restricted_cases` the page fails to show the result. Tested against the mock service only.
+
 The case page now lists the service's `semantic_duplicates` under "Similar wording", saying that it compares words and not meaning, and `/admin/ai` names its switch the same way instead of "semantic". The matching itself is unchanged: it misses paraphrases and can match unrelated text. Tested against the mock service only.
 
 The case page warns when AI assist output is cut off (`truncated`). An empty reply shows as an error, using the service's own words. Both need the service change that returns `truncated` and refuses empty replies; tested against the mock service only, not with a model.

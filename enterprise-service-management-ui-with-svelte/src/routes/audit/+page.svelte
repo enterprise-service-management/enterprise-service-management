@@ -120,8 +120,9 @@
   <div class="stack">
     <p class="muted">
       Exports visible cases and public comments for one subject. Restricted
-      departments outside your membership are omitted with an explicit count;
-      every export is audited.
+      departments outside your membership are not searched. They are named,
+      without saying whether they hold anything, so that each can run its own
+      export. Every export is audited.
     </p>
     <form onsubmit={exportDsar} class="row">
       <label class="field">
@@ -133,8 +134,14 @@
     {#if dsar}
       <p role="status">
         Exported {dsar.cases.length} visible case(s) for {dsar.subject}
-        ({dsar.omitted_restricted_cases} restricted case(s) omitted,
-        {dsar.audit_events_count} audit events).
+        ({dsar.audit_events_count} audit events).
+        {#if dsar.restricted_departments_omitted.length > 0}
+          Restricted departments not searched:
+          {dsar.restricted_departments_omitted.join(", ")}. The audit event
+          count also leaves out what you may not read about them.
+        {:else}
+          No restricted department was left out.
+        {/if}
       </p>
       <pre>{JSON.stringify(dsar, null, 2)}</pre>
     {/if}

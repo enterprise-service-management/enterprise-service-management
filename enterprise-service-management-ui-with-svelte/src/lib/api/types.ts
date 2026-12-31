@@ -628,6 +628,6 @@ export interface DsarExport {
   exported_at: string;
   profile: Record<string, unknown> | null;
   cases: Record<string, unknown>[];
-  omitted_restricted_cases: number;
+  restricted_departments_omitted: string[];
   audit_events_count: number;
 }

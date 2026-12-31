@@ -717,7 +717,7 @@ http
             exported_at: "2027-01-01T00:00:00Z",
             profile: { user_name: subject },
             cases: [{ number: 1, subject: "Laptop please" }],
-            omitted_restricted_cases: 1,
+            restricted_departments_omitted: ["hr", "legal"],
             audit_events_count: 3,
           });
         }
