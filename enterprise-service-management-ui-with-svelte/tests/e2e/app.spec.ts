@@ -291,6 +291,45 @@ test("typing a comment does not send a presence post for each key", async ({
   ]);
 });
 
+test("presence stops when the tab is hidden or the person is inactive", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await signIn(page);
+  const before = (await presencePosts(page)).length;
+  const posts = async () => (await presencePosts(page)).length - before;
+  /** Lets the page's timers run, then any request they started arrive. */
+  const pass = async (time: string) => {
+    await page.clock.runFor(time);
+    await page.waitForTimeout(300);
+    return posts();
+  };
+  await page.goto(`/cases/${CASE}`);
+  await expect.poll(posts).toBe(1);
+  await page.clock.runFor("00:20");
+  await expect.poll(posts).toBe(2);
+
+  // Left alone, the page stops asking: a request renews the sign-in session.
+  const idle = await pass("05:00");
+  expect(await pass("10:00")).toBe(idle);
+
+  await page.mouse.move(100, 100);
+  await expect.poll(posts).toBe(idle + 1);
+
+  const show = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => value,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await show(true);
+  expect(await pass("01:00")).toBe(idle + 1);
+  await show(false);
+  await expect.poll(posts).toBe(idle + 2);
+});
+
 test("an agent triages a case inline from the case list", async ({
   page,
   request,

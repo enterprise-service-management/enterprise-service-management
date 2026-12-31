@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+An open case tab no longer keeps a direct OpenID Connect session alive for ever: presence posts stop while the tab is hidden or after 3 minutes without input. The BFF library (`axa-sveltekit-bff` 0.1.0) cannot exclude a request from session renewal, so the idle period counts from up to 3 minutes after the last input. Tested in the browser with a controlled clock against the mock service; idle sign-out itself was not waited out, and hidden tabs were simulated.
+
 Fixed the case page sending one presence post (a write) for each character typed in a comment, which used up the per-person write allowance so that saving the comment was refused. It now posts on opening, when viewing changes to replying or back, and every 20 seconds. Tested in the browser against the mock service; the rate limit itself was not exercised.
 
 Fixed both Insight export links (CSV and JSON), which left out `api/` and returned 404. Tested in the browser against the mock service; the download itself from the running Rust service was not tried.

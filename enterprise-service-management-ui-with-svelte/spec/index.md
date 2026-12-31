@@ -33,7 +33,10 @@ command palette (using Lily's `Command` component) from the top bar.
 
 Knowledge, ready tasks and the asset register show 50 rows per page with previous and next links.
 While an owning agent has a case open, the page posts its presence on opening, when the activity changes between
-viewing and replying, and every 20 seconds: never for each keystroke.
+viewing and replying, and every 20 seconds: never for each keystroke. Posting stops while the tab is hidden or after
+3 minutes without keyboard, pointer or touch input, and resumes when the person returns: every request renews a direct
+OpenID Connect session, so an unused tab must not defeat idle sign-out (the BFF library cannot leave one request out of
+renewal).
 The case page suggests the first 500 active assets and active provisioned users, and accepts any
 registered tag or subject id.
 

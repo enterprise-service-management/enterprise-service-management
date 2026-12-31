@@ -43,6 +43,7 @@
   } from "#lib/case-view.js";
   import ErrorNotice from "#lib/components/ErrorNotice.svelte";
   import { dateTime, words } from "#lib/format.js";
+  import { PRESENCE_EVERY_MS, presenceDue } from "#lib/presence.js";
   import type { PageData } from "./$types";
 
   let { data }: { data: PageData } = $props();
@@ -416,6 +417,14 @@
   // never for each character of the draft.
   const presenceCase = $derived(found.can_work ? found.id : null);
   const presenceActivity = $derived(body.trim() ? "replying" : "viewing");
+  const caseId = $derived(found.id);
+  // When the person last did something here. Not state: input must not rerun
+  // the effect below.
+  let lastInput = Date.now();
+  // Opening another case is something they did.
+  $effect(() => {
+    if (caseId) lastInput = Date.now();
+  });
 
   $effect(() => {
     const id = presenceCase;
@@ -426,6 +435,7 @@
     const activity = presenceActivity;
     let active = true;
     const ping = async () => {
+      if (!presenceDue(Date.now(), lastInput, document.hidden)) return;
       try {
         const res = await api<{
           others: { actor: string; activity: string }[];
@@ -438,11 +448,37 @@
         // Presence is advisory; never block case work.
       }
     };
+    /** The person is back, or still here. Say so at once if posting had stopped. */
+    const input = () => {
+      const stopped = !presenceDue(Date.now(), lastInput, false);
+      lastInput = Date.now();
+      if (stopped) void ping();
+    };
+    const shown = () => {
+      if (document.hidden) return;
+      lastInput = Date.now();
+      void ping();
+    };
+    const inputs = [
+      "input",
+      "keydown",
+      "pointerdown",
+      "pointermove",
+      "touchstart",
+      "wheel",
+    ];
+    const options = { capture: true, passive: true };
+    for (const name of inputs) window.addEventListener(name, input, options);
+    document.addEventListener("visibilitychange", shown);
     void ping();
-    const timer = setInterval(() => void ping(), 20_000);
+    const timer = setInterval(() => void ping(), PRESENCE_EVERY_MS);
     return () => {
       active = false;
       clearInterval(timer);
+      for (const name of inputs) {
+        window.removeEventListener(name, input, options);
+      }
+      document.removeEventListener("visibilitychange", shown);
     };
   });
 
