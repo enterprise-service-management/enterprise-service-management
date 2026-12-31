@@ -406,3 +406,58 @@ async fn a_very_long_guided_flow_is_refused_and_does_not_stop_the_service() {
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn another_department_cannot_replace_a_runbook_or_guided_flow() {
+    let w = world().await;
+    let (admin, agent) = w.base().await;
+    w.ok(
+        "POST",
+        &admin,
+        "/api/departments",
+        json!({"key": "fac", "name": "Facilities"}),
+    )
+    .await;
+    let fay = w.who("fay", "acme", &["dept=fac"]);
+    let runbook = |title: &str, dept: &str| {
+        json!({"key": "db", "title": title, "department": dept,
+            "steps": [{"key": "ok", "title": "Do", "department": dept}]})
+    };
+    let flow = |title: &str, dept: &str| {
+        json!({"key": "vpn", "title": title, "department": dept, "start_node": "a",
+            "nodes": [{"id": "a", "prompt": "p", "resolution": "r"}]})
+    };
+    w.ok("POST", &agent, "/api/runbooks", runbook("IT runbook", "it"))
+        .await;
+    w.ok("POST", &agent, "/api/flows", flow("IT flow", "it"))
+        .await;
+
+    let (status, value) = w
+        .call("POST", &fay, "/api/runbooks", runbook("Mine", "fac"))
+        .await;
+    assert_eq!(status, 403, "{value}");
+    let (status, value) = w
+        .call("POST", &fay, "/api/flows", flow("Mine", "fac"))
+        .await;
+    assert_eq!(status, 403, "{value}");
+    for path in ["/api/runbooks", "/api/flows"] {
+        let listed = w.ok("GET", &agent, path, Value::Null).await;
+        assert_eq!(listed["items"][0]["department"], "it", "{path}: {listed}");
+    }
+    // The owning department still edits its own, and an administrator may move one.
+    w.ok(
+        "POST",
+        &agent,
+        "/api/runbooks",
+        runbook("IT runbook 2", "it"),
+    )
+    .await;
+    w.ok("POST", &agent, "/api/flows", flow("IT flow 2", "it"))
+        .await;
+    w.ok("POST", &admin, "/api/runbooks", runbook("Moved", "fac"))
+        .await;
+    w.ok("POST", &admin, "/api/flows", flow("Moved", "fac"))
+        .await;
+    w.database.close().await;
+}

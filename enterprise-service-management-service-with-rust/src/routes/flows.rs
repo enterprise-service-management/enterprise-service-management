@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{id as parse_id, invalid};
-use crate::{audit, auth::Caller, db};
+use crate::{
+    audit,
+    auth::{Caller, forbidden},
+    db,
+};
 
 pub(super) fn routes() -> Routes {
     Routes::new()
@@ -219,7 +223,8 @@ async fn save(
     };
 
     let nodes_json = serde_json::to_value(&input.nodes)?;
-    let id: uuid::Uuid = sqlx::query_scalar(
+    // As for runbooks: another department's flow is replaced by its members or an administrator.
+    let id: Option<uuid::Uuid> = sqlx::query_scalar(
         "INSERT INTO guided_flows \
          (key, title, description, department_id, fallback_catalogue_key, start_node, nodes, published) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
@@ -231,6 +236,7 @@ async fn save(
             start_node = EXCLUDED.start_node, \
             nodes = EXCLUDED.nodes, \
             published = EXCLUDED.published \
+         WHERE $9 OR guided_flows.department_id IN (SELECT id FROM departments WHERE $10::jsonb ? key) \
          RETURNING id",
     )
     .bind(&input.key)
@@ -247,8 +253,13 @@ async fn save(
     .bind(input.start_node.trim())
     .bind(nodes_json)
     .bind(input.published)
-    .fetch_one(&mut *tx)
+    .bind(caller.require_admin().is_ok())
+    .bind(caller.departments_json())
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(id) = id else {
+        return forbidden("this guided flow belongs to another department");
+    };
 
     audit::record(
         &mut tx,

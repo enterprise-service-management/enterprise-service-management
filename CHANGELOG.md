@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**One department can no longer take over another's runbook or guided flow.** Saving a key that another department holds is `403` unless the caller works in that department or is an administrator.
+
 **A very long guided flow can no longer stop the service.** A flow has at most 200 nodes (`422` beyond), and the cycle check no longer recurses. Flows already stored with more nodes are still served, and cannot be saved again until shortened. The web editor does not state the limit.
 
 **A draft article made from a restricted case is no longer readable by outside administrators.** Unpublished articles of a restricted department, and their files, are listed, edited and downloaded only by its members. A draft made with "draft article" records its case and is erased with it; drafts made earlier are linked by migration from the audit log. That backfill is not covered by a test, drafts of cases already erased stay, and a draft made by the AI `draft_kb` action is restricted but does not record its case yet.

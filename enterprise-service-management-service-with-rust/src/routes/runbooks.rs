@@ -105,12 +105,15 @@ async fn save(
             ));
         }
     }
-    let id: uuid::Uuid = sqlx::query_scalar(
+    // The key may be another department's: replacing it takes a member of that one, or an
+    // administrator. The condition is part of the write, so there is no gap to slip through.
+    let id: Option<uuid::Uuid> = sqlx::query_scalar(
         "INSERT INTO runbooks (key, title, description, department_id, steps) \
          VALUES ($1, $2, $3, $4, $5) \
          ON CONFLICT (tenant, key) DO UPDATE SET \
            title = EXCLUDED.title, description = EXCLUDED.description, \
            department_id = EXCLUDED.department_id, steps = EXCLUDED.steps \
+         WHERE $6 OR runbooks.department_id IN (SELECT id FROM departments WHERE $7::jsonb ? key) \
          RETURNING id",
     )
     .bind(&input.key)
@@ -118,8 +121,13 @@ async fn save(
     .bind(input.description.trim())
     .bind(dept_id)
     .bind(serde_json::to_value(&input.steps)?)
-    .fetch_one(&mut *tx)
+    .bind(caller.require_admin().is_ok())
+    .bind(caller.departments_json())
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(id) = id else {
+        return forbidden("this runbook belongs to another department");
+    };
     audit::record(
         &mut tx,
         &caller.sub,
