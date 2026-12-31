@@ -1,3 +1,4 @@
 [Network]
 NetworkName=esm-internal
+Subnet=10.231.57.0/24
 Internal=false

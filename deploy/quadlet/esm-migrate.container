@@ -1,0 +1,19 @@
+[Unit]
+Description=ESM database migrations, with the owner
+After=esm-postgres.service
+Requires=esm-postgres.service
+
+[Container]
+Image=localhost/esm-service:latest
+ContainerName=esm-migrate
+Network=esm.network
+Secret=esm_migration_database_url,type=env,target=DB_URL
+Secret=esm_db_tls_cert,type=mount,target=db_tls_cert
+Exec=db migrate
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes

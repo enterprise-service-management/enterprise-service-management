@@ -1,38 +1,71 @@
 # Sovereign on-premises Podman Compose stack for ESM.
-# Use Podman (`podman compose -f deploy/podman/compose.sovereign.yaml up -d`).
-# Provide real secrets via environment files or Podman secrets before production use.
+# Use Podman (`podman compose -f deploy/podman/compose.sovereign.yaml up -d --build`).
+# Set the variables first: see README.md. Keep them in a 0600 env file outside Git.
 
 services:
   postgres:
     image: docker.io/library/postgres:19-alpine
     restart: unless-stopped
+    # TLS on: the service refuses a database address that does not demand it.
+    command: ["sh", "/usr/local/share/esm/entrypoint.sh"]
     environment:
       POSTGRES_DB: esm
       POSTGRES_USER: esm_owner
       POSTGRES_PASSWORD: ${ESM_DB_OWNER_PASSWORD:?set ESM_DB_OWNER_PASSWORD}
+      ESM_DB_APP_PASSWORD: ${ESM_DB_APP_PASSWORD:?set ESM_DB_APP_PASSWORD}
     volumes:
-      - esm_pgdata:/var/lib/postgresql/data
+      - esm_pgdata:/var/lib/postgresql
+      - ./postgres/entrypoint.sh:/usr/local/share/esm/entrypoint.sh:ro,z
+      - ./postgres/initdb.sh:/docker-entrypoint-initdb.d/10-esm.sh:ro,z
+    secrets: [db_tls_cert, db_tls_key]
+    networks: [esm]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U esm_owner -d esm"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U esm_owner -d esm"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 30
 
-  service:
-    build:
-      context: ../../enterprise-service-management-service-with-rust
-      dockerfile: Containerfile
-    restart: unless-stopped
+  # Runs the migrations with the owner, then exits.
+  migrate:
+    image: ${ESM_SERVICE_IMAGE:-localhost/esm-service:latest}
+    command: ["db", "migrate"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://esm_app:${ESM_DB_APP_PASSWORD:?set ESM_DB_APP_PASSWORD}@postgres:5432/esm
+      DB_URL: "postgres://esm_owner:${ESM_DB_OWNER_PASSWORD}@postgres:5432/esm?sslmode=verify-full&sslrootcert=/run/secrets/db_tls_cert"
+    secrets: [db_tls_cert]
+    networks: [esm]
+
+  service:
+    image: ${ESM_SERVICE_IMAGE:-localhost/esm-service:latest}
+    build:
+      context: ../..
+      dockerfile: enterprise-service-management-service-with-rust/Containerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # A login subject to row-level security, not the owner.
+      DB_URL: "postgres://esm_runtime:${ESM_DB_APP_PASSWORD}@postgres:5432/esm?sslmode=verify-full&sslrootcert=/run/secrets/db_tls_cert"
+      ESM_SECRET_KEY: ${ESM_SECRET_KEY:?set ESM_SECRET_KEY, for example with openssl rand -hex 32}
+      # The web UI's address, the one peer whose forwarded client address is believed.
+      TRUSTED_PROXIES: ${ESM_UI_ADDRESS:-10.231.57.10}
       ESM_OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
-      ESM_OIDC_AUDIENCE: ${ESM_OIDC_AUDIENCE:-}
+      ESM_OIDC_AUDIENCES: ${ESM_OIDC_AUDIENCES:-}
+      ESM_OIDC_ROLES_CLAIM: ${ESM_OIDC_ROLES_CLAIM:-}
+      ESM_OIDC_ROLE_MAP: ${ESM_OIDC_ROLE_MAP:-}
+      ESM_OIDC_REQUIRE_VERIFIED_EMAIL: ${ESM_OIDC_REQUIRE_VERIFIED_EMAIL:-}
       ESM_PASETO_KEYS_URL: ${ESM_PASETO_KEYS_URL:-}
+      ESM_TOKEN_ISSUER: ${ESM_TOKEN_ISSUER:-}
+      ESM_TOKEN_AUDIENCE: ${ESM_TOKEN_AUDIENCE:-}
       ESM_READS_PER_MINUTE: ${ESM_READS_PER_MINUTE:-300}
       ESM_WRITES_PER_MINUTE: ${ESM_WRITES_PER_MINUTE:-60}
+    secrets: [db_tls_cert]
+    networks: [esm]
     # Declared here because Podman builds OCI images by default, which carry no HEALTHCHECK.
     healthcheck:
       test: ["CMD", "enterprise-service-management", "health", "--ready"]
@@ -40,23 +73,39 @@ services:
       timeout: 3s
       retries: 30
     expose:
-      - "8080"
+      - "1241"
 
   ui:
+    image: ${ESM_UI_IMAGE:-localhost/esm-ui:latest}
     build:
       context: ../../enterprise-service-management-ui-with-svelte
       dockerfile: Containerfile
     restart: unless-stopped
-    depends_on:
-      - service
+    # No depends_on: podman-compose would make the exited `migrate` container a requirement of this one, and
+    # starting it then fails now and then. The UI serves its sign-in page without the API.
     environment:
       ESM_API_BASE_URL: http://service:8080
       ORIGIN: ${ESM_PUBLIC_ORIGIN:?set ESM_PUBLIC_ORIGIN e.g. https://esm.example.gov.uk}
       ESM_OIDC_ISSUER: ${ESM_OIDC_ISSUER:-}
       ESM_OIDC_CLIENT_ID: ${ESM_OIDC_CLIENT_ID:-}
       ESM_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    networks:
+      esm:
+        ipv4_address: ${ESM_UI_ADDRESS:-10.231.57.10}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${ESM_UI_PORT:-3000}:3000"
+
+secrets:
+  db_tls_cert:
+    file: ${ESM_DB_TLS_CERT:?set ESM_DB_TLS_CERT to the database certificate}
+  db_tls_key:
+    file: ${ESM_DB_TLS_KEY:?set ESM_DB_TLS_KEY to the database key}
+
+networks:
+  esm:
+    ipam:
+      config:
+        - subnet: ${ESM_SUBNET:-10.231.57.0/24}
 
 volumes:
   esm_pgdata:

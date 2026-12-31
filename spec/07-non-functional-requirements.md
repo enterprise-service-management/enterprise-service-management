@@ -61,4 +61,8 @@
 - **7.5b Service image.** The image runs as a non-root user and carries the system's certificate authorities, so
   that it starts with a key URL or an OpenID Connect issuer and can make its outbound HTTPS requests. Every
   deployment declares its own health check, because Podman's default image format drops the image's.
+- **7.5c Deployment kits.** Each kit in `deploy/` gives the service only settings it reads. The database connection
+  uses TLS; migrations run with the owner; the service itself logs in as a separate role that is subject to
+  row-level security. The service listens on 1241, gets `ESM_SECRET_KEY`, and is told the web UI's address in
+  `TRUSTED_PROXIES` (in Helm, the operator sets it).
 - **7.6 Accessibility.** The UI targets WCAG 2.2 AA; see its spec for what is checked.

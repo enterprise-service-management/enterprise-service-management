@@ -13,26 +13,47 @@ inside the BFF.
 
 ## Quickstart
 
-1. Export required environment variables (store them in a `0600` env file outside Git):
+1. Make the database's TLS certificate, once, outside the repository. The service verifies it, so keep the
+   names as they are:
    ```bash
-   export ESM_DB_OWNER_PASSWORD="..."
-   export ESM_DB_APP_PASSWORD="..."
+   mkdir -m 700 -p ~/.config/esm && cd ~/.config/esm
+   openssl req -x509 -newkey rsa:2048 -nodes -days 825 -keyout db.key -out db.crt -subj /CN=postgres \
+     -addext subjectAltName=DNS:postgres,DNS:esm-postgres -addext basicConstraints=critical,CA:FALSE
+   chmod 600 db.key
+   ```
+2. Export the settings (store them in a `0600` env file outside Git). Use letters and digits in the database
+   passwords, which become part of a URL:
+   ```bash
+   export ESM_DB_OWNER_PASSWORD="..."      # openssl rand -hex 24
+   export ESM_DB_APP_PASSWORD="..."        # openssl rand -hex 24
+   export ESM_DB_TLS_CERT="$HOME/.config/esm/db.crt"
+   export ESM_DB_TLS_KEY="$HOME/.config/esm/db.key"
+   export ESM_SECRET_KEY="..."             # openssl rand -hex 32. Losing it loses every stored secret
    export ESM_PUBLIC_ORIGIN="https://esm.example.gov.uk"
    export ESM_OIDC_ISSUER="https://idp.example.gov.uk/realms/main"
-   export ESM_OIDC_AUDIENCE="esm"
+   export ESM_OIDC_AUDIENCES="esm"
+   # Required: without it a token names no tenant and every request is refused.
+   export ESM_OIDC_ROLE_MAP='{"esm.admin":{"tenant":["your-tenant"],"access":["admin"]},"esm.dept.it":{"tenant":["your-tenant"],"access":["write"],"dept":["it"]},"esm.user":{"tenant":["your-tenant"],"access":["write"]}}'
    export ESM_OIDC_CLIENT_ID="esm-ui"
    ```
-2. Start PostgreSQL and run database migrations with the owner role (`db migrate`), then create
-   the non-superuser `esm_app` role (so PostgreSQL `FORCE ROW LEVEL SECURITY` is enforced).
-3. Start the full stack:
+   For Microsoft Entra ID, follow [its guide](../identity/entra-id-oidc-scim.md), which needs more settings. To
+   use the shared authentication service instead of OpenID Connect, set `ESM_PASETO_KEYS_URL`.
+3. Build and start the stack. PostgreSQL starts with TLS, the `migrate` service migrates with the owner and
+   exits, and the API runs as `esm_runtime`, a login subject to row-level security:
    ```bash
    podman compose -f deploy/podman/compose.sovereign.yaml up -d --build
    ```
 4. Sign in as an administrator and install built-in department starter packs (IT, HR SML,
    Facilities & Estates, Finance, Legal/FOI) from `/admin`.
 
+The web UI has the fixed address `10.231.57.10` on the stack's own network, and the API is told to trust only it
+for forwarded client addresses. If that subnet is taken, set both `ESM_SUBNET` and `ESM_UI_ADDRESS`.
+
+The database accounts are created when the data volume is first made. Changing a password later means changing
+it in PostgreSQL too.
+
 ## Not Yet Verified
 
-- This compose template has not yet been tested end-to-end against a live production reverse proxy
-  or real Microsoft Entra ID tenant. Complete an independent security review and backup/restore
+- `scripts/test-deploy compose-kit` starts this stack with a stand-in identity provider. It has not been tested
+  behind a production reverse proxy or against a real Microsoft Entra ID tenant. Complete an independent security review and backup/restore
   drill ([RECOVERY.md](../../RECOVERY.md)) before production use.

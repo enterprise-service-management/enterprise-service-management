@@ -4,15 +4,23 @@
 service:
   image: registry.example.internal/esm/service:0.1.0
   replicas: 2
-  port: 8080
+  port: 1241
   readsPerMinute: 300
   writesPerMinute: 60
-  existingSecret: esm-service-secrets # expects keys: DATABASE_URL, ESM_SECRET_KEY
+  # Keys: DB_URL (the runtime login, with sslmode=require or stricter) and ESM_SECRET_KEY (openssl rand -hex 32).
+  existingSecret: esm-service-secrets
+  # Addresses or CIDR ranges whose forwarded client address is believed: the web UI's pods.
+  trustedProxies: ""
+  # Sign-on: set oidc.issuer, or pasetoKeysUrl for the shared authentication service.
+  pasetoKeysUrl: ""
   oidc:
     issuer: ""
-    audience: ""
-    roleClaim: "roles"
+    audiences: "" # comma-separated
+    rolesClaim: "roles"
+    # Required with an issuer: the only source of a caller's tenant. For example
+    # {"esm.admin":{"tenant":["acme"],"access":["admin"]}}
     roleMapJson: "{}"
+    requireVerifiedEmail: true # Microsoft Entra ID: false
 
 ui:
   image: registry.example.internal/esm/ui:0.1.0

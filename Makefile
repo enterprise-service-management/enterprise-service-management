@@ -16,6 +16,7 @@ images:
 test-deploy: images
 	scripts/test-deploy image
 	scripts/test-deploy compose
+	scripts/test-deploy kits
 test-service: db
 	cd $(SERVICE) && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && $(DRILL_ENV) cargo test --workspace -- --include-ignored
 test-recovery: db

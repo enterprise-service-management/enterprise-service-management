@@ -5,6 +5,8 @@
 #
 #   scripts/test-deploy image    the service image starts with each sign-on setting
 #   scripts/test-deploy compose  the service in compose.yaml becomes healthy
+#   scripts/test-deploy kits     each kit in deploy/ starts and serves a signed-in request
+#                                (also compose-kit, quadlet and helm, one at a time)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -21,6 +23,11 @@ fail() {
     exit 1
 }
 
+# The test's scratch files: certificates, keys and copies of units.
+T=$(mktemp -d)
+AUDIENCE=esm
+ROLE_MAP='{"esm.admin":{"tenant":["demo"],"access":["admin"]}}'
+
 # compose.yaml requires these; the kits' own are set beside their tests.
 export POSTGRES_PASSWORD=postgres ESM_PORT="${ESM_PORT:-14241}"
 
@@ -28,10 +35,65 @@ root_compose() {
     ESM_SERVICE_IMAGE="$SERVICE_IMAGE" ESM_PASETO_KEYS="$KEYS" podman compose -p "$P-root" -f compose.yaml "$@"
 }
 
+kit_compose() {
+    ESM_SERVICE_IMAGE="$SERVICE_IMAGE" ESM_UI_IMAGE="$UI_IMAGE" \
+        ESM_DB_OWNER_PASSWORD=owner-test ESM_DB_APP_PASSWORD=app-test \
+        ESM_DB_TLS_CERT="$T/db.crt" ESM_DB_TLS_KEY="$T/db.key" ESM_SECRET_KEY="$SECRET_KEY" \
+        ESM_PUBLIC_ORIGIN=https://esm.example.test ESM_UI_PORT="${ESM_UI_PORT:-13000}" \
+        ESM_SUBNET=10.231.57.0/24 ESM_UI_ADDRESS=10.231.57.10 \
+        ESM_OIDC_ISSUER=http://127.0.0.1:9000 ESM_OIDC_AUDIENCES="$AUDIENCE" ESM_OIDC_ROLE_MAP="$ROLE_MAP" \
+        ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false \
+        podman compose -p "$P-kit" -f deploy/podman/compose.sovereign.yaml "$@"
+}
+
 cleanup() {
     root_compose down -v >/dev/null 2>&1 || true
-    podman rm -f -v "$P-service" "$P-provider" "$P-postgres" >/dev/null 2>&1 || true
-    podman network rm "$P" >/dev/null 2>&1 || true
+    kit_compose down -v >/dev/null 2>&1 || true
+    podman rm -f -v "$P-service" "$P-provider" "$P-postgres" "$P-ui" \
+        "$P-esm-postgres" "$P-esm-migrate" "$P-esm-service" "$P-esm-ui" >/dev/null 2>&1 || true
+    for secret in db_owner_password db_app_password database_url migration_database_url db_tls_cert db_tls_key secret_key oidc_client_secret; do
+        podman secret rm "${P}_esm_$secret" >/dev/null 2>&1 || true
+    done
+    podman volume rm -f "$P-pgdata" >/dev/null 2>&1 || true
+    podman network rm "$P" "$P-kit" >/dev/null 2>&1 || true
+}
+
+# Certificates and keys for one run.
+fixtures() {
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$T/db.key" -out "$T/db.crt" -subj /CN=postgres \
+        -addext subjectAltName=DNS:postgres,DNS:esm-postgres -addext basicConstraints=critical,CA:FALSE 2>/dev/null
+    chmod 600 "$T/db.key"
+    chmod 644 "$T/db.crt"
+    PROBE_KEY=$(openssl genrsa 2048 2>/dev/null)
+    SECRET_KEY=$(openssl rand -hex 32)
+}
+
+# wait_http NETWORK URL: it answers 200.
+wait_http() {
+    podman run --rm --network "$1" "$NODE_IMAGE" node -e '
+        const url = process.argv[1];
+        (async () => {
+          for (let i = 0; i < 90; i++) {
+            try { if ((await fetch(url)).ok) return; } catch {}
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          process.exit(1);
+        })()' "$2" || {
+        podman ps -a --filter "network=$1" >&2
+        for c in $(podman ps -aq --filter "network=$1"); do
+            podman logs --tail 15 "$c" >&2
+        done
+        fail "$2 did not answer"
+    }
+}
+
+# probe CONTAINER CLAIMS: scripts/deploy-probe.mjs in the container's network.
+probe() {
+    target=$1
+    # podman-compose puts its containers in a pod, and only a member of it may share a container's network.
+    pod=$(podman inspect -f '{{.Pod}}' "$target")
+    podman run --rm -i ${pod:+--pod "$pod"} --network "container:$target" -e PROBE_KEY="$PROBE_KEY" -e PROBE_AUDIENCE="$AUDIENCE" \
+        -e PROBE_CLAIMS="$2" "$NODE_IMAGE" node --input-type=module - <scripts/deploy-probe.mjs
 }
 
 # wait_ready CONTAINER: it answers /_health/ready, or its log is shown.
@@ -107,12 +169,167 @@ test_compose() {
     wait_healthy "$(compose_container "$P-root" api)"
 }
 
+test_compose_kit() {
+    kit_compose up -d --no-build
+    wait_http "$P-kit_esm" http://service:1241/_health/ready
+    probe "$(compose_container "$P-kit" service)" '{"roles":["esm.admin"]}'
+}
+
+# rendered DEPLOYMENT: the environment the chart gives it, with secret values from SECRET_<key>.
+# Also refuses a pod that Kubernetes could not start as non-root.
+rendered() {
+    helm template "$P" deploy/helm/esm \
+        --set service.image="$SERVICE_IMAGE" --set ui.image="$UI_IMAGE" \
+        --set ui.publicOrigin=https://esm.example.test \
+        --set service.oidc.issuer=http://127.0.0.1:9000 --set service.oidc.audiences="$AUDIENCE" \
+        --set-json "service.oidc.roleMapJson=$(ruby -rjson -e 'print ARGV[0].to_json' "$ROLE_MAP")" \
+        --set service.oidc.requireVerifiedEmail=false >"$T/chart.yaml"
+    user=$(podman image inspect -f '{{.Config.User}}' "$2")
+    ruby -ryaml -e '
+        deployment = YAML.load_stream(File.read(ARGV[0])).compact.find do |d|
+          d["kind"] == "Deployment" && d["metadata"]["name"].end_with?(ARGV[1])
+        end
+        pod = deployment["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        context = (pod["securityContext"] || {}).merge(container["securityContext"] || {})
+        if context["runAsNonRoot"] && !context["runAsUser"] && ARGV[2] !~ /\A[0-9]/
+          abort "#{ARGV[1]}: runAsNonRoot cannot be checked for the image user #{ARGV[2].inspect}"
+        end
+        container["env"].each do |e|
+          value = e["value"]
+          if (ref = e.dig("valueFrom", "secretKeyRef"))
+            value = ENV["SECRET_#{ref["key"]}"]
+            next if value.nil? && ref["optional"]
+            abort "the chart needs the secret key #{ref["key"]}" if value.nil?
+          end
+          puts "#{e["name"]}=#{value}"
+        end' "$T/chart.yaml" "$1" "$user"
+}
+
+# The database a cluster would provide: TLS, an owner, and a login subject to row-level security.
+external_database() {
+    podman network create "$P" >/dev/null
+    podman run -d --name "$P-postgres" --network "$P" --network-alias postgres \
+        -e POSTGRES_USER=esm_owner -e POSTGRES_PASSWORD=owner-test -e POSTGRES_DB=esm \
+        -e ESM_DB_APP_PASSWORD=app-test \
+        -v "$PWD/deploy/podman/postgres/entrypoint.sh:/usr/local/share/esm/entrypoint.sh:ro,z" \
+        -v "$PWD/deploy/podman/postgres/initdb.sh:/docker-entrypoint-initdb.d/10-esm.sh:ro,z" \
+        -v "$T/db.crt:/run/secrets/db_tls_cert:ro,z" -v "$T/db.key:/run/secrets/db_tls_key:ro,z" \
+        "$POSTGRES_IMAGE" sh /usr/local/share/esm/entrypoint.sh >/dev/null
+    until podman exec "$P-postgres" pg_isready -q -h 127.0.0.1 -U esm_owner -d esm 2>/dev/null; do
+        [ "$(podman inspect -f '{{.State.Running}}' "$P-postgres")" = true ] || {
+            podman logs "$P-postgres" >&2
+            fail "the database stopped"
+        }
+        sleep 1
+    done
+}
+
+test_helm() {
+    # With the default values and a key URL, no half-configured OpenID Connect settings.
+    helm template "$P" deploy/helm/esm -s templates/service-deployment.yaml \
+        --set service.pasetoKeysUrl=https://keys.invalid/k >"$T/defaults.yaml"
+    ! grep -q 'name: ESM_OIDC_' "$T/defaults.yaml" || fail "the default values set ESM_OIDC_* without an issuer"
+    database_url='@postgres:5432/esm?sslmode=verify-full&sslrootcert=/run/db.crt'
+    (
+        export SECRET_DB_URL="postgres://esm_runtime:app-test$database_url" SECRET_ESM_SECRET_KEY="$SECRET_KEY"
+        rendered -service "$SERVICE_IMAGE" >"$T/service.env"
+    )
+    external_database
+    # As the chart's README says: migrate with the owner before the service takes traffic.
+    podman run --rm --network "$P" -v "$T/db.crt:/run/db.crt:ro,z" \
+        -e DB_URL="postgres://esm_owner:owner-test$database_url" "$SERVICE_IMAGE" db migrate >/dev/null
+    podman run -d --name "$P-service" --network "$P" --network-alias "$P-service" --read-only --cap-drop ALL \
+        -v "$T/db.crt:/run/db.crt:ro,z" --env-file "$T/service.env" "$SERVICE_IMAGE" >/dev/null
+    port=$(ruby -ryaml -e 'puts YAML.load_file("deploy/helm/esm/values.yaml")["service"]["port"]')
+    wait_http "$P" "http://$P-service:$port/_health/ready"
+    probe "$P-service" '{"roles":["esm.admin"]}'
+}
+
+# Quadlet's own generator says what systemd would run. Those commands are then run here, in the order
+# the units require. systemd itself is not exercised.
+quadlet_commands() {
+    # Run from Podman's own image, so that this also works where Podman is in a virtual machine.
+    podman run --rm -v "$T/units:/units:ro,z" -e QUADLET_UNIT_DIRS=/units quay.io/podman/stable \
+        /usr/libexec/podman/quadlet -dryrun -user
+}
+
+# start_unit NAME: runs what the generator wrote for NAME.service.
+start_unit() {
+    command=$(awk -v unit="---$1.service---" '
+        /^---.*---$/ { inside = ($0 == unit) }
+        inside && sub(/^ExecStart=[^ ]*podman /, "")' "$T/generated" |
+        sed -e "s|%h/.config/esm|$T/config|g" -e 's|--cidfile=[^ ]*||' -e 's|--cgroups=split||' \
+            -e 's|--sdnotify=[^ ]*||' -e 's| --rm | |' -e 's|\\x20| |g')
+    [ -n "$command" ] || fail "Quadlet generated no $1.service"
+    eval "podman $command" >/dev/null || fail "$1.service did not start"
+}
+
+test_quadlet() {
+    mkdir -p "$T/units" "$T/config"
+    ui_port="${ESM_UI_PORT:-13000}"
+    for unit in deploy/quadlet/*.container deploy/quadlet/*.network deploy/quadlet/*.volume; do
+        awk -v p="$P" -v service="$SERVICE_IMAGE" -v ui="$UI_IMAGE" -v port="$ui_port" '
+            { sub(/localhost\/esm-service:latest/, service); sub(/localhost\/esm-ui:latest/, ui)
+              gsub(/10\.231\.57\./, "10.231.58.") }
+            /^Secret=esm_/ { sub(/^Secret=/, "Secret=" p "_") }
+            /^NetworkName=/ { $0 = "NetworkName=" p "-kit" }
+            /^VolumeName=/ { $0 = "VolumeName=" p "-pgdata" }
+            /^PublishPort=/ { $0 = "PublishPort=127.0.0.1:" port ":3000" }
+            /^ContainerName=/ { split($0, a, "="); print "ContainerName=" p "-" a[2]
+              print "PodmanArgs=--network-alias=" a[2]; next }
+            { print }' "$unit" >"$T/units/${unit##*/}"
+    done
+    cp deploy/podman/postgres/*.sh "$T/config/"
+    cat >"$T/config/service.env" <<EOF
+ESM_OIDC_ISSUER=http://127.0.0.1:9000
+ESM_OIDC_AUDIENCES=$AUDIENCE
+ESM_OIDC_ROLE_MAP=$ROLE_MAP
+ESM_OIDC_REQUIRE_VERIFIED_EMAIL=false
+EOF
+    cat >"$T/config/ui.env" <<EOF
+ORIGIN=https://esm.example.test
+EOF
+    database_url='@esm-postgres:5432/esm?sslmode=verify-full&sslrootcert=/run/secrets/db_tls_cert'
+    secret() { printf '%s' "$2" | podman secret create "${P}_esm_$1" - >/dev/null; }
+    secret db_owner_password owner-test
+    secret db_app_password app-test
+    secret database_url "postgres://esm_runtime:app-test$database_url"
+    secret migration_database_url "postgres://esm_owner:owner-test$database_url"
+    secret secret_key "$SECRET_KEY"
+    secret oidc_client_secret unused
+    podman secret create "${P}_esm_db_tls_cert" "$T/db.crt" >/dev/null
+    podman secret create "${P}_esm_db_tls_key" "$T/db.key" >/dev/null
+    quadlet_commands >"$T/generated" 2>"$T/generator.log" || {
+        cat "$T/generator.log" >&2
+        fail "Quadlet refused the units"
+    }
+    start_unit esm-network
+    start_unit esm-pgdata-volume
+    start_unit esm-postgres
+    wait_healthy "$P-esm-postgres"
+    start_unit esm-migrate
+    start_unit esm-service
+    wait_http "$P-kit" http://esm-service:1241/_health/ready
+    wait_healthy "$P-esm-service"
+    probe "$P-esm-service" '{"roles":["esm.admin"]}'
+}
+
+test_kits() {
+    test_compose_kit
+    cleanup
+    test_quadlet
+    cleanup
+    test_helm
+}
+
 case "${1:-}" in
-    image | compose) ;;
-    *) fail "Usage: scripts/test-deploy image|compose" ;;
+    image | compose | compose-kit | quadlet | helm | kits) ;;
+    *) fail "Usage: scripts/test-deploy image|compose|kits|compose-kit|quadlet|helm" ;;
 esac
-trap cleanup EXIT
+trap 'cleanup; rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
+fixtures
 cleanup
-"test_$1"
+"test_$(echo "$1" | tr - _)"
 echo "PASS: $1"

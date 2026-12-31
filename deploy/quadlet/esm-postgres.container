@@ -6,14 +6,22 @@ After=network-online.target
 Image=docker.io/library/postgres:19-alpine
 ContainerName=esm-postgres
 Network=esm.network
-Volume=esm-pgdata.volume:/var/lib/postgresql/data:Z
+Volume=esm-pgdata.volume:/var/lib/postgresql:Z
+Volume=%h/.config/esm/entrypoint.sh:/usr/local/share/esm/entrypoint.sh:ro,Z
+Volume=%h/.config/esm/initdb.sh:/docker-entrypoint-initdb.d/10-esm.sh:ro,Z
 Environment=POSTGRES_DB=esm
 Environment=POSTGRES_USER=esm_owner
 Secret=esm_db_owner_password,type=env,target=POSTGRES_PASSWORD
-HealthCmd=pg_isready -U esm_owner -d esm
-HealthInterval=10s
+Secret=esm_db_app_password,type=env,target=ESM_DB_APP_PASSWORD
+Secret=esm_db_tls_cert,type=mount,target=db_tls_cert
+Secret=esm_db_tls_key,type=mount,target=db_tls_key
+# TLS on: the service refuses a database address that does not demand it.
+Exec=sh /usr/local/share/esm/entrypoint.sh
+HealthCmd=pg_isready -h 127.0.0.1 -U esm_owner -d esm
+HealthInterval=5s
 HealthTimeout=5s
-HealthRetries=5
+HealthRetries=30
+Notify=healthy
 
 [Service]
 Restart=always

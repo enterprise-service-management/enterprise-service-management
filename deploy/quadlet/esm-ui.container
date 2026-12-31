@@ -7,6 +7,7 @@ Requires=esm-service.service
 Image=localhost/esm-ui:latest
 ContainerName=esm-ui
 Network=esm.network
+IP=10.231.57.10
 PublishPort=127.0.0.1:3000:3000
 EnvironmentFile=%h/.config/esm/ui.env
 Environment=ESM_API_BASE_URL=http://esm-service:8080

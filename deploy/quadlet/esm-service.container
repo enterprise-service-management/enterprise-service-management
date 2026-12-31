@@ -1,14 +1,18 @@
 [Unit]
 Description=ESM Rust API Service
-After=esm-postgres.service
-Requires=esm-postgres.service
+After=esm-migrate.service
+Requires=esm-postgres.service esm-migrate.service
 
 [Container]
 Image=localhost/esm-service:latest
 ContainerName=esm-service
 Network=esm.network
 EnvironmentFile=%h/.config/esm/service.env
-Secret=esm_database_url,type=env,target=DATABASE_URL
+# The esm_runtime login, which is subject to row-level security.
+Secret=esm_database_url,type=env,target=DB_URL
+Secret=esm_db_tls_cert,type=mount,target=db_tls_cert
+# The web UI's address, the one peer whose forwarded client address is believed.
+Environment=TRUSTED_PROXIES=10.231.57.10
 Secret=esm_secret_key,type=mount,target=/run/secrets/esm_secret_key
 Environment=ESM_SECRET_KEY_FILE=/run/secrets/esm_secret_key
 # Declared here because Podman builds OCI images by default, which carry no HEALTHCHECK.
