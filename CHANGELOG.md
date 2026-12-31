@@ -94,6 +94,8 @@ Fixed "Open chat case" on the portal, which the service always refused (422): th
 
 **The administrator IP allow-list can no longer be passed by a header.** `ESM_ADMIN_IP_ALLOWLIST` now judges the connecting peer, or the address a `TRUSTED_PROXIES` peer vouches for in `X-Forwarded-For`; `X-Real-IP` is no longer read. It now also covers every operation that needs an administrator, including configuration export and import, AI policy, settings and retention, and an administrator writing another department's flows, runbooks or macros. **Deployments behind a proxy must set `TRUSTED_PROXIES`**, and the web UI's server must send the browser's address, or administrators are refused. The deployment kits do not set it, and no live proxy was tested.
 
+Fixed the tests for the Microsoft Graph mail worker and AI assist running a copy of the code (audit P1-22). `mail_worker::sync_with_reqwest` and `routes::ai::assist_case_with_reqwest` are removed; the tests now call `mail_worker::sync` and `routes::ai::assist`, which production calls, with a client allowed to reach a loopback stand-in. The HTTP handler's own client setup is still only exercised up to its refusal of loopback. No live Graph or AI provider was used.
+
 - Upgraded to `axa` 0.31 and `axa-test` 0.22. Rust 1.101.0 toolchain, minimum supported Rust 1.99.
 - **Operators:** check the unique indexes on `axa_queue` before deploying over an existing database; see axa's
   `help/upgrading-to-0.31`.

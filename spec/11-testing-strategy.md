@@ -7,6 +7,8 @@
   check local references, parameters, authentication and response definitions, and exercise
   delivery of the checked-in JSON through the guarded service. A PostgreSQL test runs the
   documented examples from department setup through request approval.
+- Outbound HTTP (Microsoft Graph, the AI provider) is tested by running the production code with a
+  client allowed to reach a stand-in server on loopback. There is no test-only copy of the client code.
 - Traffic tests use two routers sharing PostgreSQL, simultaneous request retries, expired key
   reuse during cleanup, changed permissions and case erasure. Chromium simulates a lost response.
 - Case association tests exercise both ends of a link, asset registration and editing, ownership,

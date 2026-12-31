@@ -125,6 +125,16 @@ fn hr_member(w: &World) -> String {
     w.who("root", "acme", &["access=admin", "dept=hr"])
 }
 
+/// The production HTTP client, additionally allowed to reach a stand-in on loopback.
+fn loopback_client() -> axa::http_client::Client {
+    let loopback = axa::http_client::Net::new([127, 0, 0, 1].into(), 32).unwrap();
+    axa::http_client::Client::builder()
+        .allow_nets([loopback])
+        .max_redirects(0)
+        .build()
+        .unwrap()
+}
+
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
@@ -7436,7 +7446,7 @@ async fn opt_in_local_semantic_dedup_finds_paraphrased_cases_without_leaking_res
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbound() {
-    use enterprise_service_management::mail_worker::{GraphMailConfig, sync_with_reqwest};
+    use enterprise_service_management::mail_worker::{GraphMailConfig, sync};
 
     let w = world().await;
     w.set_up("acme").await;
@@ -7540,12 +7550,10 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
         api_base: format!("http://{addr}"),
         bearer_token: "test-graph-token".to_owned(),
     };
-    let http = reqwest::Client::new();
+    let http = loopback_client();
 
     // Cycle 1: ingest unread Graph message and mark it read.
-    let first = sync_with_reqwest(&w.database.pool, &cfg, &http)
-        .await
-        .unwrap();
+    let first = sync(&w.database.pool, &cfg, &http).await.unwrap();
     assert_eq!(first.ingested, 1);
     assert_eq!(first.sent, 0);
     assert_eq!(marked_read.lock().await.as_slice(), &["m1"]);
@@ -7565,9 +7573,7 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
     .await;
 
     // Cycle 2: dispatch queued outbound reply via Graph sendMail and mark delivered.
-    let second = sync_with_reqwest(&w.database.pool, &cfg, &http)
-        .await
-        .unwrap();
+    let second = sync(&w.database.pool, &cfg, &http).await.unwrap();
     assert_eq!(second.ingested, 0);
     assert_eq!(second.sent, 1);
     let sent = sent_mail.lock().await;
@@ -7590,7 +7596,7 @@ async fn graph_mail_worker_polls_unread_messages_threads_replies_and_sends_outbo
 #[ignore = "needs AXA_TEST_DB_URL"]
 async fn ai_policy_adapter_and_guardrailed_actions_enforce_opt_in_restricted_gate_and_approval() {
     use enterprise_service_management::auth::Caller;
-    use enterprise_service_management::routes::ai::assist_case_with_reqwest;
+    use enterprise_service_management::routes::ai::assist;
 
     let w = world().await;
     w.set_up("acme").await;
@@ -7720,12 +7726,12 @@ async fn ai_policy_adapter_and_guardrailed_actions_enforce_opt_in_restricted_gat
         admin: false,
         service: false,
     };
-    let assisted = assist_case_with_reqwest(
+    let assisted = assist(
         &w.database.pool,
         &it_caller,
         it_case_id.parse().unwrap(),
         "summary",
-        &reqwest::Client::new(),
+        &loopback_client(),
     )
     .await
     .unwrap();

@@ -79,10 +79,16 @@ pub async fn tick(pool: &PgPool, production: bool) -> Result<MailSyncSummary> {
         .max_redirects(0)
         .build()
         .map_err(axa::Error::wrap)?;
-    sync_with_axa(pool, &cfg, &client).await
+    sync(pool, &cfg, &client).await
 }
 
-async fn sync_with_axa(
+/// Runs one Graph cycle over `client`. This is the code production runs; tests call it with a
+/// client allowed to reach a loopback stand-in.
+///
+/// # Errors
+///
+/// When Graph HTTP requests or database operations fail.
+pub async fn sync(
     pool: &PgPool,
     cfg: &GraphMailConfig,
     client: &axa::http_client::Client,
@@ -175,104 +181,6 @@ async fn sync_with_axa(
         } else {
             break;
         }
-    }
-    Ok(summary)
-}
-
-/// Runs one Microsoft Graph sync cycle using a caller-supplied `reqwest::Client` (used in
-/// integration tests against a local loopback Graph mock server).
-///
-/// # Errors
-///
-/// When Graph HTTP requests or database operations fail.
-pub async fn sync_with_reqwest(
-    pool: &PgPool,
-    cfg: &GraphMailConfig,
-    client: &reqwest::Client,
-) -> Result<MailSyncSummary> {
-    let mut summary = MailSyncSummary::default();
-    let list_url = format!(
-        "{}/users/{}/mailFolders/Inbox/messages?$filter=isRead%20eq%20false&$top=20&$select=id,from",
-        cfg.api_base, cfg.mailbox
-    );
-    let auth = format!("Bearer {}", cfg.bearer_token);
-    let list_body: Value = client
-        .get(&list_url)
-        .header("authorization", &auth)
-        .send()
-        .await
-        .map_err(axa::Error::wrap)?
-        .error_for_status()
-        .map_err(axa::Error::wrap)?
-        .json()
-        .await
-        .map_err(axa::Error::wrap)?;
-    for msg in list_body["value"].as_array().into_iter().flatten() {
-        let Some(id) = msg["id"].as_str() else {
-            continue;
-        };
-        let sender = msg["from"]["emailAddress"]["address"]
-            .as_str()
-            .unwrap_or_default();
-        let raw_url = format!(
-            "{}/users/{}/messages/{id}/$value",
-            cfg.api_base, cfg.mailbox
-        );
-        let raw = client
-            .get(&raw_url)
-            .header("authorization", &auth)
-            .send()
-            .await
-            .map_err(axa::Error::wrap)?
-            .error_for_status()
-            .map_err(axa::Error::wrap)?
-            .bytes()
-            .await
-            .map_err(axa::Error::wrap)?;
-        if crate::routes::email::ingest_raw(
-            pool,
-            &cfg.tenant,
-            &cfg.gateway_id,
-            &cfg.catalogue_key,
-            sender,
-            &raw,
-        )
-        .await
-        .is_ok()
-        {
-            let mark_url = format!("{}/users/{}/messages/{id}", cfg.api_base, cfg.mailbox);
-            client
-                .patch(&mark_url)
-                .header("authorization", &auth)
-                .json(&json!({"isRead": true}))
-                .send()
-                .await
-                .map_err(axa::Error::wrap)?
-                .error_for_status()
-                .map_err(axa::Error::wrap)?;
-            summary.ingested += 1;
-        }
-    }
-
-    while let Some(reply) =
-        crate::routes::email::claim_next(pool, &cfg.tenant, &cfg.gateway_id).await?
-    {
-        let Some(reply_id) = reply["id"].as_str().and_then(|s| s.parse::<Uuid>().ok()) else {
-            break;
-        };
-        let send_url = format!("{}/users/{}/sendMail", cfg.api_base, cfg.mailbox);
-        let payload = build_send_mail_payload(&reply);
-        client
-            .post(&send_url)
-            .header("authorization", &auth)
-            .json(&payload)
-            .send()
-            .await
-            .map_err(axa::Error::wrap)?
-            .error_for_status()
-            .map_err(axa::Error::wrap)?;
-        crate::routes::email::mark_delivered(pool, &cfg.tenant, &cfg.gateway_id, reply_id).await?;
-        summary.sent += 1;
     }
     Ok(summary)
 }

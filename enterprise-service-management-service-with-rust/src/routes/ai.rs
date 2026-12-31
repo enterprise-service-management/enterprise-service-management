@@ -254,47 +254,6 @@ fn build_completion_body(
     })
 }
 
-/// Calls a tenant's OpenAI-compatible chat-completions endpoint using a caller-supplied
-/// `reqwest::Client` (used in integration tests against an in-process mock LLM server).
-///
-/// # Errors
-///
-/// Returns an error if the policy is disabled, restricted-case rules refuse, or the HTTP call fails.
-pub async fn assist_case_with_reqwest(
-    pool: &sqlx::PgPool,
-    caller: &Caller,
-    case_id: Uuid,
-    mode: &str,
-    client: &reqwest::Client,
-) -> Result<Value> {
-    if !VALID_MODES.contains(&mode) {
-        return invalid("mode must be triage, summary, draft_reply or draft_kb");
-    }
-    let (provider_url, model, api_key, body) =
-        prepare_assist_request(pool, caller, case_id, mode).await?;
-    let mut req = client.post(&provider_url).json(&body);
-    if let Some(ref key) = api_key {
-        req = req.header("authorization", format!("Bearer {key}"));
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(Error::wrap)?
-        .error_for_status()
-        .map_err(Error::wrap)?;
-    let parsed: Value = resp.json().await.map_err(Error::wrap)?;
-    let content = parsed["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    record_assist_audit(pool, caller, case_id, mode, &model).await?;
-    Ok(json!({
-        "mode": mode,
-        "model": model,
-        "output": content,
-    }))
-}
-
 async fn prepare_assist_request(
     pool: &sqlx::PgPool,
     caller: &Caller,
@@ -356,23 +315,24 @@ async fn record_assist_audit(
     Ok(())
 }
 
-async fn assist_case(
-    State(ctx): State<AppContext>,
-    caller: Caller,
-    Path(case): Path<String>,
-    Json(input): Json<AssistInput>,
-) -> Result<Response> {
-    let case_id = parse_id(&case)?;
-    if !VALID_MODES.contains(&input.mode.as_str()) {
+/// Asks the tenant's OpenAI-compatible provider about one case over `client`. This is the code
+/// production runs; tests call it with a client allowed to reach a loopback stand-in.
+///
+/// # Errors
+///
+/// When the policy or the case refuses, or the provider fails.
+pub async fn assist(
+    pool: &sqlx::PgPool,
+    caller: &Caller,
+    case_id: Uuid,
+    mode: &str,
+    client: &axa::http_client::Client,
+) -> Result<Value> {
+    if !VALID_MODES.contains(&mode) {
         return invalid("mode must be triage, summary, draft_reply or draft_kb");
     }
     let (provider_url, model, api_key, body) =
-        prepare_assist_request(&ctx.db, &caller, case_id, &input.mode).await?;
-    let client = axa::http_client::Client::builder()
-        .https_only(false)
-        .max_redirects(0)
-        .build()
-        .map_err(Error::wrap)?;
+        prepare_assist_request(pool, caller, case_id, mode).await?;
     let mut req = client
         .post(&provider_url)
         .map_err(|why| {
@@ -409,12 +369,27 @@ async fn assist_case(
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    record_assist_audit(&ctx.db, &caller, case_id, &input.mode, &model).await?;
-    format::json(json!({
-        "mode": input.mode,
+    record_assist_audit(pool, caller, case_id, mode, &model).await?;
+    Ok(json!({
+        "mode": mode,
         "model": model,
         "output": content,
     }))
+}
+
+async fn assist_case(
+    State(ctx): State<AppContext>,
+    caller: Caller,
+    Path(case): Path<String>,
+    Json(input): Json<AssistInput>,
+) -> Result<Response> {
+    let case_id = parse_id(&case)?;
+    let client = axa::http_client::Client::builder()
+        .https_only(false)
+        .max_redirects(0)
+        .build()
+        .map_err(Error::wrap)?;
+    format::json(assist(&ctx.db, &caller, case_id, &input.mode, &client).await?)
 }
 
 async fn list_actions(
