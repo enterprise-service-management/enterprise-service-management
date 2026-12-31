@@ -1,7 +1,17 @@
-//! Admission under the authenticated subject, before handler work (§7.5a).
+//! Admission before handler work (§7.5a): under the authenticated subject, or, for the endpoints
+//! that have none, under the client's address.
+
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use axa::{Error, Result, error::ErrorDetail};
+use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
@@ -78,6 +88,79 @@ impl Limits {
             ([(header::RETRY_AFTER, seconds.to_string())], error).into_response(),
         ))
     }
+}
+
+/// The allowance for the endpoints whose requests prove themselves by signature, and so have no
+/// subject to count: per client address, per replica, in memory, so that unsigned traffic costs no
+/// database work.
+pub(crate) struct SignedLimit {
+    per_minute: u32,
+    windows: Mutex<HashMap<Option<IpAddr>, (Instant, u32)>>,
+}
+
+const WINDOW: Duration = Duration::from_secs(60);
+/// Addresses remembered at once; beyond this, newcomers share one allowance.
+const MAX_CLIENTS: usize = 10_000;
+
+impl SignedLimit {
+    pub(crate) fn from_env() -> Result<Arc<Self>> {
+        let per_minute = match std::env::var("ESM_SIGNED_REQUESTS_PER_MINUTE") {
+            Ok(value) => value.parse().ok().filter(|&n| n > 0).ok_or_else(|| {
+                Error::string("ESM_SIGNED_REQUESTS_PER_MINUTE must be a positive integer")
+            })?,
+            Err(_) => 600,
+        };
+        Ok(Arc::new(Self {
+            per_minute,
+            windows: Mutex::default(),
+        }))
+    }
+
+    /// Counts a request; the seconds to wait when it is one too many.
+    fn refused_for(&self, client: Option<IpAddr>, now: Instant) -> Option<u64> {
+        let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
+        if windows.len() >= MAX_CLIENTS {
+            windows.retain(|_, (since, _)| now.duration_since(*since) < WINDOW);
+        }
+        let client = if windows.len() < MAX_CLIENTS || windows.contains_key(&client) {
+            client
+        } else {
+            None
+        };
+        let (since, hits) = windows.entry(client).or_insert((now, 0));
+        if now.duration_since(*since) >= WINDOW {
+            (*since, *hits) = (now, 0);
+        }
+        *hits = hits.saturating_add(1);
+        (*hits > self.per_minute).then(|| {
+            WINDOW
+                .saturating_sub(now.duration_since(*since))
+                .as_secs()
+                .max(1)
+        })
+    }
+}
+
+/// Refuses a client that sends the signed endpoints too much, before any signature is checked.
+pub(crate) async fn signed(
+    State(limit): State<Arc<SignedLimit>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if crate::auth::SIGNED_PATHS.contains(&request.uri().path()) {
+        let client = request.extensions().get::<IpAddr>().copied();
+        if let Some(seconds) = limit.refused_for(client, Instant::now()) {
+            let error = Error::CustomError(
+                StatusCode::TOO_MANY_REQUESTS,
+                ErrorDetail::new(
+                    "rate_limited",
+                    format!("Too many requests. Try again in {seconds} seconds."),
+                ),
+            );
+            return ([(header::RETRY_AFTER, seconds.to_string())], error).into_response();
+        }
+    }
+    next.run(request).await
 }
 
 #[cfg(test)]

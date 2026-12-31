@@ -208,16 +208,24 @@ fn warn_unprovisioned(tenant: &str, sub: &str) {
     }
 }
 
+/// The routes a bearer token does not guard, because each request proves itself by signature.
+pub(crate) const SIGNED_PATHS: [&str; 3] = [
+    // Verified by Slack's own request signature (routes::channels).
+    "/api/channels/slack/command",
+    // Verified by the Microsoft Teams outgoing webhook HMAC signature (routes::channels).
+    "/api/channels/teams/command",
+    // Verified by the per-tenant peer HMAC-SHA256 signature under forced RLS (routes::federation).
+    "/api/federation/inbound",
+];
+
 /// Builds the guard over every route, registering OIDC via `axa::paseto::Guard::with_verifier`.
 #[must_use]
 pub fn gate(auth: Auth) -> Arc<Gate> {
-    let config = GuardConfig::new("case")
-        // Verified by Slack's own request signature instead (routes::channels).
-        .public_path("/api/channels/slack/command")
-        // Verified by Microsoft Teams outgoing webhook HMAC signature (routes::channels).
-        .public_path("/api/channels/teams/command")
-        // Verified by per-tenant peer HMAC-SHA256 signature under forced RLS (routes::federation).
-        .public_path("/api/federation/inbound");
+    let config = SIGNED_PATHS
+        .iter()
+        .fold(GuardConfig::new("case"), |config, path| {
+            config.public_path(*path)
+        });
     let mut guard = Guard::new(
         config,
         auth.paseto,

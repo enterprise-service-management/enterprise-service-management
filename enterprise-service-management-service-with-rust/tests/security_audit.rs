@@ -1124,3 +1124,35 @@ async fn production_refuses_to_store_a_secret_without_a_key() {
     assert_eq!(stored, 0);
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_signed_public_endpoints_are_rate_limited() {
+    let w = world().await;
+    let mut limited = None;
+    for _ in 0..700 {
+        let response = w
+            .server
+            .post("/api/channels/teams/command")
+            .text("{}")
+            .await;
+        if response.status_code() == 429 {
+            limited = Some(response);
+            break;
+        }
+    }
+    let response = limited.expect("no refusal in 700 unsigned requests");
+    assert!(
+        response
+            .header("retry-after")
+            .to_str()
+            .unwrap()
+            .parse::<u32>()
+            .unwrap()
+            >= 1
+    );
+    // Routes behind a bearer token have their own allowances.
+    let admin = w.who("boss", "acme", &["access=admin"]);
+    assert_eq!(w.call("GET", &admin, "/api/me", Value::Null).await.0, 200);
+    w.database.close().await;
+}

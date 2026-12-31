@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**The signed public endpoints are now rate limited.** Slack and Teams commands and federation inbound allow `ESM_SIGNED_REQUESTS_PER_MINUTE` (600) per client address, then `429`. The count is in memory on each replica, so replicas multiply it, and behind a proxy without `TRUSTED_PROXIES` all callers share one allowance.
+
 **Production no longer stores secrets unencrypted.** Without `ESM_SECRET_KEY` or `ESM_SECRET_KEY_FILE`, adding a webhook, federation peer, connector or AI API key in a production-like environment is `422`. **A production deployment without a key must set one before adding these.** Secrets already stored as plain text are not changed until rotated.
 
 **Configuration import now refuses what the ordinary routes refuse.** Unknown workflow keys, departments, kinds and priorities, invalid guided flows, runbooks, service targets and language codes are `422` and nothing is applied. A dry run works on a new tenant and leaves nothing behind. **A bundle that was accepted before may now be refused.**

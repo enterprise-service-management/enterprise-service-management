@@ -51,7 +51,11 @@
 - **7.5a Rate limits.** Within a provisioned tenant, each authenticated subject shares one
   read allowance and one write allowance across service replicas. Each 60-second window begins
   with the first request of its kind. Defaults are 600 reads and 120 writes. GET and HEAD count
-  as reads. Replays and requests rejected by handlers count. Health probes, Slack commands,
+  as reads. Replays and requests rejected by handlers count. Health probes,
   failed authentication and tenant bootstrap are outside these limits. A refusal returns 429
   and a Retry-After delay in seconds. Audit the first refusal per window.
+  The signed endpoints without a subject (Slack and Teams commands, federation inbound) share an allowance per client
+  address (`ESM_SIGNED_REQUESTS_PER_MINUTE`, default 600), counted before the signature is checked, in memory on each
+  replica; a refusal returns 429 with Retry-After and is not audited. Behind a proxy, set `TRUSTED_PROXIES`, or every
+  caller shares the proxy's allowance.
 - **7.6 Accessibility.** The UI targets WCAG 2.2 AA; see its spec for what is checked.

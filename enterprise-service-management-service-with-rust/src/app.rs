@@ -34,10 +34,12 @@ fn defaults() -> Defaults {
 pub fn router(ctx: &AppContext, sign_on: impl Into<auth::Auth>) -> Result<Router> {
     let gate = auth::gate(sign_on.into());
     let limits = crate::limits::Limits::from_env()?;
+    let signed = crate::limits::SignedLimit::from_env()?;
     let production = ctx.environment.is_production_like();
     routes::table().into_app_with(ctx.clone(), |router| {
         Ok(router
             .layer(axum::Extension(limits))
+            .layer(from_fn_with_state(signed, crate::limits::signed))
             // A secret is never stored in the clear by a production service.
             .layer(from_fn(move |request: Request, next: Next| {
                 secrets::requiring_key(production, next.run(request))
