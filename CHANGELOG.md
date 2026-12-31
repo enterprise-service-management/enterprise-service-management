@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The case page warns when AI assist output is cut off (`truncated`). An empty reply shows as an error, using the service's own words. Both need the service change that returns `truncated` and refuses empty replies; tested against the mock service only, not with a model.
+
 The case page no longer says every attachment was scanned for malware, and shows an `unscanned` file as "not scanned for malware". This is the web UI part only: whether a file is recorded as `clean` without a scanner is decided by the service. A service that still does so will show `clean`.
 
 The case page offers to delete an attachment only to an administrator of the owning department. It used to offer it to the uploader as well, whom the service refused with 403. This is the web UI part only; the service rule is changed, or not, separately.

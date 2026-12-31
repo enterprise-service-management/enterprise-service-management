@@ -1319,6 +1319,36 @@ test("an administrator configures opt-in AI policy and local semantic deduplicat
   await expect(page.getByText("Saved tenant AI policy.")).toBeVisible();
 });
 
+test("cut-off AI output is marked as such, and an empty reply is an error", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("AI assist & guardrailed actions (opt-in)").click();
+  const mode = page.getByLabel("Assistance mode");
+  const run = page.getByRole("button", { name: "Run AI assist" });
+  const output = page.getByText("AI Summary: Employee requires");
+  const warning = page.getByText("This output is cut off");
+
+  await mode.selectOption("draft_kb");
+  await run.click();
+  await expect(output).toBeVisible();
+  await expect(warning).toBeVisible();
+
+  await mode.selectOption("summary");
+  await run.click();
+  await expect(output).toBeVisible();
+  await expect(warning).toHaveCount(0);
+
+  // The stand-in refuses this one with 422 on purpose: not a contract refusal.
+  await mode.selectOption("triage");
+  await run.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "The model returned no text.",
+  );
+  await expect(output).toHaveCount(0);
+});
+
 test("an agent manages attachments and approves an opt-in AI action on a case", async ({
   page,
 }) => {

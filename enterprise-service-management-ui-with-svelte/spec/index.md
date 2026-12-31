@@ -41,7 +41,9 @@ viewing and replying, and every 20 seconds: never for each keystroke. Posting st
 OpenID Connect session, so an unused tab must not defeat idle sign-out (the BFF library cannot leave one request out of
 renewal).
 Attachments: the delete button is offered only to an administrator of the owning department, whoever uploaded the
-file, as the service decides. Each file shows its `scan_status` (`unscanned` as "not scanned for malware"); the page
+file, as the service decides.
+AI assist: output the service marks `truncated` carries a warning that it is cut off; a refusal, such as an empty
+reply, shows as the page's error with no output. Each file shows its `scan_status` (`unscanned` as "not scanned for malware"); the page
 does not claim that every file was scanned.
 The case page suggests the first 500 active assets and active provisioned users, and accepts any
 registered tag or subject id.

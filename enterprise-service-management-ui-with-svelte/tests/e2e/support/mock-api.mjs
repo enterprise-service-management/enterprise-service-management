@@ -1209,10 +1209,14 @@ http
         return send(204, "");
       }
       if (url.pathname.endsWith("/ai/assist")) {
+        // As the service does when the model says nothing.
+        if (body.mode === "triage")
+          return send(422, { detail: "The model returned no text." });
         return send(200, {
           mode: body.mode,
           model: "sovereign-llm-v1",
           output: "AI Summary: Employee requires replacement laptop.",
+          truncated: body.mode === "draft_kb",
         });
       }
       if (url.pathname === `/api/cases/${id}/ai/actions`) {

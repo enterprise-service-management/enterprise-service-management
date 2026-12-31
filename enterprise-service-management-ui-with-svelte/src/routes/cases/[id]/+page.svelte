@@ -129,6 +129,7 @@
     "summary",
   );
   let aiOutput = $state<string | null>(null);
+  let aiTruncated = $state(false);
   let aiActions = $state<AiActionProposal[] | null>(null);
   let aiLoading = $state(false);
   let aiTool = $state<"set_priority" | "comment_draft" | "draft_kb">(
@@ -235,8 +236,9 @@
     busy = true;
     problem = null;
     aiOutput = null;
+    aiTruncated = false;
     try {
-      const res = await api<{ output: string }>(
+      const res = await api<{ output: string; truncated: boolean }>(
         `/cases/${found.id}/ai/assist`,
         {
           method: "POST",
@@ -244,6 +246,7 @@
         },
       );
       aiOutput = res.output;
+      aiTruncated = res.truncated;
     } catch (e) {
       problem = messageOf(e);
     } finally {
@@ -1906,6 +1909,12 @@
       {#if aiOutput}
         <div class="card">
           <strong>AI draft output</strong>
+          {#if aiTruncated}
+            <p role="status" class="field-error">
+              <strong>Warning:</strong> This output is cut off: the model reached
+              its length limit. Do not use it as a finished answer.
+            </p>
+          {/if}
           <pre>{aiOutput}</pre>
         </div>
       {/if}
