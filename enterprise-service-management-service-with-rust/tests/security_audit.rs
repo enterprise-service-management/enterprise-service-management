@@ -1505,3 +1505,25 @@ async fn trends_count_resolutions_and_breaches_when_they_happen() {
     );
     w.database.close().await;
 }
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
+async fn the_upload_limit_is_stated_as_it_is() {
+    let w = world().await;
+    let (_, agent) = w.base().await;
+    let id = w.raise(&agent, "fault").await;
+    let path = format!("/api/cases/{id}/attachments");
+    w.ok("POST", &agent, &path, text_file(&vec![b'a'; 1_499_000]))
+        .await;
+    let too_long = vec![b'a'; 1_499_001];
+    for path in [path.as_str(), "/api/documents/extract/upload"] {
+        let (status, value) = w.call("POST", &agent, path, text_file(&too_long)).await;
+        assert_eq!(status, 422, "{value}");
+        let said = value.to_string();
+        assert!(
+            said.contains("1,499,000 bytes") && !said.contains("MiB"),
+            "{said}"
+        );
+    }
+    w.database.close().await;
+}

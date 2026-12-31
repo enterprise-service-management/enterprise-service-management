@@ -23,7 +23,9 @@ use crate::{
     db,
 };
 
-const MAX_BYTES: usize = 1_500_000;
+/// The largest file, chosen so that its base64 form and the fields around it fit the 2,000,000-byte
+/// request body.
+pub(crate) const MAX_BYTES: usize = 1_499_000;
 const EICAR_SIGNATURE: &[u8] =
     b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 
@@ -172,7 +174,7 @@ async fn validate_upload(input: &UploadInput) -> Result<ValidatedUpload> {
             )
         })?;
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
-        return invalid("attachment must be between 1 byte and 1.5 MiB");
+        return invalid("attachment must be between 1 byte and 1,499,000 bytes");
     }
     if !verify_magic_bytes(&content_type, &bytes) {
         return invalid("attachment bytes do not match declared content_type");

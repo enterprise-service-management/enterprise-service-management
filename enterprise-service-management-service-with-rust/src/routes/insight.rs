@@ -725,8 +725,8 @@ async fn documents_upload(
                 axa::error::ErrorDetail::new("invalid", "data_base64 is not valid base64"),
             )
         })?;
-    if bytes.is_empty() || bytes.len() > 1_500_000 {
-        return invalid("document upload must be between 1 byte and 1.5 MiB");
+    if bytes.is_empty() || bytes.len() > super::attachments::MAX_BYTES {
+        return invalid("document upload must be between 1 byte and 1,499,000 bytes");
     }
     let production = ctx.environment.is_production_like();
     let (source, mut text) =

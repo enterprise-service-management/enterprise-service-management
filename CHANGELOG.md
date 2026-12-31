@@ -34,6 +34,8 @@ Fixed both Insight export links (CSV and JSON), which left out `api/` and return
 
 Fixed "Open chat case" on the portal, which the service always refused (422): the page now sends `messages` of `{sender, text}`, keeping the latest 100 turns. Tested in the browser against the mock service; not tried against the running Rust service.
 
+**The upload limit is now 1,499,000 bytes and is said so**, for attachments and document extraction. The old text said 1.5 MiB, the check allowed 1,500,000 bytes, and the 2,000,000-byte request body refused files near that. The web UI's own wording is not changed by this entry.
+
 **Trends count resolutions and breaches on the day they happened**, not the day the case was opened, including for cases opened before the window. A period's `resolved` can now exceed its `opened`. The summary totals are unchanged.
 
 **Hand-off time now runs from when a step became ready**, not from when the case was opened, so figures for later steps fall. For steps from before this change the time is worked out from the completion of the steps they waited for; the upgrade of existing data was not tested against a populated database.

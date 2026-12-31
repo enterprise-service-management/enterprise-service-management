@@ -82,7 +82,8 @@ Delivery state is in [§14](14-implementation-status.md).
   display name, one email, active, languages, department, location and manager, the last two of the enterprise
   extension included. Other attributes are ignored. A replacement clears what it leaves out, except `active`.
 - **6.9 Document processing.** Fields are read from the text of invoices and HR forms by patterns; each value names its
-  line. Nothing is stored. A PDF's text is read from its
+  line. Nothing is stored. An uploaded file, here or as an attachment, is
+  at most 1,499,000 bytes. A PDF's text is read from its
   pages, compressed or not, within limits (1 MiB unpacked per stream, 512 streams, 50 pages); over the stream limit
   nothing is read. Where the text holds no field, and a sidecar is configured, the document is sent to it.
   `ESM_OCR_URL` names the operator's OCR sidecar. That one URL may be on a loopback or
