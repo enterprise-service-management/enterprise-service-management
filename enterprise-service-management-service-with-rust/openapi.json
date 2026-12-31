@@ -2035,7 +2035,18 @@
         "responses": {
           "200": {
             "description": "Success",
-            "content": { "application/json": { "schema": { "type": "object" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["triggered", "failed"],
+                  "properties": {
+                    "triggered": { "type": "integer", "description": "Schedules that opened their case." },
+                    "failed": { "type": "integer", "description": "Schedules that could not open one." }
+                  }
+                }
+              }
+            }
           },
           "429": { "$ref": "#/components/responses/RateLimited" },
           "default": { "$ref": "#/components/responses/Problem" }

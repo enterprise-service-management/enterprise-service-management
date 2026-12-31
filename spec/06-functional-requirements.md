@@ -158,3 +158,9 @@ Delivery state is in [§14](14-implementation-status.md).
   Action proposals are not connected to the model: a person, or a client of the API, writes each one, and
   nothing turns a provider's answer into a proposal. `max_actions_per_day` limits proposals in any 24
   hours. It does not limit, or count, calls to the provider.
+- **6.17 Scheduled requests.** An administrator schedules a catalogue item to be opened once or every so many
+  days; due schedules run every 30 seconds or on demand. Each schedule succeeds or fails on its own. A
+  schedule that is refused (its item is gone or inactive, its answers no longer fit the form, or something the
+  item needs is missing) opens nothing, is switched off and is audited as `schedule.failed` with the reason;
+  an administrator removes it and adds it again. A fault that may pass, such as a database error, leaves it
+  on for the next sweep.

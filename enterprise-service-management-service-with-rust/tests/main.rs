@@ -507,6 +507,61 @@ async fn audit_fix_nobody_approves_their_own_ai_proposal() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_one_failing_schedule_does_not_stop_the_others() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    for (key, due) in [
+        ("gone", "2020-01-01T00:00:00Z"),
+        ("kept", "2020-01-02T00:00:00Z"),
+    ] {
+        w.ok(
+            &admin,
+            "/api/catalogue",
+            json!({"key": key, "name": key, "department": "it"}),
+        )
+        .await;
+        w.ok(
+            &admin,
+            "/api/schedules",
+            json!({"catalogue_key": key, "subject": key,
+            "requester": "bob", "interval_days": 7, "next_run_at": due}),
+        )
+        .await;
+    }
+    let removed = w
+        .server
+        .delete("/api/catalogue/gone")
+        .add_header("authorization", &admin)
+        .await;
+    assert!(removed.status_code().is_success(), "{}", removed.text());
+
+    let run = w.ok(&admin, "/api/schedules/run", json!({})).await;
+    assert_eq!(run, json!({"triggered": 1, "failed": 1}));
+    assert_eq!(
+        column(&w, "SELECT to_jsonb(subject) FROM cases").await,
+        [json!("kept")]
+    );
+    let paused = column(
+        &w,
+        "SELECT to_jsonb(active) FROM scheduled_requests WHERE catalogue_key = 'gone'",
+    )
+    .await;
+    assert_eq!(paused, [json!(false)]);
+    let failures = column(
+        &w,
+        "SELECT detail FROM audit_log WHERE action = 'schedule.failed'",
+    )
+    .await;
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0]["reason"], "no catalogue item 'gone'");
+    let again = w.ok(&admin, "/api/schedules/run", json!({})).await;
+    assert_eq!(again, json!({"triggered": 0, "failed": 0}));
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;
@@ -4852,9 +4907,9 @@ async fn scheduled_requests_fire_recurring_and_one_off_expiry_triggers_idempoten
 
     // First run triggers both; immediate second run triggers 0.
     let first = w.ok(&admin, "/api/schedules/run", json!({})).await;
-    assert_eq!(first, json!({"triggered": 2}));
+    assert_eq!(first, json!({"triggered": 2, "failed": 0}));
     let second = w.ok(&admin, "/api/schedules/run", json!({})).await;
-    assert_eq!(second, json!({"triggered": 0}));
+    assert_eq!(second, json!({"triggered": 0, "failed": 0}));
 
     // Verify 2 cases exist, recurring stayed active with future next_run_at, expiry became inactive.
     assert_eq!(

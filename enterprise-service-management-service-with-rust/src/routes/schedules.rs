@@ -145,8 +145,8 @@ async fn remove(
 
 async fn run_now(State(ctx): State<AppContext>, caller: Caller) -> Result<Response> {
     caller.require_admin()?;
-    let triggered = run_due(&ctx.db, &caller.tenant, Timestamp::now()).await?;
-    format::json(json!({"triggered": triggered}))
+    let run = run_due(&ctx.db, &caller.tenant, Timestamp::now()).await?;
+    format::json(json!({"triggered": run.triggered, "failed": run.failed}))
 }
 
 #[derive(sqlx::FromRow)]
@@ -161,13 +161,53 @@ struct DueSchedule {
     next_run_at: String,
 }
 
+/// What one sweep did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Run {
+    /// Schedules that opened their case.
+    pub triggered: usize,
+    /// Schedules that could not open one.
+    pub failed: usize,
+}
+
+/// Why a schedule can never open its case as it stands, or `None` for a fault that may pass.
+fn refusal(error: &Error) -> Option<String> {
+    match error {
+        Error::CustomError(status, detail)
+            if *status == axum::http::StatusCode::UNPROCESSABLE_ENTITY =>
+        {
+            Some(detail.detail.clone().unwrap_or_default())
+        }
+        Error::NotFound | Error::Sqlx(sqlx::Error::RowNotFound) => {
+            Some("something the catalogue item needs is missing".to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// Switches a refused schedule off and records why.
+async fn pause(tx: &mut db::Tx, id: uuid::Uuid, catalogue_key: &str, reason: &str) -> Result<()> {
+    sqlx::query("UPDATE scheduled_requests SET active = false WHERE id = $1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    audit::record(
+        tx,
+        "schedule",
+        "schedule.failed",
+        &id.to_string(),
+        json!({"catalogue_key": catalogue_key, "reason": reason}),
+    )
+    .await
+}
+
 /// Executes all due active schedules for one tenant using `FOR UPDATE SKIP LOCKED`
 /// so multi-replica sweeps never double-fire.
 ///
 /// # Errors
 ///
 /// Returns an error if the database fails.
-pub async fn run_due(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usize> {
+pub async fn run_due(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<Run> {
     let mut tx = db::begin(pool, tenant).await?;
     let rows: Vec<DueSchedule> = sqlx::query_as(
         "SELECT id, catalogue_key, subject, description, form, requester, interval_days, \
@@ -181,7 +221,7 @@ pub async fn run_due(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usiz
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut triggered = 0;
+    let mut run = Run::default();
     for row in rows {
         let form_map = row.form.as_object().cloned().unwrap_or_default();
         let req = cases::Request {
@@ -191,7 +231,18 @@ pub async fn run_due(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usiz
             form: form_map,
             language: None,
         };
-        let (case_id, _) = cases::create(&mut tx, &row.requester, "schedule", "api", req).await?;
+        let made = cases::create_or_nothing(&mut tx, &row.requester, "schedule", "api", req).await;
+        let case_id = match made {
+            Ok((id, _)) => id,
+            Err(error) => {
+                tracing::warn!(%tenant, schedule = %row.id, %error, "schedule opened no case");
+                if let Some(reason) = refusal(&error) {
+                    pause(&mut tx, row.id, &row.catalogue_key, &reason).await?;
+                }
+                run.failed += 1;
+                continue;
+            }
+        };
         if let Some(days) = row.interval_days {
             let mut next: Timestamp = row.next_run_at.parse().unwrap_or(now);
             let step = SignedDuration::from_hours(i64::from(days) * 24);
@@ -223,8 +274,8 @@ pub async fn run_due(pool: &PgPool, tenant: &str, now: Timestamp) -> Result<usiz
             json!({"case_id": case_id, "catalogue_key": row.catalogue_key}),
         )
         .await?;
-        triggered += 1;
+        run.triggered += 1;
     }
     tx.commit().await?;
-    Ok(triggered)
+    Ok(run)
 }

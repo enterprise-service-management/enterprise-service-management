@@ -80,6 +80,26 @@ pub(super) struct Request {
     pub language: Option<String>,
 }
 
+/// [`create`] inside a savepoint. A failure leaves no part of a case behind in `tx`, so a caller
+/// that goes on, and commits, writes nothing of it.
+pub(super) async fn create_or_nothing(
+    tx: &mut db::Tx,
+    requester: &str,
+    actor: &str,
+    channel: &'static str,
+    request: Request,
+) -> Result<(uuid::Uuid, i64)> {
+    sqlx::query("SAVEPOINT new_case").execute(&mut **tx).await?;
+    let made = create(tx, requester, actor, channel, request).await;
+    let end = if made.is_ok() {
+        "RELEASE SAVEPOINT new_case"
+    } else {
+        "ROLLBACK TO SAVEPOINT new_case"
+    };
+    sqlx::query(end).execute(&mut **tx).await?;
+    made
+}
+
 /// Creates a case, its tasks, targets and audit entry. Gives the id and number.
 ///
 /// The form is checked for every channel except `email`, which has only free text.
