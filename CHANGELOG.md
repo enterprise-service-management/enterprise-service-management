@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The attachment note states the upload limit as 1,499,000 bytes instead of "1.5 MiB". The page does not check the size itself; the service refuses a larger file. The documents page states no limit.
+
 Saving a change window now counts the shared-asset overlaps the service does not describe (`hidden_asset_overlaps`) in the total, and says how many of them are changes you cannot see. Needs the service change that returns that count. Tested against the mock service only.
 
 The audit page shows entries the service redacts for restricted departments as withheld, and says a `null` anchor hash is withheld instead of showing "(empty chain)". It does not say which department an entry is withheld for, because the service does not say. Tested against stubbed service answers in the browser and unit tests only.

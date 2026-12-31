@@ -1487,6 +1487,15 @@ test("an unscanned attachment says so, and the page claims no more than that", a
   await expect(page.getByText("and malware scan.")).toHaveCount(0);
 });
 
+test("the attachment note states the upload limit the service enforces", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto(`/cases/${CASE}`);
+  await page.getByText("Attachments", { exact: true }).click();
+  await expect(page.getByText("up to 1,499,000 bytes")).toBeVisible();
+});
+
 test("only an owning-department administrator is offered to delete an attachment", async ({
   page,
 }) => {

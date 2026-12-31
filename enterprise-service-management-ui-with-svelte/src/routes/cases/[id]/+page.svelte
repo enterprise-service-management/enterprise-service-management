@@ -1854,9 +1854,9 @@
     <div class="stack">
       <p class="muted">
         Allowed types: PDF, PNG, JPEG, WebP, plain text, CSV, DOCX, XLSX (up to
-        1.5 MiB). Checked against the allowed types and the file's first bytes.
-        A malware scan runs only where one is set up: each file says what it
-        got.
+        1,499,000 bytes). Checked against the allowed types and the file's first
+        bytes. A malware scan runs only where one is set up: each file says what
+        it got.
       </p>
       {#if attachmentNotice}<p role="status">{attachmentNotice}</p>{/if}
       {#if attachmentsLoading}
