@@ -172,3 +172,5 @@ Delivery state is in [§14](14-implementation-status.md).
   the note, and a broadcast that resolves linked cases passes over it.
 - **6.20 Merged and finished cases.** Merging skips the duplicate's unfinished tasks. Finishing a step on a
   case that is closed, cancelled or rejected never changes its status.
+- **6.21 Status changes.** A merge and a reopening by email change status like any other change: each is
+  recorded in the case's history and published as `case.status_changed`.

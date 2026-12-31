@@ -718,6 +718,83 @@ async fn audit_fix_a_merged_case_stays_closed() {
 
 #[tokio::test]
 #[ignore = "needs AXA_TEST_DB_URL"]
+async fn audit_fix_webhooks_hear_of_merges_and_of_reopening_by_email() {
+    let w = world().await;
+    w.set_up("acme").await;
+    let admin = w.who("ada", "acme", &["access=admin"]);
+    let it = w.who("ian", "acme", &["dept=it"]);
+    let gateway = w.who("mail", "acme", &["svc=true"]);
+    w.ok(
+        &admin,
+        "/api/webhooks",
+        json!({"url": "https://hooks.example.org/h", "events": ["case.status_changed"]}),
+    )
+    .await;
+    w.ok(
+        &admin,
+        "/scim/v2/Users",
+        json!({"userName": "bob", "emails": [{"value": "bob@example.org"}]}),
+    )
+    .await;
+    let source = it_case(&w, "first", json!({})).await;
+    let target = it_case(&w, "second", json!({})).await;
+    w.ok(
+        &it,
+        &format!("/api/cases/{source}/merge"),
+        json!({"target_case_id": target}),
+    )
+    .await;
+
+    let mail = async |raw: String| {
+        answer(
+            &w.server
+                .post("/api/channels/email/raw?catalogue_key=first")
+                .add_header("authorization", &gateway)
+                .add_header("x-esm-sender", "bob@example.org")
+                .bytes(raw.into())
+                .content_type("message/rfc822")
+                .await,
+        )
+    };
+    let head = "From: bob@example.org\r\nSubject: Help\r\n";
+    let (status, made) = mail(format!("Message-ID: <a@example.org>\r\n{head}\r\nBroken")).await;
+    assert_eq!(status, 200, "{made}");
+    let path = format!("/api/cases/{}", made["id"].as_str().unwrap());
+    let resolve = json!({"status": "resolved"});
+    assert_eq!(send_json(&w, "PATCH", &it, &path, resolve).await.0, 200);
+    let reply = format!(
+        "Message-ID: <b@example.org>\r\nIn-Reply-To: <a@example.org>\r\n{head}\r\nIt is still broken"
+    );
+    assert_eq!(mail(reply).await.0, 200);
+    assert_eq!(w.get(&it, &path).await.1["status"], "in_progress");
+
+    let events = column(
+        &w,
+        "SELECT payload FROM outbox WHERE kind = 'case.status_changed'",
+    )
+    .await;
+    assert!(
+        events.contains(&json!({"case_id": source, "status": "closed"})),
+        "{events:?}"
+    );
+    assert!(
+        events.contains(&json!({"case_id": made["id"], "status": "in_progress"})),
+        "{events:?}"
+    );
+    let history = column(
+        &w,
+        "SELECT to_jsonb(status) FROM case_events e WHERE e.case_id = (SELECT case_id FROM case_mail LIMIT 1) ORDER BY id",
+    )
+    .await;
+    assert_eq!(
+        history,
+        [json!("new"), json!("resolved"), json!("in_progress")]
+    );
+    w.database.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs AXA_TEST_DB_URL"]
 async fn onboarding_crosses_departments_and_stays_private() {
     let w = world().await;
     w.set_up("acme").await;

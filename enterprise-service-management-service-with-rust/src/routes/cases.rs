@@ -1302,14 +1302,11 @@ async fn merge_case(
 
     // The work carries on in the target: nothing is left to do, or to decide, on the duplicate.
     skip_open_tasks(&mut tx, source_id).await?;
-    sqlx::query(
-        "UPDATE cases SET status = 'closed', resolved_at = coalesce(resolved_at, now()), \
-         waiting_since = NULL WHERE id = $1",
-    )
-    .bind(source_id)
-    .execute(&mut *tx)
-    .await?;
-    event(&mut tx, source_id, Status::Closed, &caller.sub).await?;
+    set_status(&mut tx, source_id, Status::Closed, &caller.sub).await?;
+    sqlx::query("UPDATE cases SET resolved_at = coalesce(resolved_at, now()) WHERE id = $1")
+        .bind(source_id)
+        .execute(&mut *tx)
+        .await?;
 
     audit::record(
         &mut tx,
@@ -1321,12 +1318,6 @@ async fn merge_case(
             "source_number": src_num,
             "target_number": tgt_num,
         }),
-    )
-    .await?;
-    jobs::publish(
-        &mut tx,
-        "case.updated",
-        &json!({"case_id": source_id, "status": "closed"}),
     )
     .await?;
     tx.commit().await?;
@@ -1979,12 +1970,7 @@ pub(super) async fn mail_case(
         }
         audit::record(tx, gateway, "case.commented", &case.to_string(), detail).await?;
         if resolved && !thank_you {
-            sqlx::query(
-                "UPDATE cases SET status = 'in_progress', resolved_at = NULL WHERE id = $1",
-            )
-            .bind(case)
-            .execute(&mut **tx)
-            .await?;
+            set_status(tx, case, Status::InProgress, &requester.sub).await?;
             audit::record(
                 tx,
                 gateway,
