@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "enterprise-service-management"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "authentication-verifier",
  "aws-lc-rs",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "enterprise-service-management-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "lopdf",

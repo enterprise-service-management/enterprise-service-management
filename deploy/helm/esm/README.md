@@ -10,8 +10,8 @@ Reference Kubernetes Helm chart deploying the Rust API service and SvelteKit BFF
 
 1. Build and push both images from the repository root:
    ```bash
-   podman build --format docker -t <registry>/esm/service:0.1.0 -f enterprise-service-management-service-with-rust/Containerfile .
-   podman build -t <registry>/esm/ui:0.1.0 enterprise-service-management-ui-with-svelte
+   podman build --format docker -t <registry>/esm/service:0.2.0 -f enterprise-service-management-service-with-rust/Containerfile .
+   podman build -t <registry>/esm/ui:0.2.0 enterprise-service-management-ui-with-svelte
    ```
 2. Provide a PostgreSQL 19 database with TLS. The chart does not run one. Create the service's login, which
    must not be the owner, a superuser or able to bypass row-level security, as the database owner:
@@ -24,7 +24,7 @@ Reference Kubernetes Helm chart deploying the Rust API service and SvelteKit BFF
 3. Migrate with the owner, before installing and before each upgrade. The chart does not do this:
    ```bash
    podman run --rm -e DB_URL='postgres://<owner>:...@<host>/<database>?sslmode=verify-full' \
-     <registry>/esm/service:0.1.0 db migrate
+     <registry>/esm/service:0.2.0 db migrate
    ```
    For a private certificate authority, mount its certificate and add `&sslrootcert=<path>` to the address. The
    chart mounts no certificate, so its own `DB_URL` then needs a publicly trusted certificate or `sslmode=require`.

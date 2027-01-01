@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2027-01-01
+
+Not production ready. No independent security review, no load or failover testing, and nothing was tried against live
+Microsoft Graph, Entra ID, Slack, Teams, an AI provider, a federation partner or Kubernetes. This version fixes faults
+found by a [code audit](docs/audits/2026-12-31.md), security faults among them; which of those are also in 0.1.0 has
+not been assessed.
+
+**Before upgrading from 0.1.0:**
+
+- Back up the database and apply the migrations. No upgrade of a production deployment was tested.
+- Check the unique indexes on `axa_queue` (axa's `help/upgrading-to-0.31`).
+- Production refuses to store integration secrets without `ESM_SECRET_KEY`.
+- Set `TRUSTED_PROXIES` on the service if you use the admin allow-list. A UI with `ADDRESS_HEADER` set needs a proxy
+  that sends that header.
+- The Microsoft Graph mail worker refuses mail without a DMARC pass, which may include mail within your organisation.
+- An AI action is approved by someone other than its proposer, and production needs an HTTPS AI provider.
+- Slack and Teams callers are matched by platform id, never by display name.
+- Only an administrator can delete an attachment.
 
 Fixed `GET /api/config/export` answering 500 for a tenant with nothing configured yet: it now returns an empty bundle.
 

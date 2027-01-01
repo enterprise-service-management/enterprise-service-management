@@ -1,6 +1,6 @@
 # Tasks
 
-Remaining after release 0.1.0 (2026-12-28). Feature work is in [spec §13](spec/13-tasks.md).
+Remaining after release 0.2.0 (2027-01-01). Feature work is in [spec §13](spec/13-tasks.md).
 
 ## Handoff — 2026-12-30
 

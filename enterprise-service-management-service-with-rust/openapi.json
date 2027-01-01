@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Enterprise Service Management",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Use the service origin as the base URL. A bearer token identifies one tenant. Changes require write access. Administrative changes also require administrator access. Department membership controls case visibility. Requests are limited to 2 MB."
   },
   "security": [{ "bearerAuth": [] }],

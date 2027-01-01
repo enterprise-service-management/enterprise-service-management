@@ -2,7 +2,7 @@
 # Container images are NOT published yet; build and push to your sovereign registry first.
 
 service:
-  image: registry.example.internal/esm/service:0.1.0
+  image: registry.example.internal/esm/service:0.2.0
   replicas: 2
   port: 1241
   readsPerMinute: 300
@@ -24,7 +24,7 @@ service:
     requireVerifiedEmail: true # Microsoft Entra ID: false
 
 ui:
-  image: registry.example.internal/esm/ui:0.1.0
+  image: registry.example.internal/esm/ui:0.2.0
   # Direct OpenID Connect sessions live in the UI process: one replica, or add session affinity.
   replicas: 1
   port: 3000

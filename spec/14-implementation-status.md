@@ -1,6 +1,6 @@
 ## 14. Implementation status
 
-Working tree after version 0.1.0 (2026-12-30). "Partly" says what is missing or unverified in live environments.
+Version 0.2.0 (2027-01-01). "Partly" says what is missing or unverified in live environments.
 
 | Brief | State |
 | --- | --- |

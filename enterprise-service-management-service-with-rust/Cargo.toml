@@ -3,7 +3,7 @@
 members = ["domain"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
@@ -22,7 +22,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-enterprise-service-management-domain = { version = "0.1.0", path = "domain" }
+enterprise-service-management-domain = { version = "0.2.0", path = "domain" }
 axa = { version = "0.33.0", features = ["postgres-sqlx", "paseto", "paseto-key-fetch", "oidc", "webhooks", "http-client"] }
 authentication-verifier = { version = "0.10.0", features = ["paseto", "fetch"] }
 axum = "0.8"
