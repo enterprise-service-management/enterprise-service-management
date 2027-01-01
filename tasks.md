@@ -46,7 +46,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 
 **Remaining open items** are strictly external/release/review work or held-back upstream updates:
 - Independent security review (above all sign-on), live Entra ID / SSO / key-rotation / non-Chromium / load & failover tests
-- Held-back upstream updates (Rust `1.101`, TypeScript 7, `axum-test` 22, upcoming `@lilydesignsystem/*` releases with `SortableTable` and standalone `preferences.css`), GitHub Dependabot enablement, published container images/packages, and PPM adoption of `axa 0.33.0` / `axa-sveltekit-bff` / Lily compositions.
+- Held-back upstream updates (TypeScript 7, `axum-test` 22, upcoming `@lilydesignsystem/*` releases with `SortableTable` and standalone `preferences.css`), GitHub Dependabot enablement, published container images/packages, and PPM adoption of `axa 0.33.0` / `axa-sveltekit-bff` / Lily compositions.
 
 ## Review
 
@@ -58,7 +58,7 @@ deployments, and a production upgrade remain unverified. No deployment or push w
 ## Held-back updates
 
 - [x] `axa` 0.32 and `axa-test` 0.23: superseded by adopting `axa` 0.33.0 and `axa-test` 0.24.0 on 2026-12-30 (workspace `rust-version` is 1.99).
-- [ ] Rust 1.101: no `rust:1.101.0-trixie` image yet.
+- [x] Rust 1.101.0: the toolchain and builder image use it; the minimum supported version is 1.99.
 - [ ] TypeScript 7: `typescript-eslint` does not support it.
 - [ ] `axum-test` 22: only a release candidate.
 
