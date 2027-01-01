@@ -2,6 +2,37 @@
 
 Remaining after release 0.2.0 (2027-01-01). Feature work is in [spec §13](spec/13-tasks.md).
 
+## After 0.2.0
+
+From the [code audit](docs/audits/2026-12-31.md) and the release. "Not verified", below, still applies.
+
+### Release follow-up
+
+- [ ] Work out which of the audit's security faults are in 0.1.0, publish an advisory for them, and decide whether to
+  yank the 0.1.0 crates.
+- [ ] Create 0.2.0 release pages on GitLab and Codefloe (they have the tag only).
+- [ ] Deploy. No target has been chosen.
+
+### Fixed only in part
+
+- [ ] Send a MIME reply through live Microsoft Graph (P0-8).
+- [ ] Decide whether mail without a DMARC pass, including mail within one organisation, needs an opt-in.
+- [ ] Check the Entra ID guide against Entra ID (P1-3), including whether a long-lived SCIM provisioning token can work
+  when only signed tokens are accepted.
+- [ ] Test the failed case creation rollback through Slack and Teams; only MCP is tested (P1-7).
+- [ ] Decide whether the model should write action proposals (P1-20). The documents say it does not.
+
+Search speed (P1-18) and matching by meaning (P1-17) are listed under the search enhancements below.
+
+### Not tested or not built
+
+- [ ] Automated tests for the data backfills in the `20261231…` migrations, and an upgrade from 0.1.0 with data.
+- [ ] Run the Quadlet and Helm kits on systemd and Kubernetes behind a real proxy. The chart does not run migrations and
+  runs one UI replica.
+- [ ] Share the request limit between replicas; each counts in its own memory.
+- [ ] Switch a refused schedule back on; today it is deleted and created again.
+- [ ] Let browser tests repeat in parallel; they share one mock service.
+
 ## Handoff — 2026-12-30
 
 All ten items in [§13](spec/13-tasks.md), the in-repo small gaps, and the full in-repo buildable
@@ -208,7 +239,7 @@ SvelteKit + Rust (Axum/SQLx) + PostgreSQL 19 stack (see [§8](spec/08-architectu
 ### PostgreSQL-native search, deduplication & query safety
 - [x] PostgreSQL `tsvector` bilingual full-text search over catalogue items, knowledge articles and visible cases (replacing in-memory lexical scoring while keeping forced RLS). It reads every row of the tenant: no index can serve it under forced RLS.
 - [ ] Indexed search that keeps tenants separated, once search has been measured at volume.
-- [ ] Matching by meaning, and showing `semantic_duplicates` in the web UI.
+- [ ] Matching by meaning. The web UI shows `semantic_duplicates` as similar wording.
 - [x] Opt-in similar-wording duplicate-ticket detection, words not meaning (`GET`/`PUT /api/settings/semantic`, default off, 128-dim deterministic `domain::semantic` word+trigram cosine vectors stored on `cases.semantic_vector` under forced RLS, zero external API calls, surfaced on `POST /api/cases/triage` with restricted-department protection; optional `pgvector` HNSW extension tuning for very large tenants remains future optimization).
 - [x] Evaluated `sqlx` offline compile-time query checking (`.sqlx/` cache) alongside the live PostgreSQL 19 integration suite ([docs/sqlx-query-checking-evaluation.md](docs/sqlx-query-checking-evaluation.md): decided to retain dynamic `sqlx` + mandatory forced-RLS live Postgres tests).
 
